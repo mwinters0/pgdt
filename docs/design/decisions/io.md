@@ -238,13 +238,13 @@ after a wide stream's short of slots. Code: `Holdings::decoding`, `parcels.rs`, 
 
 ### D342 A fold tells its source how far it has come, and a compressed one drops last the parcels it is still to read
 `hint_folded` states the byte a block's fold has come to: as it begins, at each piece folded, at its end ahead of the
-wait for the rest, and `None` once over. The parcel cache then drops, by use, the parcels behind it and other streams',
-then the furthest ahead (`KD258`); with no fold, by use alone. Why: a block ends with more parcels decoded past it than
-are kept, each dropped just before it was read. It is on `ByteRangeSource`, though the parcels are the owner's: only a
-source can place an offset in its file, where a count is the same to all (D327). A forward forgotten costs decodes,
-where a parcel's end (D325) would be answered wrong. Rejected: on the advice, whose asking announces nothing (D7); the
-order read off the parcel being decoded, one more decoded a block; more parcels kept, past the bill. Reopens: a run
-beside a fold, its parcels dropped first; a fold over several streams, one's place held. Code:
+wait for the rest, `None` once over. The parcel cache then drops, by use, the parcels behind it and other streams', then
+the furthest ahead, held by a piece in it (D325); with no fold, by use alone. Why: a block ends with more parcels
+decoded past it than are kept, each dropped just before it was read. It is on `ByteRangeSource`, though the parcels are
+the owner's: only a source can place an offset in its file, where a count is the same to all (D327). A forward forgotten
+costs decodes, where a parcel's end (D325) would be answered wrong. Rejected: on the advice, whose asking announces
+nothing (D7); the order read off the parcel being decoded, one more decoded a block; more parcels kept, past the bill.
+Reopens: a run beside a fold, its parcels dropped first; a fold over several streams, one's place held. Code:
 `Retention::first_dropped`, `interior.rs`'s `Folded`. Evidence: `tests/parcels_alive.rs`.
 
 ### D330 What a dump is, is asked of the opened dump, its indexes by stream with it, a source answering for reads alone
@@ -336,16 +336,16 @@ billed whole, which stopped its readers at the default budget over a bill nothin
 piece waits for its neighbour's parcel, its reader freed meanwhile (D340). Evidence: `partition/tests.rs`,
 `parallel-scan-throughput`.
 
-### D325 A piece's first read ends where the parcel it begins in does, so none is put together past a chunk
-A parcel-path source's advice carries where its parcels start beside where its pallets do (`PartitionRead::Whole`), and
-a `COPY` piece reads to the end of the parcel it begins in, then a chunk at a time. A block's first piece begins inside
-a parcel, and a read of the file's largest parcel's length from there crosses into the next wherever the piece covers
-several or the parcels differ, put together in a buffer that long which a reader is billed as a chunk. Rejected: billing
-that buffer, which charges every run for a copy none needs; a first read of a chunk, which puts every later read off the
-parcel's end and one out of two together at each; the parcel's end a method of the source, which each source reading
-through another must pass on and one that does not answers wrong in silence. An `INSERT` run's piece reads by chunks
-from its start, what it puts together the chunk it is billed. Code: `PartitionRead::first`, `scan_partition`. Evidence:
-`first_reads_stay_in_their_parcels`, `zstd-resident`.
+### D325 Each read of a piece's own rows ends where the parcel it begins in does, so a piece holds the parcel it is in
+A parcel-path source's advice carries where its parcels start beside its pallets (`PartitionRead::Whole`), and a `COPY`
+piece reads its rows a parcel at a time, a chunk at a time past its limit. Each read is a slice, so no parcel a piece is
+in is dropped to be decoded again, whatever the cache drops first (D342), and none is put together out of two, in a
+buffer a parcel long which a reader is billed as a chunk. Rejected: billing that buffer, a charge on every run for a
+copy none needs; chunks past the first read, the parcel viewed by none between two; the cache told which parcels are
+being read, a second record of what a reader is billed for; the parcel's end a method of the source, which each source
+reading through another must pass on and one that does not answers wrong in silence. An `INSERT` run's piece reads by
+chunks from its start, what it puts together the chunk it is billed. Code: `PartitionRead::next_len`, `Reads::end`.
+Evidence: `own_reads_stay_in_their_parcels`, `tests/parcels_alive.rs`, `zstd-resident`.
 
 ### D10 mmap, `fadvise` and double-buffered readahead are refused
 Positioned reads on `spawn_blocking` or a reader's own thread (D280), one chunk at a time, into pooled buffers. Refused:

@@ -43,7 +43,7 @@ are `docs/process.md`, "The decision register".
 - **D281** One thread reads and scans a chunk: a reader's synchronous stretches are jobs on a thread it keeps
 - **D7** `partitions()` says where and at what cost, never whether
 - **D8** The cut is one pallet wide, sized apart from the charge
-- **D325** A piece's first read ends where the parcel it begins in does, so none is put together past a chunk
+- **D325** Each read of a piece's own rows ends where the parcel it begins in does, so a piece holds the parcel it is in
 - **D10** mmap, `fadvise` and double-buffered readahead are refused
 - **D11** Limit discovery takes a root; the seam is crate-private
 - **D12** Workers are `spawn_blocking`; no runtime flavour is imposed

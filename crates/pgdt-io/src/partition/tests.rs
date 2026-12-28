@@ -45,15 +45,15 @@ fn a_piece_always_ends_past_where_it_starts() {
     assert_eq!(Partitioning::anywhere(0, 1).window_end(7, 1, 60), 8);
 }
 
-/// **A piece's first read ends where the parcel it begins in does, or where
-/// the piece does**, whatever the parcels' lengths and however many the piece
-/// covers; a chunked source's is its chunk (`docs/design/decisions.md`,
+/// **A read of a piece's own rows ends where the parcel it begins in does, or
+/// where the piece does**, whatever the parcels' lengths and however many the
+/// piece has left; a chunked source's is its chunk (`docs/design/decisions.md`,
 /// "D325"). Counted from a stretch's own origin, the parcels move with the
 /// cuts.
 #[test]
-fn a_pieces_first_read_ends_where_its_parcel_does() {
-    let read = PartitionRead::Whole { starts: vec![20, 40, 47, 90] };
-    for (piece, first) in [
+fn a_read_of_a_pieces_own_rows_ends_where_its_parcel_does() {
+    let read = PartitionRead::Whole { starts: [20, 40, 47, 90].into() };
+    for (left, len) in [
         (0..100, 20),
         (7..100, 13),
         (20..100, 20),
@@ -64,15 +64,15 @@ fn a_pieces_first_read_ends_where_its_parcel_does() {
         (91..100, 9),
         (3..9, 6),
     ] {
-        assert_eq!(read.first(&piece, 8), first, "{piece:?}");
+        assert_eq!(read.next_len(&left, 8), len, "{left:?}");
     }
-    assert_eq!(PartitionRead::Chunked.first(&(7..9), 8), 8, "a chunk, whatever the piece");
+    assert_eq!(PartitionRead::Chunked.next_len(&(7..9), 8), 8, "a chunk, whatever is left");
 
     let advice =
-        Partitioning::at(vec![140], 1).reading(PartitionRead::Whole { starts: vec![120, 140] });
+        Partitioning::at(vec![140], 1).reading(PartitionRead::Whole { starts: [120, 140].into() });
     let counted = advice.counted_from(100);
     assert_eq!(counted.boundaries(), &PartitionBoundaries::At(vec![40]));
-    assert_eq!(counted.partition_read(), &PartitionRead::Whole { starts: vec![20, 40] });
+    assert_eq!(counted.partition_read(), &PartitionRead::Whole { starts: [20, 40].into() });
 }
 
 /// The two properties every cut has to have, whatever the source advised:

@@ -9,7 +9,8 @@
 //!
 //! **And what it decodes again of blocks a few parcels long**, the pieces out
 //! past each one's end reading what the next is read out of
-//! (`docs/design/decisions.md`, "D342").
+//! (`docs/design/decisions.md`, "D342"); and of a block over pallets of several
+//! parcels, each piece holding the parcel it is in ("D325").
 
 use std::future::Future;
 use std::path::Path;
@@ -20,10 +21,10 @@ use std::sync::{Arc, Mutex, Weak};
 use bytes::Bytes;
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::{CacheMode, Opened};
-use pgdt_io::internal::{most_parcels_alive, parcels_decoded};
+use pgdt_io::internal::{most_parcels_alive, parcels_decoded, zstd_indexed_in_memory};
 use pgdt_io::{
-    Allowance, Arrangement, ArrangementRequest, ByteRangeSource, Extent, LocalFileSource, Origin,
-    OwnedSource, Partitioning,
+    Allowance, Arrangement, ArrangementRequest, ByteRangeSource, CompressedFileSource,
+    CompressionIndex, Extent, LocalFileSource, Origin, OwnedSource, Partitioning,
 };
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
@@ -162,6 +163,45 @@ async fn short_blocks_are_not_decoded_twice_over() {
     assert_eq!(mapped_rows(opened, 4, "four readers").await, vec![rows; blocks]);
     let decoded = parcels_decoded().into_iter().max().unwrap();
     assert!(decoded < parcels * 8 / 5, "{decoded} decodes of {parcels} parcels");
+}
+
+/// **A block over pallets of several parcels is decoded once, but for the parcel
+/// each piece's last line ends in**, and holds the parcels it is billed: a piece
+/// reads its own rows a parcel at a time, so no parcel it is in the middle of is
+/// dropped for the place its fold tells (`docs/design/decisions.md`, "D325",
+/// "D342"). Read by chunks, the furthest piece's parcel is dropped between two of
+/// them and decoded again at the next.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_parcel_in_the_middle_of_a_pallet_is_not_decoded_again() {
+    let _census = CENSUS.lock().await;
+    let (dir, rows) = (tempfile::tempdir().unwrap(), 3_200_000);
+    let mut text = String::from("COPY public.t (a) FROM stdin;\n");
+    (0..rows).for_each(|row| text.push_str(&format!("{:07}\n", 1_000_000 + row)));
+    text.push_str("\\.\n\n");
+    let file = pgdt_fixtures::compressed_as(text.as_bytes(), ".zst");
+    let path = dir.path().join("wide.sql.zst");
+    std::fs::write(&path, &file).unwrap();
+    // A parcel a block of the frame, 128 KiB of it, and a pallet two mebibytes.
+    let index = CompressionIndex::Zstd(zstd_indexed_in_memory(&file, 1, 2 << 20));
+    let (pallets, parcels) = (index.pallet_count(), index.parcel_count());
+    let parcel = index.largest_parcel();
+    assert!(pallets > 8 && parcels > 14 * pallets, "{parcels} parcels in {pallets} pallets");
+    assert!(parcel > 8 * CHUNK as u64, "a parcel of {parcel} bytes is several chunks");
+    for jobs in [2, 4, 6] {
+        let source = CompressedFileSource::with_index(&path, index.clone()).unwrap();
+        let source = OwnedSource::built(Arc::new(source));
+        let opened = CacheMode::DISABLED.open_source(source.clone()).await.unwrap();
+        let memory = source.partitions(0..text.len() as u64, CHUNK, u64::MAX).worker_memory();
+        // And the one a last line's piece decodes past the count (`KD263`).
+        let most = memory.pool_bytes(jobs) / parcel + jobs as u64 + 1;
+        let at = format!("{jobs} readers");
+        assert_eq!(mapped_rows(opened, jobs, &at).await, [rows], "{at}");
+        let alive = most_parcels_alive().into_iter().max().unwrap();
+        assert!(alive as u64 <= most, "{at}: {alive} parcels alive, {most} at most");
+        let decoded = parcels_decoded().into_iter().max().unwrap();
+        let most = parcels + pallets;
+        assert!(decoded <= most, "{at}: {decoded} decodes of {parcels} parcels, {most} at most");
+    }
 }
 
 /// A plain file whose first read beginning at one byte is watched: how many

@@ -4,6 +4,7 @@
 //! scan and the leader both apply.
 
 use std::ops::Range;
+use std::sync::Arc;
 
 use crate::parallelism::WorkerMemory;
 
@@ -92,18 +93,19 @@ pub enum PartitionRead {
     /// refuses to pool.
     #[default]
     Chunked,
-    /// To the end of the parcel the piece begins in, in a single call, and a
-    /// chunk at a time past it ([`PartitionRead::first`]) — the whole piece
-    /// where the piece is one pallet of one parcel, which is what
-    /// `BOUNDARIED_PARTITION_PALLETS` makes it where no checkpoint was left
+    /// A parcel at a time: each read of the piece's own rows goes to the end of
+    /// the parcel it begins in, in a single call ([`PartitionRead::next_len`]) —
+    /// the whole piece where the piece is one pallet of one parcel, which is
+    /// what `BOUNDARIED_PARTITION_PALLETS` makes it where no checkpoint was left
     /// out. A parcel-path source's answer, where that read is a **zero-copy
     /// slice** of a parcel the worker was going to decode anyway, against one
     /// `ParcelCache::claim` per chunk on the chunked arm.
     ///
-    /// **The read ends where its parcel does, so it is never put together**: a
-    /// read crossing into the next parcel is assembled in a buffer of its own,
-    /// which at a parcel's length no charge holds
-    /// (`docs/design/decisions.md`, "D325").
+    /// **A piece so holds the parcel it is in until it is through it**, the one
+    /// its reader is billed, and the parcel cache can drop it to no reader's
+    /// cost. **And no such read is put together**: one crossing into the next
+    /// parcel is assembled in a buffer of its own, which at a parcel's length
+    /// no charge holds (`docs/design/decisions.md`, "D325").
     ///
     /// **It says too that a piece ends its last line in a parcel its neighbour
     /// decodes**, by which the interior split frees such a piece's reader
@@ -112,22 +114,23 @@ pub enum PartitionRead {
     Whole {
         /// Where the parcels strictly inside the range asked of start,
         /// ascending, counted as [`PartitionBoundaries::At`]'s offsets are.
-        starts: Vec<u64>,
+        starts: Arc<[u64]>,
     },
 }
 
 impl PartitionRead {
-    /// How long the first read of `piece` is, each read after it being
-    /// `chunk` long: never past the parcel the piece begins in
-    /// ([`PartitionRead::Whole`]), nor, there, past the piece. A `chunk` stated
-    /// longer than a parcel crosses parcel ends on the reads after the first,
-    /// each put together in the chunk it is billed as, as an `INSERT` run's
-    /// piece, read by chunks from its start, does (`docs/design/decisions.md`, "D325").
-    pub fn first(&self, piece: &Range<u64>, chunk: u64) -> u64 {
+    /// How long the next read of a piece is, `left` being what it has yet to
+    /// read of its own rows: a `chunk`, or to the end of the parcel `left`
+    /// begins in and never past the piece ([`PartitionRead::Whole`]). What a
+    /// piece reads past its end, for its last line, is a chunk at a time on
+    /// either, and an `INSERT` run's piece reads by chunks throughout, a chunk
+    /// crossing a parcel's end put together in the buffer it is billed as
+    /// (`docs/design/decisions.md`, "D325").
+    pub fn next_len(&self, left: &Range<u64>, chunk: u64) -> u64 {
         let Self::Whole { starts } = self else { return chunk };
-        let next = starts.partition_point(|start| *start <= piece.start);
-        let end = starts.get(next).map_or(piece.end, |start| piece.end.min(*start));
-        end.saturating_sub(piece.start)
+        let next = starts.partition_point(|start| *start <= left.start);
+        let end = starts.get(next).map_or(left.end, |start| left.end.min(*start));
+        end.saturating_sub(left.start)
     }
 }
 
@@ -197,7 +200,7 @@ impl Partitioning {
             offsets.iter_mut().for_each(|offset| *offset -= origin);
         }
         if let PartitionRead::Whole { starts } = &mut self.read {
-            starts.iter_mut().for_each(|start| *start -= origin);
+            *starts = starts.iter().map(|start| start - origin).collect();
         }
         self
     }

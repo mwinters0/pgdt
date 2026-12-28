@@ -841,12 +841,12 @@ async fn no_read_a_worker_makes_exceeds_the_chunk_size() {
 /// **No read a worker makes past a chunk crosses a parcel's end on a
 /// `PartitionRead::Whole` source**, for pieces of several parcels entered at
 /// a parcel's start or inside one, over parcels of one length and of several
-/// (`docs/design/decisions.md`, "D325"): a longer read is a piece's first, a
-/// slice of the parcel it begins in, and each after it a chunk, which may be
-/// put together out of two. The rows are the serial scanner's whatever the
+/// (`docs/design/decisions.md`, "D325"): a longer read is of a piece's own
+/// rows, a slice of the parcel it begins in, and each past its limit a chunk,
+/// which may be put together out of two. The rows are the serial scanner's whatever the
 /// parcels. Asserted over a **plain** file restated as `Whole`, whose pieces
-/// are cut apart from any parcel; that a compressed source's advice ends a
-/// first read so is `pgdt_io`'s to assert, on each arm.
+/// are cut apart from any parcel; that a compressed source's advice ends
+/// such a read so is `pgdt_io`'s to assert, on each arm.
 #[tokio::test]
 async fn no_read_a_worker_makes_past_a_chunk_crosses_a_parcels_end() {
     let path = edge_cases();
@@ -907,7 +907,7 @@ async fn no_read_a_worker_makes_past_a_chunk_crosses_a_parcels_end() {
         }
         assert!(closed > 0, "{lengths:?}: no region was actually scheduled");
         assert!(inside > 0, "{lengths:?}: no piece was entered inside a parcel");
-        assert!(cut_short > 0, "{lengths:?}: no first read was ended by its parcel");
+        assert!(cut_short > 0, "{lengths:?}: no read was ended by its parcel");
     }
 }
 
@@ -1221,7 +1221,7 @@ async fn a_worker_reads_a_line_longer_than_a_read_once() {
     let options = scheduled(&source.inner, 2);
     let (scans, _) = scan_partition(
         &reads(&file, &options, &Ledger::unlimited(), &CancellationToken::new(), text.len() as u64),
-        options.read.chunk() as u64,
+        PartitionRead::Chunked,
         PieceEntry::RowStart,
         (&Position::in_file(0), data_offset..data_offset + 16),
         text.len() as u64,
@@ -1255,7 +1255,7 @@ async fn a_piece_inside_a_line_reads_its_own_range_alone() {
     let limit = start + 64;
     let (scans, _) = scan_partition(
         &reads(&file, &options, &Ledger::unlimited(), &CancellationToken::new(), text.len() as u64),
-        options.read.chunk() as u64,
+        PartitionRead::Chunked,
         PieceEntry::Resync,
         (&Position::in_file(0), start..limit),
         text.len() as u64,
@@ -1291,9 +1291,9 @@ async fn a_worker_holds_a_line_to_the_bound_exactly() {
         pgdt_core::EntryName { place: 2, dump_id: 9, kind: "TABLE DATA".into(), table: None };
     let header = Position::in_entry(Arc::new(entry), 0);
     let sources = [Arc::new(source), Arc::new(declining)];
-    // A first read of a chunk, as a plain file's is, and one longer than the
-    // piece, as a parcel's is.
-    for (source, first) in sources.iter().flat_map(|s| [8, 1 << 20].map(|first| (s, first))) {
+    // Read by chunks, as a plain file is, and as a parcel longer than the piece.
+    let ways = [PartitionRead::Chunked, PartitionRead::Whole { starts: [].into() }];
+    for (source, how) in sources.iter().flat_map(|s| ways.iter().map(move |how| (s, how))) {
         let file = source.owned();
         for (bound, refused) in [(LONG + 1, false), (LONG, true)] {
             let mut options = scheduled(&source.inner, 2);
@@ -1307,7 +1307,7 @@ async fn a_worker_holds_a_line_to_the_bound_exactly() {
                     &CancellationToken::new(),
                     text.len() as u64,
                 ),
-                first,
+                how.clone(),
                 PieceEntry::RowStart,
                 (&header, data_offset..end),
                 text.len() as u64,
@@ -1317,21 +1317,14 @@ async fn a_worker_holds_a_line_to_the_bound_exactly() {
             .await
             .map(|(scans, _)| scans.iter().map(|scan| scan.rows).sum::<u64>());
             match (scanned, refused) {
-                (Ok(rows), false) => assert_eq!(rows, 3, "a first read of {first} at {bound}"),
+                (Ok(rows), false) => assert_eq!(rows, 3, "{how:?} at {bound}"),
                 (Err(Error::LineTooLong { offset, table: None, bound: b }), true) if b == bound => {
-                    assert_eq!(
-                        offset,
-                        header.at(data_offset + 2),
-                        "a first read of {first} at {bound}"
-                    );
+                    assert_eq!(offset, header.at(data_offset + 2), "{how:?} at {bound}");
                 }
-                (other, _) => panic!("a first read of {first} at {bound}: {other:?}"),
+                (other, _) => panic!("{how:?} at {bound}: {other:?}"),
             }
             let reads = source.reads.lock().unwrap();
-            assert!(
-                reads.iter().all(|&(_, len)| len <= bound),
-                "a first read of {first} at {bound}: {reads:?}"
-            );
+            assert!(reads.iter().all(|&(_, len)| len <= bound), "{how:?} at {bound}: {reads:?}");
         }
     }
 }
@@ -1425,7 +1418,7 @@ async fn a_piece_reads_and_scans_every_chunk_on_one_thread() {
         let range = (&Position::in_file(0), block.data_offset..block.end_offset);
         let piece = scan_partition(
             &ctx,
-            options.read.chunk() as u64,
+            PartitionRead::Chunked,
             PieceEntry::RowStart,
             range,
             size,
@@ -1627,7 +1620,7 @@ async fn a_piece_s_job_ends_on_a_draw_that_waits() {
     let range = (&Position::in_file(0), data_offset..size - 4);
     let piece = scan_partition(
         &ctx,
-        options.read.chunk() as u64,
+        PartitionRead::Chunked,
         PieceEntry::RowStart,
         range,
         size,
@@ -2114,6 +2107,32 @@ async fn a_piece_waiting_on_its_neighbours_parcel_frees_its_reader() {
     assert_eq!(source.past(), 1, "the ledger is told of the piece past the width");
 }
 
+/// **A piece reads its own rows a parcel at a time**, however many it covers and
+/// however short a chunk is, so it holds the parcel it is in until it is through
+/// it, and its last line alone by a chunk (`docs/design/decisions.md`, "D325").
+/// None crosses its limit, where it would wait on its neighbour's parcel with
+/// rows of its own unscanned, and hold the reader it should free ("D340").
+#[tokio::test]
+async fn a_piece_reads_its_own_rows_a_parcel_at_a_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let (file, path, piece) = even_rows(dir.path());
+    // Four parcels a piece of 64 bytes, the last cut short by the next piece.
+    let parcels: Vec<u64> = (0..12).flat_map(|n| [0, 20, 37, 60].map(|at| piece(n) + at)).collect();
+    let source = Arc::new(Holding::new(&path, |_| false, |_| true).in_parcels(parcels));
+    closed_as_serial(&source, &file, 2).await;
+    let begun = source.reads.borrow().clone();
+    for n in 0..11 {
+        let mut own: Vec<Read> =
+            begun.iter().copied().filter(|(at, _)| (piece(n)..piece(n + 1)).contains(at)).collect();
+        own.sort_unstable();
+        let at = |at: u64, len: usize| (piece(n) + at, len);
+        // The piece before reads its last line where this one begins.
+        let tail = (n > 0).then_some(at(0, 8));
+        let reads = [at(0, 20), at(20, 17), at(37, 23), at(60, 4)];
+        assert_eq!(own, tail.into_iter().chain(reads).collect::<Vec<_>>(), "piece {n}");
+    }
+}
+
 /// **One piece at most is out past the width, however many have only their
 /// last line left** (`docs/design/decisions.md`, "D340"): two readers wide once
 /// the first piece is folded, each later piece's last read held but its own
@@ -2213,24 +2232,4 @@ async fn a_block_whose_end_is_in_hand_is_left_to_the_serial_scanner() {
         assert_eq!(was_asked, asked, "{jobs} jobs");
     }
     assert_eq!(*source.reads.borrow(), []);
-}
-
-/// **A piece whose pallet is of several parcels reads its own rows to its
-/// limit and no further**, whatever its chunk: a read crossing the limit would
-/// wait on its neighbour's parcel with rows of its own unscanned, and hold the
-/// reader it should free (`docs/design/decisions.md`, "D340"). Each parcel's
-/// last read is short here, no chunk ending at a pallet's end.
-#[tokio::test]
-async fn no_read_of_a_piece_s_own_rows_crosses_its_limit() {
-    let dir = tempfile::tempdir().unwrap();
-    let (file, path, piece) = even_rows(dir.path());
-    let source = Holding::new(&path, |_| false, |_| true);
-    let parcels = (0..13).flat_map(|cut| [piece(cut), piece(cut) + 36]).collect();
-    let source = Arc::new(source.in_parcels(parcels));
-    closed_as_serial(&source, &file, 3).await;
-    let begun = source.reads.borrow().clone();
-    let limits: Vec<u64> = (1..13).map(&piece).collect();
-    let crosses = |&(at, len): &Read| limits.iter().any(|l| at < *l && at + len as u64 > *l);
-    assert_eq!(begun.iter().copied().filter(crosses).collect::<Vec<_>>(), [], "{begun:?}");
-    assert!(begun.contains(&(piece(1) - 4, 4)), "a short read ends at the limit: {begun:?}");
 }

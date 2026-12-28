@@ -3,8 +3,8 @@
 The rule is "D342" ([`decisions.md`](../design/decisions.md)): a block's fold tells its source how far it has come
 (`ByteRangeSource::hint_folded`), and the parcel cache drops last what the fold is still to read
 (`crates/pgdt-io/src/source/compressed/parcels.rs`, `Retention::first_dropped`). It closes the part of `KD258` this
-slice was given; what a query decodes again, and the little a block dear to gather does, is left there, unowned. **It
-opens another there**: over pallets of several parcels a back-fill is slower than before this slice, 51.4.3's to close.
+slice was given; what a query decodes again, and the little a block dear to gather does, is left there, unowned. Over
+pallets of several parcels it needs a piece to hold the parcel it is in ([51.4.3](roadmap-P51.4.3-held-parcel-notes.md)).
 
 ## What was read
 
@@ -17,7 +17,7 @@ By hand and in no figure, `runs/51.4.2-short-blocks/`: `README.txt` holds each p
 - **Nothing else read moved the wrong way, and every file read has one parcel a pallet**: back-filled at four the file
   takes 6.7 s against 7.1, one large `.xz` table is level at 4 and 24 jobs, and a large `.lz4` table back-filled, the
   block dear to gather, takes 1.88 s against 1.97 at four and 1.03 s against 1.16 at eight. Over pallets of several
-  parcels it did (`runs/51.4.2-review/`): 51.4.3.
+  parcels it did (`runs/51.4.2-review/`), which 51.4.3 mends.
 - **That `.lz4` back-fill reads 1.03 to 1.05 times its file at four**, 1.10 to 1.21 before, and 1.01 to 1.03 at eight,
   1.32 to 1.40 before: little of a parse's part of `KD258` is left, and what is stays there.
 - **The rule needs the fold's place.** Read off the parcel being decoded alone, inside the cache, the order takes 12.0 s
@@ -44,8 +44,6 @@ By hand and in no figure, `runs/51.4.2-short-blocks/`: `README.txt` holds each p
 - **A decode a block is still made twice, and one more waited for.** The last piece out reads its last line into the
   parcel past its own, decoded alone while the block's end waits, about 0.13 s a block here. Stopping the pieces past
   the end is refused ("D341").
-- **51.4.3**: the parcel furthest ahead of a fold is often one its piece is in the middle of, viewed by none between two of
-  its chunks. No test tells a pallet of several parcels from one of one.
 - **51.6**: an `INSERT` run tells no place, so its parcels are dropped by use alone. The fold it joins tells it, and a
   run's piece reads by chunks from its start, so it needs what 51.4.3 gives a block's.
 - **51.7 and 51.8**: a pass passes the hint on only once it has handed over, no fold cutting its file before. When it

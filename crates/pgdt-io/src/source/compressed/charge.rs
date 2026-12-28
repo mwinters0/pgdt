@@ -291,8 +291,8 @@ fn pallet_starts_inside(codec: &dyn Codec, range: Range<u64>) -> Vec<u64> {
 }
 
 /// The plaintext offsets strictly inside a range asked of at which a file's
-/// pallets start, where it may be cut, and at which its parcels do, where a
-/// piece's first read ends.
+/// pallets start, where it may be cut, and at which its parcels do, where each
+/// read of a piece's own rows ends.
 struct Starts {
     pallets: Vec<u64>,
     parcels: Vec<u64>,
@@ -360,9 +360,9 @@ fn partition_advice(
     //   adding its span allowance on top would count the partition's
     //   already-charged bytes twice ([`RetainedUnit`]) — true where a
     //   partition is one parcel, and `KD23` where it is several;
-    // - **a worker reads to the end of the parcel its piece begins in, in one
-    //   call**, which at the shipped cut width is the whole piece of a pallet
-    //   of one ([`PartitionRead::Whole`]);
+    // - **a worker reads its piece a parcel at a time, each in one call**,
+    //   which at the shipped cut width is the whole piece of a pallet of one
+    //   ([`PartitionRead::Whole`]);
     // - **the parcel pool's retention list is stated beside the per-reader
     //   charge**, which is what lets `worker_count` solve
     //   for a count rather than divide by one
@@ -370,7 +370,7 @@ fn partition_advice(
     Partitioning::at(pallets, StreamCharge::reader_bytes(parcel, chunk_bytes, decode_bytes))
         .pooling(parcel as u64, POOL_DEPTH)
         .retaining(RetainedUnit::Partition)
-        .reading(PartitionRead::Whole { starts: parcels })
+        .reading(PartitionRead::Whole { starts: parcels.into() })
 }
 
 #[cfg(test)]

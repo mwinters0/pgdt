@@ -105,8 +105,8 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
   no further than that end ([notes](roadmap-P51.4.1-stated-end-notes.md)).
 - [x] **51.4.2** A compressed dump of blocks a few pallets long is read at four readers no slower than at one, the
   parcels decoded again counted first ([notes](roadmap-P51.4.2-short-blocks-notes.md)).
-- [ ] **51.4.3** A back-fill over pallets of several parcels decodes no parcel again for the fold's place, and is no slower
-  than before 51.4.2 (`KD258`, that part).
+- [x] **51.4.3** A back-fill over pallets of several parcels decodes no parcel again for the fold's place, and is no slower
+  than before 51.4.2 ([notes](roadmap-P51.4.3-held-parcel-notes.md)).
 - [ ] **51.5** The fold answers as the serial scan does at a block's end and at a piece's first error (`KD177`,
   `KD191`).
 - [ ] **51.6** An `INSERT` run's loop joined to the fold: a run's part of `KD252`, leaving it a framed entry's alone,
@@ -160,4 +160,11 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-*(None open.)*
+- **A fold's parcels are still dropped by their distance from it** ("D342"), though a trial of another order was faster.
+  Over pallets of several parcels, as a wide-window zstd dump's, each pallet's first parcel is dropped before the piece
+  ahead of it reads its last line there, so it is decoded again and can cost another reader its decoder (`KD258`). At
+  four jobs `control_zst_long.zst` back-filled near 17.5 s in 4 runs of 6, by that order and by use alone alike; keeping
+  each pallet's first parcel past those a piece has gone by, it took 13.1 to 13.4 s in all 6
+  (`runs/51.4.3-held-parcel/`, `firsts` in `trial.py`). It was left out because 51.4.3 owes only what the fold's place
+  cost, which is mended, and the order was tried over that one file. Reconsidering makes it a slice of P51's, before
+  51.6 to 51.8 feed the same order and 51.10 bills the decode it would spare (`KD263`).

@@ -538,15 +538,14 @@ async fn run_region(
                 past.get_or_insert_with(|| ctx.ledger.past_the_count());
             }
             let range = at..advice.window_end(at, 1, cut_to);
-            let first = advice.partition_read().first(&range, ctx.options.chunk() as u64);
+            let how = advice.partition_read().clone();
             let entry = std::mem::replace(&mut entry, PieceEntry::Resync);
             at = range.end;
             // A read followed by the parse of what it read, on a blocking
             // thread the piece keeps: the fused worker
             // (`docs/design/decisions.md`, "D52", "D281").
             let recorder = recorder.piece();
-            let piece =
-                scan_partition(ctx, first, entry, (&header, range), size, recorder, own_read);
+            let piece = scan_partition(ctx, how, entry, (&header, range), size, recorder, own_read);
             out.push_back(async move { (at, piece.await) });
         }
         // **The lowest-offset error is the one raised, and this is what
@@ -640,14 +639,14 @@ impl Drop for Folded<'_> {
 /// has consumed the line that ends at or past its limit.
 ///
 /// **How the piece is read is the source's own statement**
-/// ([`pgdt_io::PartitionRead`]), `first` being what it makes the piece's
-/// first read, capped here by the line bound, and each read after it a chunk.
+/// ([`pgdt_io::PartitionRead`]), each read capped here by the line bound.
 /// A plain file is read [`pgdt_io::PartitionRead::Chunked`], so
 /// `pgdt_io`'s `BufferPool` pools every buffer a worker takes; a
-/// parcel-path file is read [`pgdt_io::PartitionRead::Whole`], a piece's
-/// first read ending where the parcel it begins in does, so it is a slice of
-/// that parcel however many the piece covers, and only a chunk is ever put
-/// together out of two (`docs/design/decisions.md`, "D325"). Both halves are
+/// parcel-path file is read [`pgdt_io::PartitionRead::Whole`], each read of a
+/// piece's own rows ending where the parcel it begins in does, so it is a slice
+/// of that parcel, the piece holds the parcel until it is through it however
+/// many it covers, and only a chunk past its limit is ever put together out of
+/// two (`docs/design/decisions.md`, "D325"). Both halves are
 /// asserted rather than argued: [`no_read_a_worker_makes_exceeds_the_chunk_size`] and
 /// [`no_read_a_worker_makes_past_a_chunk_crosses_a_parcels_end`].
 ///
@@ -673,7 +672,7 @@ impl Drop for Folded<'_> {
 /// the leader hears of it before the next read.
 async fn scan_partition(
     ctx: &ReadContext<'_>,
-    first: u64,
+    how: PartitionRead,
     entry: PieceEntry,
     (header, range): (&Position, Range<u64>),
     size: u64,
@@ -682,9 +681,8 @@ async fn scan_partition(
 ) -> Result<(Vec<PieceScan>, Recorder<dyn RowObserver>)> {
     let source = ctx.source;
     let (chunk, bound) = (ctx.options.chunk(), ctx.options.line_bound());
-    let ends_at_limit = own_read.is_some();
-    let reads =
-        Reads { limit: range.end, size, chunk: (chunk as u64).max(1), bound, ends_at_limit };
+    let limit = range.end;
+    let reads = Reads { limit, size, chunk: (chunk as u64).max(1), bound, how };
     let carry = ChunkCarry::new(chunk);
     let holder = ctx.ledger.holder();
     let (header, at) = (header.clone(), range.start);
@@ -696,9 +694,10 @@ async fn scan_partition(
         entry,
         header,
         at,
+        reads,
         done: false,
     });
-    let mut end = reads.capped(range.start, first.min(bound as u64).max(1));
+    let mut end = piece.reads.end(at);
     let mut uncounted = own_read;
 
     // One thread for the piece's life, which reads each chunk and scans it,
@@ -710,7 +709,7 @@ async fn scan_partition(
     let (mut next, mut begun): (Option<Result<(Bytes, Absorbing)>>, _) = (None, None);
     while !piece.done && piece.at < size {
         let at = piece.at;
-        if at >= reads.limit
+        if at >= limit
             && let Some(own_read) = uncounted.take()
         {
             own_read.fetch_add(1, Ordering::Relaxed);
@@ -745,13 +744,13 @@ async fn scan_partition(
         // chunk and scanning on where its draw waits on nothing.
         let (returned, left) = thread
             .run_reading(move |read| {
-                let left = piece.scan_on(bytes, end, read, reads);
+                let left = piece.scan_on(bytes, end, read);
                 (piece, left)
             })
             .await?;
         piece = returned;
         (next, begun) = left?;
-        end = reads.end(piece.at);
+        end = piece.reads.end(piece.at);
     }
     if let Some(own_read) = uncounted {
         own_read.fetch_add(1, Ordering::Relaxed);
@@ -774,6 +773,8 @@ struct Piece {
     header: Position,
     /// Where the chunk in hand, or else the next read, begins.
     at: u64,
+    /// What fixes where each of its reads ends.
+    reads: Reads,
     /// Whether it has read the line ending at or past its limit, found the
     /// terminator, or run out of file — the last being the leader's to turn
     /// into an error.
@@ -781,28 +782,30 @@ struct Piece {
 }
 
 /// **What fixes a `COPY` piece's reads**: the limit its last line ends at or
-/// past, the file's size, the chunk each read after the first asks for, the
-/// bound a line is held to, and whether a read ends at the limit it reaches
-/// ([`scan_partition`]).
-#[derive(Debug, Clone, Copy)]
+/// past, the file's size, the chunk a read asks for, the bound a line is held
+/// to, and how its source has its own rows read ([`scan_partition`]).
+#[derive(Debug)]
 struct Reads {
     limit: u64,
     size: u64,
     chunk: u64,
     bound: usize,
-    ends_at_limit: bool,
+    how: PartitionRead,
 }
 
 impl Reads {
-    /// Where the read at `at` ends, the piece's first aside.
+    /// Where the read at `at` ends: as its source says while rows of the
+    /// piece's own are left, and a chunk on past them.
     fn end(&self, at: u64) -> u64 {
-        self.capped(at, self.chunk)
+        let own = at < self.limit;
+        let want = if own { self.how.next_len(&(at..self.limit), self.chunk) } else { self.chunk };
+        (at + want.min(self.bound as u64).max(1)).min(self.size)
     }
 
-    /// Where a read at `at` asking for `want` bytes ends.
-    fn capped(&self, at: u64, want: u64) -> u64 {
-        let ends_by = if self.ends_at_limit && at < self.limit { self.limit } else { self.size };
-        (at + want).min(ends_by).min(self.size)
+    /// Whether a read ending at `end` is the last of the piece's own rows,
+    /// over a source whose reads stop there.
+    fn own_end(&self, end: u64) -> bool {
+        end == self.limit && matches!(self.how, PartitionRead::Whole { .. })
     }
 }
 
@@ -824,11 +827,10 @@ impl Piece {
         mut bytes: Bytes,
         mut end: u64,
         read: Option<&dyn BlockingRead>,
-        reads: Reads,
     ) -> Result<Left> {
         loop {
+            let Piece { carry, recorder, reads, .. } = self;
             let (at, eof) = (self.at, end >= reads.size);
-            let Piece { carry, recorder, .. } = self;
             let scanned = {
                 #[cfg(feature = "introspect")]
                 let _scanning =
@@ -845,12 +847,12 @@ impl Piece {
                 return Ok((None, None));
             }
             let Some(read) = read else { return Ok((None, None)) };
-            if reads.ends_at_limit && end == reads.limit {
+            if self.reads.own_end(end) {
                 return Ok((None, None));
             }
-            let (next_at, next_end) = (end, reads.end(end));
+            let (next_at, next_end) = (end, self.reads.end(end));
             let len = usize::try_from(next_end - next_at).unwrap_or(usize::MAX);
-            let Piece { carry, recorder, holder, header, .. } = self;
+            let Piece { carry, recorder, holder, header, reads, .. } = self;
             let read_at = (&*header, next_at);
             let taken = read.read_range(next_at, len).and_then(|bytes| {
                 took_piece(carry, recorder, bytes, read_at, next_end >= reads.size, reads.bound)

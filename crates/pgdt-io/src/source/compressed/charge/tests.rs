@@ -139,6 +139,9 @@ fn a_streaming_fallback_source_advises_one_partition() {
     // parcel-path piece is read whole and copies nothing, while a
     // piecewise read is assembled into a chunk buffer whatever length is
     // asked for.
-    assert_eq!(decoding.partition_read(), &PartitionRead::Whole { starts: starts().parcels });
+    assert_eq!(
+        decoding.partition_read(),
+        &PartitionRead::Whole { starts: starts().parcels.into() }
+    );
     assert_eq!(streaming.partition_read(), &PartitionRead::Chunked);
 }

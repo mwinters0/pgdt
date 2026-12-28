@@ -429,17 +429,14 @@ impl ParcelCache {
     // A fold saying where it has come to keeps the parcels nearest it, which
     // spares most of these and not all. That the parcels are decoded again is
     // counted for both (`slots_parcel_*` on an `introspect` build); that this
-    // drain is why is read off the code, and no test holds it. **(c) unowned**;
-    // closing it means an allowance divided among the scans that share it, or a
-    // retention that knows which of a query's parcels are still to be read.
-    // **And by the fold's place it drops first a parcel a reader is in the
-    // middle of**, where that is the furthest ahead: a piece past its first
-    // parcel reads by chunks and views none between two of them. So over pallets
-    // of several parcels, as a zstd dump of a wide window has, a back-fill
-    // decodes them again, from the pallet's start where no decoder stands, reads
-    // its file several times over and is slower than by use alone
-    // (`runs/51.4.2-review/`). No test holds it. **(b) owned by P51**; a piece
-    // holding the parcel it is in, which its reader is billed, would close it.
+    // drain is why is read off the code, and no test holds it. **Over pallets of
+    // several parcels each pallet's first is one of them**, wanted for the last
+    // line of the piece before and further ahead of the fold than those that
+    // piece has gone by. Its decode can cost another reader its standing decoder,
+    // which then begins its pallet again (`Decoders::surplus`). **(c) unowned**;
+    // closing it means an allowance divided among the scans that share it, a
+    // retention that knows which of a query's parcels are still to be read, or
+    // for a fold one keeping each pallet's first past those gone by.
     pub(super) fn slot(&self, len: usize) -> PooledBuffer {
         self.pool.widen(len);
         self.give_back();
