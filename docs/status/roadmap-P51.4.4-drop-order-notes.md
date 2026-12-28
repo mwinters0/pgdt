@@ -4,8 +4,10 @@ The rule is "D342" ([`decisions.md`](../design/decisions.md)), in P51's spec's o
 (`crates/pgdt-io/src/source/compressed/parcels.rs`), and `Held::taken` beside each parcel, set as a claim is answered. It
 closes a fold's part of `KD258`, which a query and a parse dear to gather keep.
 
-**Not accepted yet**: its first check missed a prediction, which stops the slice by its own rule, and the readings below
-were taken after that. STATUS's "Decisions worth another look" holds the question.
+**Not finished**: P51's spec now drops a pallet's first both its readers have taken and nobody views with those gone by,
+and this tree keeps it until the fold is past it. What that saves and what it owes is
+[2026-12-28](history/2026-12-28.md), "51.4.4 reviewed: a first nobody wants goes with those gone by"; the readings below
+are the tree's without it, and are taken again with it.
 
 ## What was read
 
@@ -47,8 +49,8 @@ type once unjudged, and a judged pass reads 0.7 MB at most (`warm.log`), a held 
   knows a block's end sooner. This was not foreseen, two readers making 197 decodes of 196 in the test and not 196.
 - **From four readers up, a pallet's first now and then**: with a piece past the width one more is wanted than is kept,
   until that piece's line is read and its fold told. Traced over the test, in 49 of 66 such drops a first both its
-  readers had taken was kept over the one dropped. STATUS's "Decisions worth another look" asks whether it should go
-  first; the gzip file at eight jobs is the one read here that would gain.
+  readers had taken was kept over the one dropped, which the condition still to land mends; the gzip file at eight jobs
+  is the one read here that gains by it.
 - So the test's limit is 5 past the file's parcels, one for the block's end and four firsts. It was four before the
   first run, the end's term added on the trace. 1,000 runs, 24 at once, make 201 of 196 at most. The tree this slice
   found makes 203 and more at each count on an idle machine, and on a loaded one now and then 201 or fewer at two or at

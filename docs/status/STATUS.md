@@ -109,8 +109,9 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
   than before 51.4.2 ([notes](roadmap-P51.4.3-held-parcel-notes.md)).
 - [ ] **51.4.4** A fold's parcels are dropped by who still wants them: each pallet's first is kept past those a piece has
   gone by, so a block over pallets of several parcels is back-filled no slower than before the phase.
-  Built, its order, tests and readings all in; **what remains is its acceptance**, a prediction of its first check having
-  missed ("Decisions worth another look"; [notes](roadmap-P51.4.4-drop-order-notes.md)).
+  Built but for one condition of its order: **what remains** is dropping a pallet's first that both its readers have taken
+  and nobody views, its two unit tests, and the checks taken again ([2026-12-28](history/2026-12-28.md), "51.4.4
+  reviewed: a first nobody wants goes with those gone by"; [notes](roadmap-P51.4.4-drop-order-notes.md)).
 - [ ] **51.5** The fold answers as the serial scan does at a block's end and at a piece's first error (`KD177`,
   `KD191`).
 - [ ] **51.6** An `INSERT` run's loop joined to the fold: a run's part of `KD252`, leaving it a framed entry's alone,
@@ -165,36 +166,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **51.4.4's first check missed its prediction, and the slice went on.** The rule is that a missed prediction stops the
-  slice and accepts no cell ([2026-12-28](history/2026-12-28.md), "What 51.4.4 is held to"). Two readers were to make 196
-  decodes of 196 in every run, and make 197 in over a third: the parcel the block ends in, decoded twice, which the
-  account left out. The limit written with it, 4 past the file's parcels, held where it was foretold, 300 runs 24 at
-  once; 48 at once passed it, 201 once in 300. The session then raised it to 5, adding the block's end, so the limit in
-  the tree was changed after a run, which "not fitted" may refuse; it held in 1,000 new runs. Checks 4 to 7 were taken
-  after the miss, on code it did not change. **Accepting ticks the box**: the account now names each decode, 5 is under
-  the 6 asked, and checks 4 and 5 met their predictions. **Refusing** wants a mechanism for the block's end, or the
-  check restated and taken again.
-
-- **A pallet's first both its readers have taken is kept as one still wanted (51.4.4).** Ahead of the fold, P51's spec
-  drops what a piece has gone by inside a pallet, then each pallet's first, the furthest first, and that is built
-  ("D342"). A first its own piece and the last line before it have both read is wanted by nobody, and stays until the
-  fold is told past it; from four readers up that slot can cost the furthest first, decoded again. Built to the spec,
-  the order being settled there. **Reconsidering drops such a first with those gone by**, one condition in
-  `Retention::first_dropped`. The trial (`runs/51.4.4-drop-order/`, `decodes.log`, `test-taken.log`): the gzip file at
-  eight jobs makes 128 decodes of 128 and not 132, 1.29 s against 1.36 over three reps; every other file read is level;
-  the test makes 198 of 196 at most and not 201. Against it: that first is often still viewed as it goes, so the
-  parcels alive pass the bill by one more often, in 8 runs in 100 at two readers, where the order built never does, and
-  19 at four against 13 (`KD263`). And a last line longer than a read takes a first twice by itself, which would then go
-  before its own piece had it.
-
-- **51.4.4 is in the tree uncommitted, and whether to commit it is the maintainer's.** `mise run check` passes on it.
-  What stopped it is its box, left empty: "Built, its order, tests and readings all in; **what remains is its
-  acceptance**, a prediction of its first check having missed". A second prediction missed, which the entry on the
-  first does not say: check 7's, that no peak passes the readers' bill. `control_w23.zst` at four jobs peaks at 355 MiB
-  over a bill of 308, some 33 MiB of it past its statistics and unattributed, though 51.4.3's binary peaks at 403; only
-  the second check is excused the stop. **To decide: commit the tree as it stands, finish it first, or discard it.** The
-  one to take is to commit it and tick the box: no back-fill read is slower than 51.4.3's, each zstd one read for it
-  peaks lower, and the amended limit had its own prediction written before the 1,000 runs that met it. Discarding gives back
-  the time 51.3.1 cost. Finishing first is right if a missed prediction is to be held to as written: the block's end
-  given a mechanism or check 1 restated and taken again, and the bytes past the bill named by a count of live ones.

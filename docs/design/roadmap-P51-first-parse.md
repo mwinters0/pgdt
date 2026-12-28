@@ -98,12 +98,15 @@ first, and each thing it takes on rests on a named finding, cited where it is se
   wanted twice, by its own piece and by the last line of the piece before, and those a piece has gone by are wanted by
   nobody; dropped by nearness to the fold, it is decoded again at nearly every pallet, and a reader can lose its place
   in another for it. So a drain drops, in order: by use, the parcels behind the fold and other streams'; by use, those
-  ahead a piece has gone by, inside a pallet; then each pallet's first, the furthest first. The one the fold stands in
+  ahead that nobody wants, one inside a pallet that a piece has gone by and a pallet's first that both those reads have
+  come for and nobody views; then each pallet's first, the furthest first. The one the fold stands in
   is wanted, and dropped last, while the fold is strictly inside it and no read has come for it since; at its very start
   it is wanted only until its own piece takes it, which a block entered one piece wide may not have cut yet. It amends
   "D342", keeps as many parcels, and leaves a source no fold reads dropping by use. *Rejected:* no piece past the width
   over such pallets, a reader waiting again where a decode is dearest and the first decoded twice still; room for that
-  decode beside the readers', the bill wider by one. **It binds an open stream too**: no parcel a pass filed and no
+  decode beside the readers', the bill wider by one; a first both have taken kept until the fold is past it, one still
+  wanted decoded again for it; such a first dropped while it is viewed, which frees no slot and puts one more parcel
+  past the bill. **It binds an open stream too**: no parcel a pass filed and no
   reader has taken is dropped for one nobody wants, wherever it lies in its pallet, and the parcels kept are those a
   piece begins in, a pallet's first or not.
 - **The probe times a lap**, the pieces folded while one width held, where it timed a drained window ("D201", "D202").
