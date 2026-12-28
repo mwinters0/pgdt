@@ -8,7 +8,7 @@ use bytes::Bytes;
 use pgdt_core::Result;
 
 use super::Kept;
-use crate::source::{BlockingRead, OwnedSource};
+use crate::source::{BlockingRead, OwnedSource, ParcelHold};
 
 /// **A reader's kept thread, and its source's read made there**, asked once
 /// as the reader starts ([`ByteRangeSource::blocking_read`](crate::ByteRangeSource::blocking_read)): every job it is
@@ -31,6 +31,8 @@ pub struct ReaderThread<'a> {
     /// hold, whom its reader's parks go to ([`ReaderThread::source`]).
     source: &'a OwnedSource,
     read: Option<Arc<dyn BlockingRead>>,
+    /// Where its read keeps the parcel it is in ([`ReaderThread::holding`]).
+    hold: Option<Arc<ParcelHold>>,
     kept: Kept,
 }
 
@@ -39,7 +41,38 @@ impl<'a> ReaderThread<'a> {
     /// error, as "a job on `whose` thread panicked"; none is started until
     /// its first job, on the runtime that job is sent from.
     pub fn new(source: &'a OwnedSource, whose: &'static str) -> Self {
-        Self { source, read: source.blocking_read(), kept: Kept::new(whose) }
+        Self { source, read: source.blocking_read(), hold: None, kept: Kept::new(whose) }
+    }
+
+    /// [`ReaderThread::new`], **its read holding the parcel it is in from one read
+    /// to the next** ([`BlockingRead::holding`]), until it is told to let go
+    /// ([`ReaderThread::let_go`]) or it ends: what a source's advice asks of a
+    /// piece by [`PartitionRead::Holding`](crate::PartitionRead::Holding).
+    pub fn holding(source: &'a OwnedSource, whose: &'static str) -> Self {
+        let hold = Arc::new(ParcelHold::default());
+        let read = source.blocking_read().map(|read| read.holding(&hold));
+        Self { source, read, hold: Some(hold), kept: Kept::new(whose) }
+    }
+
+    /// **Drop `chunk`, and the parcel its read holds if it holds one**: what a
+    /// reader does wherever it drops the chunk it read, to wait or to park,
+    /// holding then nothing it is billed (`docs/design/decisions.md`, "D162",
+    /// "D343"). Its next read claims the parcel again.
+    pub fn let_go(&self, chunk: &mut Bytes) {
+        *chunk = Bytes::new();
+        self.let_go_of_parcel();
+    }
+
+    fn let_go_of_parcel(&self) {
+        if let Some(hold) = &self.hold {
+            hold.let_go();
+        }
+    }
+
+    /// Whether its read holds a parcel now.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn holds(&self) -> bool {
+        self.hold.as_ref().is_some_and(|hold| hold.holds())
     }
 
     /// **Read `source` from now on, on the same thread**, whose read there is
@@ -49,7 +82,13 @@ impl<'a> ReaderThread<'a> {
     pub fn reads(&mut self, source: &'a OwnedSource) -> bool {
         let another = !Arc::ptr_eq(self.source.source(), source.source());
         if another {
-            (self.source, self.read) = (source, source.blocking_read());
+            self.let_go_of_parcel();
+            let read = source.blocking_read();
+            self.read = match &self.hold {
+                Some(hold) => read.map(|read| read.holding(hold)),
+                None => read,
+            };
+            self.source = source;
         }
         another
     }

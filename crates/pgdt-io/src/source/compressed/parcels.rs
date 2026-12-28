@@ -139,12 +139,12 @@ pub(crate) struct ParcelCache {
 /// apart, answer each other's numbers.
 #[derive(Clone)]
 pub(super) struct ParcelKey {
-    index: Arc<dyn Codec>,
+    pub(super) index: Arc<dyn Codec>,
     pub(super) parcel: usize,
 }
 
 impl ParcelKey {
-    fn is(&self, other: &ParcelKey) -> bool {
+    pub(super) fn is(&self, other: &ParcelKey) -> bool {
         self.parcel == other.parcel && same_index(&self.index, &other.index)
     }
 }
@@ -671,8 +671,9 @@ impl DecodeBudget {
     /// loop permits (`docs/design/decisions.md`, "D5").
     ///
     /// A read that needs both takes the **chunk** slot first and the parcel
-    /// slot inside it (`CompressedFileSource::read_by_parcels`), never the
-    /// other way round, so a waiting reader holds no parcel slot at all. A
+    /// slot inside it (`CompressedFileSource::read_by_parcels`), so a waiting
+    /// reader holds no parcel slot but the one a [`ParcelHold`](crate::ParcelHold) keeps between its
+    /// reads, on which nobody waits, the parcel pool never being waited on. A
     /// fetched source takes its chunk without the wait permitted
     /// ([`BufferPool::obtain_now`]).
     pub(in crate::source) fn policy(&self, policy: WaitPolicy) {

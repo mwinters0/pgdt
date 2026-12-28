@@ -17,7 +17,7 @@ use crate::partition::Partitioning;
 
 use super::holdings::{Holdings, OpenedDump};
 use super::pool::{BufferPool, POOL_MAX_BYTES};
-use super::{BlockingRead, ByteRangeSource, Extent, Recommendation, read_within};
+use super::{BlockingRead, ByteRangeSource, Extent, ParcelHold, Recommendation, read_within};
 
 mod file;
 
@@ -135,6 +135,11 @@ impl BlockingRead for PlainRead {
     /// reads within [`ByteRangeSource::extent`]'s.
     fn read_at_most(&self, offset: u64, len: usize) -> Result<Bytes> {
         read_within(self, self.file.metadata()?.len(), offset, len)
+    }
+
+    /// Nothing decoded is kept to hold.
+    fn holding(self: Arc<Self>, _: &Arc<ParcelHold>) -> Arc<dyn BlockingRead> {
+        self
     }
 }
 

@@ -113,9 +113,9 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
 - [x] **51.4.5** The drop order's last condition, a first both its reads have taken, held to pallets of several parcels,
   so a dump of blocks a few pallets long over `.xz` waits no longer for a parcel read past a block's end and dropped
   ([notes](roadmap-P51.4.5-several-parcels-notes.md)).
-- [ ] **51.4.6** A framed entry's piece holds the parcel it is in from one chunk to the next, its place told as now, so an
-  uncompressed custom archive inside a whole-file codec is back-filled no slower than before the place was told. Its
-  checks are [2026-12-28](history/2026-12-28.md)'s, "What 51.4.5 and 51.4.6 are held to".
+- [x] **51.4.6** A framed entry's piece holds the parcel it is in from one chunk to the next, its place told as now, so an
+  uncompressed custom archive inside a whole-file codec is back-filled no slower than before the place was told
+  ([notes](roadmap-P51.4.6-framed-hold-notes.md)).
 - [ ] **51.5** The fold answers as the serial scan does at a block's end and at a piece's first error (`KD177`,
   `KD191`).
 - [ ] **51.6** An `INSERT` run's loop joined to the fold: a run's part of `KD252`, leaving it a framed entry's alone,

@@ -339,8 +339,9 @@ pub fn held_charge(held: u64, rows: bool, charged: impl Fn(u64) -> u64) -> u64 {
 /// of its own touches the chunk there alone, and reads again through `reads`
 /// whatever it drops (`docs/design/decisions.md`, "D281").
 ///
-/// **A draw that waits holds no chunk it was handed**: `chunk` is dropped and
-/// read again once the draw is admitted, and a [`ChunkedScanner`] let the
+/// **A draw that waits holds no chunk it was handed, and no parcel its read
+/// holds** ([`ReaderThread::let_go`]): `chunk` is dropped and read again once
+/// the draw is admitted, and a [`ChunkedScanner`] let the
 /// read before it go first, so a reader waiting on an earlier line never
 /// keeps a pooled buffer that line's reader needs (`docs/design/decisions.md`,
 /// "D5"). **A reader told to give up drops what it holds of the line**
@@ -385,7 +386,7 @@ pub async fn draw_absorbed(
     let Drawing { holder, charge: charged, parks, kept, begun } = drawing;
     if begun.is_none() && parks && holder.stand(within.at(read_pos)) {
         let len = chunk.len();
-        *chunk = Bytes::new();
+        reads.let_go(chunk);
         holder.park(reads.source(), kept).await;
         if len > 0 {
             *chunk = reads.read_range(read_pos, len).await?;
@@ -400,10 +401,10 @@ pub async fn draw_absorbed(
     debug_assert!(excess.is_none_or(|excess| excess.offset == start), "a row's excess at its `(`");
     let charge = drawn.at(within.at(start), carry);
     let len = chunk.len();
-    if admitted(holder, &charge, chunk, begun).await? == Admission::GiveUp {
+    if admitted(holder, &charge, (reads, chunk), begun).await? == Admission::GiveUp {
         // Holding nothing past its chunk, it has nothing to give up.
         if held == 0 {
-            while admitted(holder, &charge, chunk, None).await? == Admission::GiveUp {}
+            while admitted(holder, &charge, (reads, chunk), None).await? == Admission::GiveUp {}
             if chunk.len() < len {
                 *chunk = reads.read_range(read_pos, len).await?;
             }
@@ -412,8 +413,8 @@ pub async fn draw_absorbed(
         // Dropped whether or not the draw anew waits: one admitted at once
         // would hold it beside each read restoring the line ("D5").
         let given = carry.give_up();
-        *chunk = Bytes::new();
-        while admitted(holder, &charge, chunk, None).await? == Admission::GiveUp {}
+        reads.let_go(chunk);
+        while admitted(holder, &charge, (reads, chunk), None).await? == Admission::GiveUp {}
         let range = given.range(read_pos);
         let step = carry.line.outgrows().max(1) as u64;
         let mut at = range.start;
@@ -502,13 +503,14 @@ pub fn line_rows(chunk: usize) -> u64 {
     (chunk as u64).saturating_mul(RUN_ROW_FACTOR)
 }
 
-/// `holder`'s draw of `charge`, `chunk` dropped where it waits, or its
-/// refusal where it passes the ledger's floor: the draw its reader's job
-/// began, where `begun` holds one, taken up where it was left.
+/// `holder`'s draw of `charge`, `chunk` let go of where it waits, with the
+/// parcel `reads` holds ([`ReaderThread::let_go`]), or its refusal where it
+/// passes the ledger's floor: the draw its reader's job began, where `begun`
+/// holds one, taken up where it was left.
 async fn admitted(
     holder: &mut Holder,
     charge: &Charge,
-    chunk: &mut Bytes,
+    (reads, chunk): (&ReaderThread<'_>, &mut Bytes),
     begun: Option<Begun>,
 ) -> Result<Admission> {
     let Charge { start, charge, holding } = charge;
@@ -522,7 +524,7 @@ async fn admitted(
             let admission = match futures::poll!(&mut draw) {
                 Poll::Ready(admission) => admission,
                 Poll::Pending => {
-                    *chunk = Bytes::new();
+                    reads.let_go(chunk);
                     (&mut draw).await
                 }
             };

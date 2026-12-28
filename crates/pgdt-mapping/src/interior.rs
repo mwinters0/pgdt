@@ -646,7 +646,9 @@ impl Drop for Folded<'_> {
 /// piece's own rows ending where the parcel it begins in does, so it is a slice
 /// of that parcel, the piece holds the parcel until it is through it however
 /// many it covers, and only a chunk past its limit is ever put together out of
-/// two (`docs/design/decisions.md`, "D325"). Both halves are
+/// two (`docs/design/decisions.md`, "D325"); and an entry framed in such a file is
+/// read [`pgdt_io::PartitionRead::Holding`], a chunk at a time copied out of the
+/// parcel its thread's read holds ("D343"). Both halves of the first two are
 /// asserted rather than argued: [`no_read_a_worker_makes_exceeds_the_chunk_size`] and
 /// [`no_read_a_worker_makes_past_a_chunk_crosses_a_parcels_end`].
 ///
@@ -702,8 +704,13 @@ async fn scan_partition(
 
     // One thread for the piece's life, which reads each chunk and scans it,
     // the draw between them awaited here where it waits
-    // (`docs/design/decisions.md`, "D281").
-    let thread = ReaderThread::new(source, "a `COPY` piece's reader");
+    // (`docs/design/decisions.md`, "D281"), its read holding the parcel it is in
+    // where the source says so ("D343").
+    let named = "a `COPY` piece's reader";
+    let thread = match piece.reads.how {
+        PartitionRead::Holding => ReaderThread::holding(source, named),
+        PartitionRead::Chunked | PartitionRead::Whole { .. } => ReaderThread::new(source, named),
+    };
     // The chunk the last scan's job read and did not scan, where it read one,
     // and the draw it began for it.
     let (mut next, mut begun): (Option<Result<(Bytes, Absorbing)>>, _) = (None, None);

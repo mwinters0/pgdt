@@ -3,7 +3,7 @@ use crate::insert::DeclaredColumn;
 use crate::scan::{Row, StreamedRow};
 use pgdt_core::LineOf;
 use pgdt_core::internal::{BareNumber, BitString};
-use pgdt_io::{ByteRangeSource, OwnedSource, Ownerless};
+use pgdt_io::{ByteRangeSource, OwnedSource, Ownerless, ParcelHold};
 use std::sync::Arc;
 
 /// What [`drive`] saw: the events rendered as text, the high-water mark of
@@ -633,6 +633,10 @@ impl pgdt_io::BlockingRead for RecordedRead {
     fn read_at_most(&self, offset: u64, len: usize) -> Result<Bytes> {
         self.threads.lock().unwrap().push(std::thread::current().id());
         self.inner.read_at_most(offset, len)
+    }
+    fn holding(self: Arc<Self>, hold: &Arc<ParcelHold>) -> Arc<dyn pgdt_io::BlockingRead> {
+        let inner = Arc::clone(&self.inner).holding(hold);
+        Arc::new(Self { inner, threads: Arc::clone(&self.threads) })
     }
 }
 
@@ -1983,6 +1987,9 @@ impl BlockingRead for Counting {
         let len = len.min(self.file.len().saturating_sub(offset as usize));
         Ok(self.counted(offset, len))
     }
+    fn holding(self: Arc<Self>, _: &Arc<ParcelHold>) -> Arc<dyn BlockingRead> {
+        self
+    }
 }
 
 impl Ownerless for Counting {}
@@ -2026,7 +2033,7 @@ impl ByteRangeSource for Counting {
 /// A ledger of no room for two of `source`'s workers: other scans drew its
 /// room whole, so it admits the earliest line alone, under a floor refusing
 /// none here, and a line alone past it parks the readers after it.
-fn no_room(source: &Counting) -> pgdt_io::Ledger {
+fn no_room(source: &dyn ByteRangeSource) -> pgdt_io::Ledger {
     use pgdt_io::{Allowance, Arrangement, ArrangementRequest};
     let allowance = Allowance::Stated(1 << 30);
     let request = ArrangementRequest::recommended(2, source.default_worker_memory(1 << 10));
@@ -2037,48 +2044,56 @@ fn no_room(source: &Counting) -> pgdt_io::Ledger {
     ledger
 }
 
-/// **A reader waiting on a draw holds no read**: on a ledger with no room, a
-/// read loop's line past its chunk waits while an earlier line holds,
-/// holding neither the chunk it drew for nor the one before it, and reads
-/// what a loop drawing on no ledger reads (`docs/design/decisions.md`, "D5").
-#[tokio::test]
-async fn a_reader_waiting_on_a_draw_holds_no_read() {
+/// A file one line of which runs past [`WAIT_CHUNK`], and is drawn for.
+fn long_line() -> Vec<u8> {
+    let mut file = b"SET x = 1;\nCOPY public.t (a) FROM stdin;\n".to_vec();
+    file.extend_from_slice("x".repeat(300).as_bytes());
+    file.extend_from_slice(b"\n1\n\\.\n");
+    file
+}
+
+/// A file whose rows each lie within a chunk.
+fn short_lines() -> Vec<u8> {
+    let mut file = b"SET x = 1;\nCOPY public.t (a) FROM stdin;\n".to_vec();
+    (1..=20).for_each(|row| file.extend_from_slice(format!("{row}\n").as_bytes()));
+    file.extend_from_slice(b"\\.\n");
+    file
+}
+
+/// What the readers below read at a time.
+const WAIT_CHUNK: usize = 16;
+
+/// `file` read on `thread` by a read loop drawing on a ledger with no room, its
+/// line past its chunk waiting while an earlier line holds: `waiting` is asked
+/// as it does, and what it reads is what a loop drawing on no ledger reads.
+async fn waits_on_a_draw(file: &[u8], thread: &ReaderThread<'_>, waiting: impl Fn()) {
     use pgdt_io::Admission;
     use std::future::Future;
     use std::task::{Context, Waker};
 
-    let mut file = b"SET x = 1;\nCOPY public.t (a) FROM stdin;\n".to_vec();
-    file.extend_from_slice("x".repeat(300).as_bytes());
-    file.extend_from_slice(b"\n1\n\\.\n");
-    let chunk_size = 16;
-    let reference = drive(&file, chunk_size).events;
-    let source = Counting::of(&file);
-    let ledger = no_room(&source);
+    let reference = drive(file, WAIT_CHUNK).events;
+    let ledger = no_room(thread.source().source().as_ref());
     let (mut earlier, mut reader) = (ledger.holder(), ledger.holder());
     let mut cx = Context::from_waker(Waker::noop());
     let drawn =
         std::pin::pin!(earlier.draw(Position::in_file(0), NonZeroU64::MIN)).as_mut().poll(&mut cx);
     assert_eq!(drawn, Poll::Ready(Admission::Held), "the earliest line alone");
 
-    let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, options(chunk_size));
-    let source = Arc::new(source);
-    let owned = OwnedSource::ownerless(Arc::clone(&source));
-    let thread = ReaderThread::new(&owned, "a test's reader");
+    let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, options(WAIT_CHUNK));
     let (mut events, mut waited) = (Vec::new(), false);
     while !chunked.at_end() {
-        let (read, mut bytes, absorbing) = read_drawing(chunked, &thread).await;
+        let (read, mut bytes, absorbing) = read_drawing(chunked, thread).await;
         chunked = read;
         let drawing = Drawing::held(&mut reader);
-        let mut next = Box::pin(chunked.draw_on(drawing, &thread, &mut bytes, absorbing));
-        loop {
-            match next.as_mut().poll(&mut cx) {
-                Poll::Ready(drawn) => break drawn.unwrap(),
-                Poll::Pending => {
-                    assert!(!waited, "it waits behind the earlier line once");
-                    assert_eq!(source.live(), 0, "waiting, it holds no read");
-                    waited = true;
-                    earlier.release();
-                }
+        let mut next = Box::pin(chunked.draw_on(drawing, thread, &mut bytes, absorbing));
+        match next.as_mut().poll(&mut cx) {
+            Poll::Ready(drawn) => drawn.unwrap(),
+            Poll::Pending => {
+                assert!(!waited, "it waits behind the earlier line once");
+                waiting();
+                waited = true;
+                earlier.release();
+                next.as_mut().await.unwrap();
             }
         }
         drop(next);
@@ -2091,38 +2106,28 @@ async fn a_reader_waiting_on_a_draw_holds_no_read() {
     assert_eq!(events, reference);
 }
 
-/// **A reader asked to park holds no read while parked**: a read loop
-/// standing where it reads, reached by a line alone past a ledger with no
-/// room, parks at its next read holding neither that read nor the one
-/// before it, the line is admitted once it has, and it resumes as the line's
-/// draw is returned, reading what a loop drawing on no ledger reads
-/// (`docs/design/decisions.md`, "D162", "D163").
-#[tokio::test]
-async fn a_parked_reader_holds_no_read() {
+/// `file` read on `thread` by a read loop drawing on a ledger with no room,
+/// reached where it stands by a line alone past it: it parks at its next read,
+/// `while_parked` is asked as it does, the line is admitted once it has, and it
+/// resumes as the line's draw is returned, reading what a loop drawing on no
+/// ledger reads.
+async fn parks(file: &[u8], thread: &ReaderThread<'_>, while_parked: impl Fn()) {
     use pgdt_io::Admission;
     use std::future::Future;
     use std::task::{Context, Waker};
 
-    let mut file = b"SET x = 1;\nCOPY public.t (a) FROM stdin;\n".to_vec();
-    (1..=20).for_each(|row| file.extend_from_slice(format!("{row}\n").as_bytes()));
-    file.extend_from_slice(b"\\.\n");
-    let chunk_size = 16;
-    let reference = drive(&file, chunk_size).events;
-    let source = Counting::of(&file);
-    let ledger = no_room(&source);
+    let reference = drive(file, WAIT_CHUNK).events;
+    let ledger = no_room(thread.source().source().as_ref());
     let (mut line, mut reader) = (Some(ledger.holder()), ledger.holder());
     let mut cx = Context::from_waker(Waker::noop());
 
-    let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, options(chunk_size));
-    let source = Arc::new(source);
-    let owned = OwnedSource::ownerless(Arc::clone(&source));
-    let thread = ReaderThread::new(&owned, "a test's reader");
+    let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, options(WAIT_CHUNK));
     let (mut events, mut draw, mut parked) = (Vec::new(), None, false);
     while !chunked.at_end() {
         // Once the reader stands past the lines longer than its chunk, whose
         // draws it holds, a line before it, alone past the room, asks it to
         // park.
-        if chunked.read_pos().offset() >= 4 * chunk_size as u64
+        if chunked.read_pos().offset() >= 4 * WAIT_CHUNK as u64
             && let Some(mut line) = line.take()
         {
             let mut waits =
@@ -2132,26 +2137,25 @@ async fn a_parked_reader_holds_no_read() {
             assert!(waits.as_mut().poll(&mut cx).is_pending(), "the line waits on the park");
             draw = Some(waits);
         }
-        let (read, mut bytes, absorbing) = read_drawing(chunked, &thread).await;
+        let (read, mut bytes, absorbing) = read_drawing(chunked, thread).await;
         chunked = read;
         let drawing = Drawing::held(&mut reader).parking();
-        let mut next = Box::pin(chunked.draw_on(drawing, &thread, &mut bytes, absorbing));
-        loop {
-            match next.as_mut().poll(&mut cx) {
-                Poll::Ready(drawn) => break drawn.unwrap(),
-                Poll::Pending => {
-                    assert!(!parked, "it parks once");
-                    assert_eq!(ledger.parked(), 1, "it parks");
-                    assert_eq!(source.live(), 0, "parked, it holds no read");
-                    let mut waits = draw.take().expect("a line asked");
-                    let Poll::Ready((admitted, line)) = waits.as_mut().poll(&mut cx) else {
-                        panic!("the park admits the line");
-                    };
-                    assert_eq!(admitted, Admission::Held);
-                    // Its draw returned, the reader resumes.
-                    drop(line);
-                    parked = true;
-                }
+        let mut next = Box::pin(chunked.draw_on(drawing, thread, &mut bytes, absorbing));
+        match next.as_mut().poll(&mut cx) {
+            Poll::Ready(drawn) => drawn.unwrap(),
+            Poll::Pending => {
+                assert!(!parked, "it parks once");
+                assert_eq!(ledger.parked(), 1, "it parks");
+                while_parked();
+                let mut waits = draw.take().expect("a line asked");
+                let Poll::Ready((admitted, line)) = waits.as_mut().poll(&mut cx) else {
+                    panic!("the park admits the line");
+                };
+                assert_eq!(admitted, Admission::Held);
+                // Its draw returned, the reader resumes.
+                drop(line);
+                parked = true;
+                next.as_mut().await.unwrap();
             }
         }
         drop(next);
@@ -2163,6 +2167,65 @@ async fn a_parked_reader_holds_no_read() {
     assert!(parked, "the reader parked");
     assert_eq!(ledger.parked(), 0);
     assert_eq!(events, reference);
+}
+
+/// **A reader waiting on a draw holds no read**: neither the chunk it drew for
+/// nor the one before it (`docs/design/decisions.md`, "D5").
+#[tokio::test]
+async fn a_reader_waiting_on_a_draw_holds_no_read() {
+    let file = long_line();
+    let source = Arc::new(Counting::of(&file));
+    let owned = OwnedSource::ownerless(Arc::clone(&source));
+    let thread = ReaderThread::new(&owned, "a test's reader");
+    let holds_none = || assert_eq!(source.live(), 0, "waiting, it holds no read");
+    waits_on_a_draw(&file, &thread, holds_none).await;
+}
+
+/// **A reader asked to park holds no read while parked**: neither that it
+/// stands at nor the one before it (`docs/design/decisions.md`, "D162", "D163").
+#[tokio::test]
+async fn a_parked_reader_holds_no_read() {
+    let file = short_lines();
+    let source = Arc::new(Counting::of(&file));
+    let owned = OwnedSource::ownerless(Arc::clone(&source));
+    let thread = ReaderThread::new(&owned, "a test's reader");
+    parks(&file, &thread, || assert_eq!(source.live(), 0, "parked, it holds no read")).await;
+}
+
+/// `file` under gzip, one parcel of it, in a directory of its own.
+fn zipped(file: &[u8]) -> (tempfile::TempDir, OwnedSource) {
+    use std::io::Write;
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(file).unwrap();
+    let zipped = encoder.finish().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("dump.sql.gz");
+    std::fs::write(&path, &zipped).unwrap();
+    let index = pgdt_io::internal::gzip_indexed_in_memory(&zipped, 1 << 20);
+    let index = pgdt_io::CompressionIndex::Gzip(index);
+    let source = pgdt_io::CompressedFileSource::with_index(&path, index).unwrap();
+    (dir, OwnedSource::built(Arc::new(source)))
+}
+
+/// **A reader whose read holds the parcel it is in from one chunk to the next
+/// holds none of it while it waits on a draw, or is parked**: it lets go of the
+/// parcel with the chunk ([`ReaderThread::let_go`]), and holds it again from the
+/// read after (`docs/design/decisions.md`, "D162", "D343").
+#[tokio::test]
+async fn a_reader_waiting_or_parked_holds_no_parcel() {
+    for parking in [false, true] {
+        let file = if parking { short_lines() } else { long_line() };
+        let (_dir, owned) = zipped(&file);
+        let thread = ReaderThread::holding(&owned, "a test's reader");
+        thread.read_range(0, WAIT_CHUNK).await.unwrap();
+        assert!(thread.holds(), "between two chunks it holds the parcel they are in");
+        let holds_none = || assert!(!thread.holds(), "waiting, it holds no parcel: {parking}");
+        match parking {
+            true => parks(&file, &thread, holds_none).await,
+            false => waits_on_a_draw(&file, &thread, holds_none).await,
+        }
+        assert!(thread.holds(), "it reads on out of the parcel");
+    }
 }
 
 /// **A reader re-admitted at once after giving its line up holds one read at
@@ -2257,6 +2320,9 @@ impl BlockingRead for MemRead {
     fn read_at_most(&self, offset: u64, len: usize) -> Result<Bytes> {
         let at = (offset as usize).min(self.0.len());
         Ok(self.0.slice(at..(at + len).min(self.0.len())))
+    }
+    fn holding(self: Arc<Self>, _: &Arc<ParcelHold>) -> Arc<dyn BlockingRead> {
+        self
     }
 }
 

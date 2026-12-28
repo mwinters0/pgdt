@@ -24,7 +24,7 @@ use self::placed::PlacedChunks;
 use self::walk::{FRAMED_READ, Place};
 use super::holdings::{EntryCharge, Holdings, OwnedSource};
 use super::pool::BufferPool;
-use super::{BlockingRead, ByteRangeSource, Extent};
+use super::{BlockingRead, ByteRangeSource, Extent, ParcelHold};
 
 mod chunks;
 mod compressed;
@@ -140,7 +140,7 @@ impl EntrySource {
     fn deframed(&self, ended: Ended) -> Option<DeframedRead> {
         let file = self.file.blocking_read()?;
         let pool = Arc::clone(self.pool.get_or_init(|| self.holdings.plaintext()));
-        Some(DeframedRead { file, chunks: Arc::clone(&self.chunks), pool, ended })
+        Some(DeframedRead { file, chunks: Arc::clone(&self.chunks), pool, ended, holds: false })
     }
 }
 
@@ -168,6 +168,8 @@ struct DeframedRead {
     chunks: Arc<PlacedChunks>,
     pool: Arc<BufferPool>,
     ended: Ended,
+    /// Whether `file` holds the parcel it is in between its reads.
+    holds: bool,
 }
 
 impl BlockingRead for DeframedRead {
@@ -187,6 +189,9 @@ impl BlockingRead for DeframedRead {
         let mut slot = self.pool.obtain(len);
         let ended = *kept(&self.ended);
         let mut walk = self.chunks.walk(offset, ended);
+        if self.holds {
+            walk = walk.of_a_held_parcel();
+        }
         while let Some((at, want)) = walk.wants(len) {
             let framed = self.file.read_at_most(at, want)?;
             self.chunks.take(&mut walk, &framed, &mut slot.as_mut()[..len])?;
@@ -196,6 +201,14 @@ impl BlockingRead for DeframedRead {
         #[cfg(feature = "introspect")]
         slot.wrote(filled, pgdt_core::internal::Wrote::Copy);
         Ok(Bytes::from_owner(slot).slice(..filled))
+    }
+
+    /// Its file's, whose parcel each chunk is copied out of, no framed byte asked
+    /// for past those the chunk needs ([`Walk::of_a_held_parcel`]).
+    fn holding(self: Arc<Self>, hold: &Arc<ParcelHold>) -> Arc<dyn BlockingRead> {
+        let file = Arc::clone(&self.file).holding(hold);
+        let (chunks, pool) = (Arc::clone(&self.chunks), Arc::clone(&self.pool));
+        Arc::new(Self { file, chunks, pool, ended: Arc::clone(&self.ended), holds: true })
     }
 }
 
@@ -251,7 +264,9 @@ impl ByteRangeSource for EntrySource {
     /// **At the places kept**, once they are known: each where the file may be
     /// cut anywhere, and otherwise the first past each start its advice names, a
     /// compressed file's pallets', which are then cut no finer than its decodes.
-    /// A piece is read a chunk at a time, each a copy of its own.
+    /// A piece is read a chunk at a time, each a copy of its own, out of a parcel it
+    /// holds until it is through it where the file is decoded by them
+    /// ([`PartitionRead::Holding`](crate::PartitionRead::Holding)).
     ///
     /// **One, and one reader's, before that**, each more walking from the start,
     /// and over a file that gives no synchronous read, whose readers have one

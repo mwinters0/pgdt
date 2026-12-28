@@ -116,6 +116,17 @@ pub enum PartitionRead {
         /// ascending, counted as [`PartitionBoundaries::At`]'s offsets are.
         starts: Arc<[u64]>,
     },
+    /// A chunk at a time as [`PartitionRead::Chunked`] is read, each copied out of
+    /// the parcels it lies in, by a read **holding the parcel it is in from one
+    /// chunk to the next** ([`BlockingRead::holding`](crate::BlockingRead::holding)):
+    /// an entry's answer whose rows lie framed in a file read by
+    /// [`PartitionRead::Whole`]. No chunk views its parcel, so between two the
+    /// cache would take it for one its reader has gone by, and drop it to be
+    /// decoded again (`docs/design/decisions.md`, "D343").
+    ///
+    /// **A block's piece alone holds**: an `INSERT` run's, a query's scan and a
+    /// serial loop read such an entry as [`PartitionRead::Chunked`].
+    Holding,
 }
 
 impl PartitionRead {
@@ -207,12 +218,17 @@ impl Partitioning {
 
     /// This advice, asked of the stretch of a file holding an entry's bytes among
     /// others, for the reader that copies the entry's out: cut at `offsets` of
-    /// the entry, each read a chunk at a time and pinning that chunk, a reader
+    /// the entry, each read a chunk at a time and pinning that chunk, out of a
+    /// parcel held between them where the file is read by its parcels, a reader
     /// holding `beside` bytes more than the file's does.
     pub(crate) fn copied_out(self, offsets: Vec<u64>, beside: u64) -> Self {
-        let Self { memory, one_reader, .. } = self;
+        let Self { memory, one_reader, read, .. } = self;
         let memory = memory.plus_per_worker(beside);
-        Self { memory, one_reader, ..Self::at(offsets, 0) }
+        let read = match read {
+            PartitionRead::Chunked => PartitionRead::Chunked,
+            PartitionRead::Whole { .. } | PartitionRead::Holding => PartitionRead::Holding,
+        };
+        Self { memory, one_reader, read, ..Self::at(offsets, 0) }
     }
 
     /// State that **one reader is to read all a plan reads of this range**,
@@ -318,11 +334,12 @@ impl Partitioning {
     /// **Read off how a reader reads**: a [`PartitionRead::Chunked`] reader
     /// holds chunk buffers, so what it is charged is a count of chunks — the
     /// one chunk a plain file charges, and a compressed source's piecewise arm
-    /// beside its decode. A [`PartitionRead::Whole`] reader holds
+    /// beside its decode or a [`PartitionRead::Holding`] one's beside its parcel. A
+    /// [`PartitionRead::Whole`] reader holds
     /// the source's own parcel, a decoded parcel the chunk does not size, and a
     /// source charging nothing has no reader cost to lower.
     pub fn sized_by_read_chunk(&self) -> bool {
-        matches!(self.read, PartitionRead::Chunked) && self.partition_bytes() > 0
+        !matches!(self.read, PartitionRead::Whole { .. }) && self.partition_bytes() > 0
     }
 
     /// How many partitions this advice describes, or `None` for

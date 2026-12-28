@@ -14,7 +14,8 @@ use tokio_util::sync::CancellationToken;
 use pgdt_core::{ArchiveRefusal, EntryName, Error, Result};
 
 use super::super::{
-    BlockingRead, BuiltOver, ByteRangeSource, Extent, Holdings, OwnedSource, Recommendation, Sealed,
+    BlockingRead, BuiltOver, ByteRangeSource, Extent, Holdings, OwnedSource, ParcelHold,
+    Recommendation, Sealed,
 };
 use super::{Hop, Member, TAR_BLOCK};
 use crate::ledger::RunFloor;
@@ -125,6 +126,12 @@ impl BlockingRead for MemberRead {
         };
         let (at, want) = Found::within(member, offset, len);
         self.found.whole(self.file.read_at_most(at, want)?, want)
+    }
+
+    /// Its file's.
+    fn holding(self: Arc<Self>, hold: &Arc<ParcelHold>) -> Arc<dyn BlockingRead> {
+        let file = Arc::clone(&self.file).holding(hold);
+        Arc::new(Self { file, found: Arc::clone(&self.found) })
     }
 }
 

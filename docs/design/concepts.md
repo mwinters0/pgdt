@@ -59,7 +59,8 @@ deflate, lz4, zstd or `.xz` block.
   local file or the remote object saying, a directory's files, what a reader of
   its entries is charged and where a pass over one keeps its windows, and the
   compression indexes by stream, each compressed source filing its own and a
-  load an archive's entries' (D330, D333); and under it the compressed layer: the codec trait both compressed
+  load an archive's entries' (D330, D333); the parcel one reader holds between its
+  reads, whose parcels are its source's; and under it the compressed layer: the codec trait both compressed
   arms are written once over, the arms, the decode budget's chunk pool, parcel
   cache and standing decoders, what a stream's reader is charged against it and
   which arm that picks, the compression index, and each

@@ -7,7 +7,10 @@ use pgdt_core::ChunkPlace;
 
 use super::*;
 use crate::test_support::gzip_indexed;
-use crate::{CompressedFileSource, CompressionIndex, DEFAULT_MEMORY_BUDGET, PartitionBoundaries};
+use crate::{
+    CompressedFileSource, CompressionIndex, DEFAULT_MEMORY_BUDGET, PartitionBoundaries,
+    PartitionRead,
+};
 
 const SPACING: NonZeroU64 = NonZeroU64::new(64 << 10).unwrap();
 const PLAIN: usize = 1 << 20;
@@ -124,6 +127,11 @@ async fn an_entry_is_cut_at_its_places() {
     let charge = told.default_worker_memory(READ).unwrap();
     assert_eq!(charge.bytes_per_worker(), (READ + FRAMED_READ) as u64);
     assert_eq!(advice.worker_memory(), charge);
+    // A plain file keeps no parcel for a piece to hold.
+    assert_eq!(advice.partition_read(), &PartitionRead::Chunked);
+    let hold = Arc::new(ParcelHold::default());
+    told.blocking_read().unwrap().holding(&hold).read_at_most(0, 100).unwrap();
+    assert!(!hold.holds());
     let some = told.partitions(inside[2]..inside[5], READ, DEFAULT_MEMORY_BUDGET);
     assert_eq!(cuts(&some), inside[3..5], "strictly inside");
     assert!(cuts(&told.partitions(0..10, READ, DEFAULT_MEMORY_BUDGET)).is_empty());
@@ -176,6 +184,12 @@ async fn a_wrapped_entry_is_cut_past_its_file_s_pallets() {
     let told = entry(&file, &places);
     let advice = told.partitions(0..PLAIN as u64, READ, DEFAULT_MEMORY_BUDGET);
     assert_eq!(advice.worker_memory(), of_file.worker_memory());
+    // Each chunk is a copy out of a parcel, which its reader alone keeps.
+    assert_eq!(advice.partition_read(), &PartitionRead::Holding);
+    let hold = Arc::new(ParcelHold::default());
+    let read = told.blocking_read().unwrap().holding(&hold);
+    read.read_at_most(0, 100).unwrap();
+    assert!(hold.holds(), "the parcel the chunk was copied out of");
     let (starts, cuts) = (cuts(&of_file), cuts(&advice));
     assert!(starts.len() > 2 && starts.len() < pallets, "{starts:?}");
     assert_eq!(cuts.len(), starts.len(), "{cuts:?} for {starts:?}");

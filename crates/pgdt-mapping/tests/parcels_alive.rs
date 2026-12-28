@@ -10,9 +10,11 @@
 //! **And what it decodes again of blocks a few parcels long**, the pieces out
 //! past each one's end reading what the next is read out of
 //! (`docs/design/decisions.md`, "D342"); and of a block over pallets of several
-//! parcels, each piece holding the parcel it is in ("D325").
+//! parcels, each piece holding the parcel it is in ("D325"), a framed entry's
+//! chunks copied out of it among them ("D343").
 
 use std::future::Future;
+use std::num::NonZeroU64;
 use std::path::Path;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -20,7 +22,7 @@ use std::sync::{Arc, Mutex, Weak};
 
 use bytes::Bytes;
 use pgdt_dump::ReadOptions;
-use pgdt_dump::cache::{CacheMode, Opened};
+use pgdt_dump::cache::{CacheMode, Opened, colocated_path};
 use pgdt_io::internal::{most_parcels_alive, parcels_decoded, zstd_indexed_in_memory};
 use pgdt_io::{
     Allowance, Arrangement, ArrangementRequest, ByteRangeSource, CompressedFileSource,
@@ -28,7 +30,7 @@ use pgdt_io::{
 };
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
-use pgdt_model::PostgresInvalidValues;
+use pgdt_model::{DumpIndex, EntryData, PostgresInvalidValues};
 use tokio_util::sync::CancellationToken;
 use tracing_subscriber::layer::{Context, SubscriberExt};
 
@@ -95,18 +97,28 @@ async fn mapped(opened: Opened, jobs: usize, what: &str) {
 
 /// [`mapped`], answering the rows of each block or run.
 async fn mapped_rows(opened: Opened, jobs: usize, what: &str) -> Vec<u64> {
+    let index = read_in_pieces(opened, (jobs, CHUNK), &StatisticsRequest::METADATA, what).await;
+    index.blocks().map(|block| block.record.row_count).collect()
+}
+
+/// [`mapped`] at `request`'s level, answering the map.
+async fn read_in_pieces(
+    opened: Opened,
+    (jobs, chunk): (usize, usize),
+    request: &StatisticsRequest,
+    what: &str,
+) -> DumpIndex {
     let split = Split::default();
     let subscriber = tracing_subscriber::registry().with(split.clone());
     let _default = tracing::subscriber::set_default(subscriber);
-    let read = ReadOptions::default().with_chunk_size(CHUNK);
-    let request = ArrangementRequest::of(opened.source.as_ref(), CHUNK, Some(jobs));
-    let arrangement = Arrangement::resolve(&Allowance::Stated(1 << 30), request).unwrap();
+    let read = ReadOptions::default().with_chunk_size(chunk);
+    let asked = ArrangementRequest::of(opened.source.as_ref(), chunk, Some(jobs));
+    let arrangement = Arrangement::resolve(&Allowance::Stated(1 << 30), asked).unwrap();
     assert_eq!(arrangement.parallelism().jobs(), jobs, "{what}");
     let (invalid, token) = (PostgresInvalidValues::Default, CancellationToken::new());
-    let request = StatisticsRequest::METADATA;
-    let run = map_file(opened, read, &arrangement, invalid, &request, &token).await.unwrap();
+    let run = map_file(opened, read, &arrangement, invalid, request, &token).await.unwrap();
     assert!(split.0.load(Ordering::Relaxed) > 0, "{what}: read by the serial loop");
-    run.index.blocks().map(|block| block.record.row_count).collect()
+    run.index
 }
 
 /// Held by each test reading a parcel pool, whose census is the process's: two
@@ -209,6 +221,85 @@ async fn a_parcel_in_the_middle_of_a_pallet_is_not_decoded_again() {
         assert!(alive as u64 <= most, "{at}: {alive} parcels alive, {most} at most");
         let decoded = parcels_decoded().into_iter().max().unwrap();
         // The parcel the block ends in, and four firsts.
+        let most = parcels + 5;
+        assert!(decoded <= most, "{at}: {decoded} decodes of {parcels} parcels, {most} at most");
+    }
+}
+
+/// An uncompressed custom archive whose widest entry is `rows` rows of a table of
+/// `edge_cases`, a chunk of the archive every 4 KiB.
+async fn framed(dir: &Path, rows: u64) -> Vec<u8> {
+    let (fixture, _) = pgdt_fixtures::archive_fixture(16, "edge_cases", "custom-uncompressed");
+    let path = dir.join("bare.dump");
+    std::fs::copy(fixture, &path).unwrap();
+    let opened = CacheMode::DISABLED.open(&Origin::local(&path)).await.unwrap();
+    let archive = opened.contents.unwrap().index.archive.unwrap();
+    let place = |entry: &pgdt_model::ArchiveEntry| match entry.data {
+        EntryData::At(at) => Some(at),
+        EntryData::None | EntryData::Unplaced | EntryData::Cut => None,
+    };
+    let places: Vec<u64> = archive.entries.iter().filter_map(place).collect();
+    let wide = archive.entries.iter().find(|entry| entry.name.table.as_deref() == Some(WIDE));
+    let row = |n: u64| format!("{n:07}\t{:016x}\n", n.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+    let mut stream: String = (0..rows).map(row).collect();
+    stream.push_str("\\.\n\n\n");
+    let bytes = std::fs::read(&path).unwrap();
+    let at = place(wide.unwrap()).unwrap();
+    pgdt_fixtures::with_stream(&bytes, &places, at, stream.as_bytes(), 4 << 10)
+}
+
+/// The table [`framed`]'s widest entry holds the rows of.
+const WIDE: &str = "public.escapes";
+
+/// **An uncompressed custom archive inside a whole-file codec, over pallets of
+/// several parcels, is back-filled decoding each once**, but for the few the block
+/// above has, and holds the parcels it is billed: each chunk of a piece is a copy
+/// out of a parcel, which the piece holds from one to the next
+/// (`docs/design/decisions.md`, "D343"). Held by no one between them, the parcel
+/// is one its reader has gone by, dropped and decoded again in the middle; and a
+/// chunk asking for framed bytes past its own lets the parcel go at each end that
+/// falls just inside it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_framed_piece_decodes_the_parcel_it_is_in_once() {
+    let _census = CENSUS.lock().await;
+    let (dir, rows) = (tempfile::tempdir().unwrap(), 1_000_000);
+    let file = pgdt_fixtures::compressed_as(&framed(dir.path(), rows).await, ".zst");
+    let path = dir.path().join("wide.dump.zst");
+    std::fs::write(&path, &file).unwrap();
+    // As the block's above: a parcel 128 KiB, and a pallet two mebibytes.
+    let index = CompressionIndex::Zstd(zstd_indexed_in_memory(&file, 1, 2 << 20));
+    let (pallets, parcels) = (index.pallet_count(), index.parcel_count());
+    let (parcel, chunk) = (index.largest_parcel(), 16 << 10);
+    assert!(pallets > 8 && parcels > 14 * pallets, "{parcels} parcels in {pallets} pallets");
+    assert!(parcel > 7 * chunk as u64, "a parcel of {parcel} bytes is several chunks");
+    let opened = async || {
+        let source = CompressedFileSource::with_index(&path, index.clone()).unwrap();
+        let source = OwnedSource::built(Arc::new(source));
+        let mode = CacheMode::enabled(colocated_path(&path));
+        let opened = mode.open_source(source.clone()).await.unwrap();
+        // One place at least in each parcel.
+        source.dump().space_entries(NonZeroU64::new(parcel).unwrap());
+        (opened, source)
+    };
+    // The parse that keeps the entry's places, which it is cut at from then on.
+    let (first, _) = opened().await;
+    let (read, one) = (ReadOptions::default(), pgdt_fixtures::arranged(1));
+    let (invalid, token) = (PostgresInvalidValues::Default, CancellationToken::new());
+    map_file(first, read, &one, invalid, &StatisticsRequest::METADATA, &token).await.unwrap();
+    let saved = std::fs::read(colocated_path(&path)).unwrap();
+    for jobs in [2, 4, 6] {
+        std::fs::write(colocated_path(&path), &saved).unwrap();
+        let (again, source) = opened().await;
+        let at = format!("{jobs} readers");
+        let index = read_in_pieces(again, (jobs, chunk), &StatisticsRequest::DATA, &at).await;
+        let widest = index.blocks().max_by_key(|block| block.record.row_count).unwrap();
+        assert_eq!(widest.record.row_count, rows, "{at}");
+        assert!(widest.record.statistics.is_some(), "{at}");
+        let memory = source.partitions(0..file.len() as u64, chunk, u64::MAX).worker_memory();
+        let most = memory.pool_bytes(jobs) / parcel + jobs as u64 + u64::from(jobs > 2);
+        let alive = most_parcels_alive().into_iter().max().unwrap();
+        let decoded = parcels_decoded().into_iter().max().unwrap();
+        assert!(alive as u64 <= most, "{at}: {alive} parcels alive, {most} at most");
         let most = parcels + 5;
         assert!(decoded <= most, "{at}: {decoded} decodes of {parcels} parcels, {most} at most");
     }

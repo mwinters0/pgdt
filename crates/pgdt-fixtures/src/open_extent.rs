@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use bytes::Bytes;
 use pgdt_core::Result;
-use pgdt_io::{BlockingRead, ByteRangeSource, Extent, LocalFileSource, OwnedSource};
+use pgdt_io::{BlockingRead, ByteRangeSource, Extent, LocalFileSource, OwnedSource, ParcelHold};
 
 /// A plain file that states no end until a read reaches it: `Open` at the
 /// furthest byte read so far, `Exact` from the read that meets the end on.
@@ -123,5 +123,10 @@ impl BlockingRead for MetRead {
             0 => Ok(Bytes::new()),
             len => self.read_range(offset, len),
         }
+    }
+
+    fn holding(self: Arc<Self>, hold: &Arc<ParcelHold>) -> Arc<dyn BlockingRead> {
+        let inner = Arc::clone(&self.inner).holding(hold);
+        Arc::new(Self { inner, met: Arc::clone(&self.met) })
     }
 }

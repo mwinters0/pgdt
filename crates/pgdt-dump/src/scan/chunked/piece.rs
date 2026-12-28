@@ -305,8 +305,8 @@ async fn read_back(
         let rows = carry.writes_rows().then(|| line_rows(outgrows));
         if let Some(drawn) = absorbing_charge(past, rows, None, *charge) {
             // Holding nothing, it has nothing to give up.
-            let (mut none, charge) = (Bytes::new(), drawn.at(scanner.at(held.start), carry));
-            while admitted(holder, &charge, &mut none, None).await? == Admission::GiveUp {}
+            let (mut no, charge) = (Bytes::new(), drawn.at(scanner.at(held.start), carry));
+            while admitted(holder, &charge, (thread, &mut no), None).await? == Admission::GiveUp {}
         }
     }
     let mut at = held.start;

@@ -742,6 +742,11 @@ impl BlockingRead for RecordedRead {
         self.record(offset, len);
         self.inner.read_at_most(offset, len)
     }
+    fn holding(self: Arc<Self>, hold: &Arc<pgdt_io::ParcelHold>) -> Arc<dyn BlockingRead> {
+        let inner = Arc::clone(&self.inner).holding(hold);
+        let (reads, threads) = (Arc::clone(&self.reads), Arc::clone(&self.threads));
+        Arc::new(Self { inner, reads, threads })
+    }
 }
 
 impl pgdt_io::ByteRangeSource for Recording {

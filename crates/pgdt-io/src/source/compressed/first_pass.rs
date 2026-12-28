@@ -56,7 +56,7 @@ use crate::parallelism::{WorkerMemory, worker_count};
 use crate::partition::Partitioning;
 use crate::source::holdings::{Holdings, OpenedDump, PassUnderway, Sealed};
 use crate::source::pool::{BufferPool, PooledBuffer};
-use crate::source::{BlockingRead, BuiltOver, ByteRangeSource, Extent, Recommendation};
+use crate::source::{BlockingRead, BuiltOver, ByteRangeSource, Extent, ParcelHold, Recommendation};
 
 use super::parcels::DecodeBudget;
 use super::{CompressedFileSource, short_read};
@@ -792,6 +792,15 @@ impl<C: PassCodec> BlockingRead for PassRead<C> {
 
     fn read_at_most(&self, offset: u64, len: usize) -> Result<Bytes> {
         self.shared.read_pulled(&self.stream, offset, len, false, self.runtime.as_ref())
+    }
+
+    /// The indexed source's, once the pass has handed over to it: the pass itself
+    /// keeps no parcel, and no piece is cut of its file before.
+    fn holding(self: Arc<Self>, hold: &Arc<ParcelHold>) -> Arc<dyn BlockingRead> {
+        match self.shared.done.get().and_then(|done| done.blocking_read()) {
+            Some(read) => read.holding(hold),
+            None => self,
+        }
     }
 }
 

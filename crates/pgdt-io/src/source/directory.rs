@@ -19,7 +19,7 @@ use crate::parallelism::WorkerMemory;
 use super::compressed::EntryCodec;
 use super::holdings::{Holdings, OpenedDump};
 use super::local::{DumpFile, LocalFileSource};
-use super::{BlockingRead, ByteRangeSource, Extent, Recommendation};
+use super::{BlockingRead, ByteRangeSource, Extent, ParcelHold, Recommendation};
 
 mod entry;
 mod files;
@@ -112,6 +112,11 @@ impl BlockingRead for Plaintext {
     fn read_at_most(&self, offset: u64, len: usize) -> Result<Bytes> {
         let start = usize::try_from(offset).unwrap_or(usize::MAX).min(self.0.len());
         Ok(self.0.slice(start..start.saturating_add(len).min(self.0.len())))
+    }
+
+    /// It holds the whole of it already.
+    fn holding(self: Arc<Self>, _: &Arc<ParcelHold>) -> Arc<dyn BlockingRead> {
+        self
     }
 }
 

@@ -15,7 +15,8 @@ use crate::source::ByteRangeSource;
 pub(super) const FRAMED_READ: usize = 64 * 1024;
 
 /// The fewest, so that the last bytes of a chunk cut into values a few bytes
-/// long are not a read each.
+/// long are not a read each, where a read is one of the file
+/// ([`Walk::of_a_held_parcel`]).
 const FRAMED_READ_LEAST: usize = 4 * 1024;
 
 /// `BLK_DATA` and `BLK_BLOBS` (I109).
@@ -94,7 +95,8 @@ impl Entry {
     /// ended, unless that is past it, or from the entry's start.
     pub(super) fn walk(&self, offset: u64, place: Option<Place>) -> Walk {
         let place = place.filter(|place| place.offset <= offset);
-        Walk { place: place.unwrap_or_else(|| self.opening()), from: offset, filled: 0 }
+        let place = place.unwrap_or_else(|| self.opening());
+        Walk { place, from: offset, filled: 0, least: FRAMED_READ_LEAST }
     }
 
     /// `walk` is over: how many bytes it filled, and where it ended.
@@ -139,6 +141,8 @@ pub(super) struct Walk {
     /// The first byte wanted; those before it are walked over.
     from: u64,
     filled: usize,
+    /// The fewest framed bytes it asks for.
+    least: usize,
 }
 
 impl Walk {
@@ -154,9 +158,18 @@ impl Walk {
         self
     }
 
+    /// This walk, asking for no more than it needs but for a data block's head
+    /// whole, of a file whose decoded parcel its reader holds: each read is then
+    /// a view of that parcel, and one asking further would run past its end into
+    /// the next, let go of the parcel the next read begins in, and have it decoded
+    /// again (`docs/design/decisions.md`, "D343").
+    pub(super) fn of_a_held_parcel(self) -> Self {
+        Self { least: HEAD, ..self }
+    }
+
     /// A walk from `place` to its entry's end, passing over everything.
     fn to_the_end(place: Place) -> Self {
-        Self { place, from: u64::MAX, filled: 0 }
+        Self { place, from: u64::MAX, filled: 0, least: FRAMED_READ_LEAST }
     }
 
     /// The next of the file's bytes it needs to fill `len`, and at most how
@@ -172,7 +185,7 @@ impl Walk {
             return None;
         }
         let want = usize::try_from(left).unwrap_or(FRAMED_READ);
-        Some((self.place.at, want.clamp(FRAMED_READ_LEAST, FRAMED_READ)))
+        Some((self.place.at, want.clamp(self.least, FRAMED_READ)))
     }
 
     /// Take `framed`, the file's bytes from where it asked and fewer than it

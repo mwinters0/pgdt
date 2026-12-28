@@ -24,7 +24,9 @@ use super::super::holdings::{EntryCharge, Holdings, OwnedSource, Readers};
 use super::super::local::DumpFile;
 use super::super::positioned::Positioned;
 use super::super::runs::Seats;
-use super::super::{BlockingRead, ByteRangeSource, EntryCodec, Extent, ReadingRun, Recommendation};
+use super::super::{
+    BlockingRead, ByteRangeSource, EntryCodec, Extent, ParcelHold, ReadingRun, Recommendation,
+};
 use super::chunks::ChunkedStream;
 use super::walk::FRAMED_READ;
 
@@ -366,6 +368,12 @@ impl BlockingRead for RowsRead {
         }
         let read = self.entry.read_at_most(offset, len, self.runtime.as_ref());
         read.map_err(|error| self.entry.refused(error))
+    }
+
+    /// Its own reader reads a parcel at a time and holds each by the view it
+    /// reads (`docs/design/decisions.md`, "D325").
+    fn holding(self: Arc<Self>, _: &Arc<ParcelHold>) -> Arc<dyn BlockingRead> {
+        self
     }
 }
 

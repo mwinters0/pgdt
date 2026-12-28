@@ -502,3 +502,57 @@ async fn every_compressed_source_of_a_dump_draws_from_one_budget() {
     owner.hear(run, false);
     assert_eq!(budget.standing.len(), 0, "none past the run");
 }
+
+/// **A read holding the parcel it is in is answered out of that parcel however
+/// many others go by**, decoding it once, and lets it go before it takes the
+/// next up: with no view of it kept, a read that holds none has it decoded again
+/// once others have been read past what is retained
+/// (`docs/design/decisions.md`, "D343"); and holds none once the budget affords
+/// none.
+#[tokio::test]
+async fn a_held_parcel_is_not_decoded_again_and_is_let_go_before_the_next() {
+    let payload = lz4_test_payload();
+    for coded in Coded::all(&payload) {
+        let what = coded.codec;
+        let source = coded.source(coded.index(Some(CheckpointBudget::NONE)).await);
+        let parcels = source.codec.parcels();
+        let key = |parcel| ParcelKey { index: Arc::clone(&source.codec), parcel };
+        let start = |parcel| parcels.plaintext(parcel).unwrap().start;
+        let last = parcels.count() - 1;
+        assert!(last > 6, "{what}: {last} parcels past the first");
+        let go_by = || {
+            let other = source.blocking_read().unwrap();
+            (0..=last).filter(|parcel| *parcel != 3).for_each(|parcel| {
+                other.read_range(start(parcel), 10).unwrap();
+            });
+        };
+        let hold = Arc::new(ParcelHold::default());
+        let read = source.blocking_read().unwrap().holding(&hold);
+        let held_of = |parcel| {
+            let held = hold.take_up(|held: &HeldParcel| held.key.is(&key(parcel)))?;
+            Some(Arc::clone(&held.parcel))
+        };
+        let chunk = |at: u64| {
+            let bytes = read.read_range(at, 100).unwrap();
+            assert!(bytes == payload[at as usize..at as usize + 100], "{what} at {at}");
+        };
+        chunk(start(3));
+        let held = Arc::downgrade(&held_of(3).expect("the parcel it read"));
+        go_by();
+        chunk(start(3) + 100);
+        let again = held_of(3).expect("the parcel it is in");
+        assert!(std::ptr::eq(held.as_ptr(), Arc::as_ptr(&again)), "{what}: decoded again");
+        drop(again);
+        chunk(start(5));
+        assert!(held.upgrade().is_none(), "{what}: held past its last read");
+        assert!(held_of(5).is_some(), "{what}");
+        hold.let_go();
+        assert!(!hold.holds(), "{what}");
+        chunk(start(5) + 100);
+        assert!(hold.holds(), "{what}: held again from the next read");
+        read_under(&source, Parallelism::Serial { memory_bytes: Some(1) });
+        assert!(source.charge.parcel_path().is_none(), "{what}");
+        chunk(start(5) + 200);
+        assert!(!hold.holds(), "{what}: held where the budget affords no parcel");
+    }
+}

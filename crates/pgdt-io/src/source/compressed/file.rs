@@ -18,12 +18,12 @@ use crate::partition::Partitioning;
 use crate::source::holdings::{Holdings, OpenedDump, Sealed};
 use crate::source::pool::BufferPool;
 use crate::source::{
-    BlockingRead, BuiltOver, ByteRangeSource, Extent, Recommendation, read_within,
+    BlockingRead, BuiltOver, ByteRangeSource, Extent, ParcelHold, Recommendation, read_within,
 };
 
 use super::charge::{StreamCharge, StreamCost};
 use super::deflate::{DeflateCodec, is_bgzf, walk_file};
-use super::parcels::{Claim, DecodedParcel, ParcelCache};
+use super::parcels::{Claim, DecodedParcel, ParcelCache, ParcelKey};
 use super::xz::XzCodec;
 use super::zstd::{Table, ZstdCodec, read_table};
 use super::{
@@ -301,7 +301,21 @@ impl CompressedFileSource {
             codec: Arc::clone(&self.codec),
             live: Arc::clone(&self.live),
             charge: self.charge.clone(),
+            hold: None,
         }
+    }
+
+    /// Parcel `index`, from the read's own hold where it keeps one
+    /// ([`ParcelHold`]), and otherwise claimed, once whatever it held is let go.
+    fn parcel(index: usize, read: &FileRead, cache: &ParcelCache) -> Result<Arc<DecodedParcel>> {
+        let Some(hold) = &read.hold else { return Self::claimed(index, read, cache) };
+        let key = ParcelKey { index: Arc::clone(&read.codec), parcel: index };
+        if let Some(held) = hold.take_up(|held: &HeldParcel| held.key.is(&key)) {
+            return Ok(Arc::clone(&held.parcel));
+        }
+        let parcel = Self::claimed(index, read, cache)?;
+        hold.keep(HeldParcel { key, parcel: Arc::clone(&parcel) });
+        Ok(parcel)
     }
 
     /// Parcel `index`, from the retention list, from another reader's decode
@@ -314,7 +328,7 @@ impl CompressedFileSource {
     /// runs on: a `spawn_blocking`'s for
     /// [`CompressedFileSource::read_range`](ByteRangeSource::read_range), the
     /// caller's own for [`ByteRangeSource::blocking_read`].
-    fn parcel(index: usize, read: &FileRead, cache: &ParcelCache) -> Result<Arc<DecodedParcel>> {
+    fn claimed(index: usize, read: &FileRead, cache: &ParcelCache) -> Result<Arc<DecodedParcel>> {
         let decoding = loop {
             match cache.claim(&read.codec, index) {
                 Claim::Hit(parcel) => return Ok(parcel),
@@ -456,14 +470,23 @@ impl CompressedFileSource {
     }
 }
 
+/// What this source's read keeps in its reader's [`ParcelHold`].
+struct HeldParcel {
+    key: ParcelKey,
+    parcel: Arc<DecodedParcel>,
+}
+
 /// A read decoding the parcels it lands in, on the calling thread: the one body
 /// of this source's reads (`docs/design/decisions.md`, "D280"), taking the arm
 /// the budget picks as the read starts.
+#[derive(Clone)]
 struct FileRead {
     stream: Arc<dyn Positioned>,
     codec: Arc<dyn Codec>,
     live: Arc<Mutex<Option<LivePallet>>>,
     charge: StreamCharge,
+    /// Where its one reader has the parcel it is in held between its reads.
+    hold: Option<Arc<ParcelHold>>,
 }
 
 impl BlockingRead for FileRead {
@@ -477,6 +500,10 @@ impl BlockingRead for FileRead {
         match self.charge.parcel_path() {
             Some(cache) => CompressedFileSource::read_by_parcels(offset, len, self, cache),
             None => {
+                // The budget now affords no parcel, so neither does its reader's.
+                if let Some(hold) = &self.hold {
+                    hold.let_go();
+                }
                 CompressedFileSource::read_in_pieces(offset, len, codec, stream, &self.live, chunks)
             }
         }
@@ -485,6 +512,10 @@ impl BlockingRead for FileRead {
     /// Within the plaintext the index states.
     fn read_at_most(&self, offset: u64, len: usize) -> Result<Bytes> {
         read_within(self, self.codec.plaintext_size(), offset, len)
+    }
+
+    fn holding(self: Arc<Self>, hold: &Arc<ParcelHold>) -> Arc<dyn BlockingRead> {
+        Arc::new(Self { hold: Some(Arc::clone(hold)), ..Self::clone(&self) })
     }
 }
 

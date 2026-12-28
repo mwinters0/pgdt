@@ -195,14 +195,15 @@ at the run's start, its earliest line all run long. Code: `draw_absorbed`, `Scan
 `a_drawing_loop_stops_at_a_run_s_opening_line`, `a_run_s_reader_draws_its_line_s_rows_per_chunk`.
 
 ### D162 A parked reader's pool share is given back as it parks; the budget and the arm stand
-A reader parks holding no read (`ParkedReader`), and its dump's owner sizes its pools for the readers still reading
-(`Seats`): the parcel pool's depth and a plain source's chunk pool's are theirs (but `KD203`), retained parcels drained
-to one below it at the park, and any pool's free buffers over a lowered limit dropped then. Why: a ledger lending a
-parked reader's term needs its bytes gone now, not at the next decode. Rejected: registering a narrower run (D324),
-which moves the budget `parcel_path` and the cut read mid-run; the decode budget's chunk pool shrinking per reader, its
-depth flat in the count, its readers seated by the parcel pool (`KD24`); a count the pass sets, which concurrent parkers
-overwrite; giving up its carry, a line under its chunk term sitting in a buffer the per-worker term bills. Code:
-`Holdings::park`, `ParcelCache::give_back`. Evidence: `parcels/tests.rs`, `local/tests.rs`, `pool/tests.rs`.
+A reader parks holding no read or parcel (`ParkedReader`), and its dump's owner sizes its pools for the readers still
+reading (`Seats`): the parcel pool's depth and a plain source's chunk pool's are theirs (but `KD203`), retained parcels
+drained to one below it at the park, and any pool's free buffers over a lowered limit dropped then. Why: a ledger
+lending a parked reader's term needs its bytes gone now, not at the next decode. Rejected: registering a narrower run
+(D324), which moves the budget `parcel_path` and the cut read mid-run; the decode budget's chunk pool shrinking per
+reader, its depth flat in the count, its readers seated by the parcel pool (`KD24`); a count the pass sets, which
+concurrent parkers overwrite; giving up its carry, a line under its chunk term sitting in a buffer the per-worker term
+bills. Code: `Holdings::park`, `ParcelCache::give_back`. Evidence: `parcels/tests.rs`, `local/tests.rs`,
+`pool/tests.rs`.
 
 ### D324 A run registers its readers with its dump's owner, which sums the runs reading
 A scan of a table, or a mapping pass, is one `ReadingRun`, its reader count and budget together, which each reader
@@ -235,6 +236,17 @@ budget divided among live sources, starving the one read; a key by the stream's 
 charge at the widest stream open, sending a narrow one's planned readers down the piecewise arm. Reopens: a smaller run
 after a wide stream's short of slots. Code: `Holdings::decoding`, `parcels.rs`, `charge.rs`. Evidence: `bills.rs`,
 `every_compressed_source_of_a_dump_draws_from_one_budget`.
+
+### D343 A framed entry's `COPY` piece holds the parcel it is in from one chunk to the next, by a read its reader asks for
+An uncompressed custom entry in a file compressed whole is read in chunks copied out of a parcel no view keeps, so its
+advice says `PartitionRead::Holding`, and a `COPY` piece's `ReaderThread` has the file's read keep that parcel, the one
+it is billed: one, let go before another is claimed and wherever its chunk is dropped to wait or park (D5, D162), no
+framed byte asked for past the chunk's, a view costing none and an overrun losing the parcel. No other reader's does.
+Why: unheld it is one gone by, dropped and decoded again (D342); held it is claimed once, so a pallet's first is taken
+only as the piece behind comes. Rejected: the last framed read's view kept, each read claiming still; every read of the
+file holding, unread; `BlockingRead::holding` a default, a wrapping source holding none in silence; an entry telling no
+place, firsts decoded again. Reopens: a run's loop joined to the fold. Code: `ParcelHold`, `ReaderThread::let_go`.
+Evidence: `tests/parcels_alive.rs`, `a_reader_waiting_or_parked_holds_no_parcel`.
 
 ### D342 A fold tells its source how far it has come, and a compressed one keeps the parcels still wanted
 `hint_folded` states the byte a block's fold has come to, at its end ahead of the wait for the rest. The parcel cache

@@ -99,6 +99,9 @@ impl BlockingRead for WatchedRead {
         self.1.lock().unwrap().reads.push((offset, len));
         self.0.read_at_most(offset, len)
     }
+    fn holding(self: Arc<Self>, hold: &Arc<ParcelHold>) -> Arc<dyn BlockingRead> {
+        Arc::new(Self(Arc::clone(&self.0).holding(hold), Arc::clone(&self.1)))
+    }
 }
 
 impl ByteRangeSource for Watched {

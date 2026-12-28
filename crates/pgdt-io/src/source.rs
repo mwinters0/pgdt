@@ -45,6 +45,7 @@ use crate::partition::Partitioning;
 pub(crate) mod compressed;
 mod directory;
 mod entry;
+mod hold;
 mod holdings;
 mod identity;
 pub(crate) mod local;
@@ -75,6 +76,7 @@ pub use self::directory::{
     CONTENTS_FILE, DirectoryFiles, DirectorySource, EntryFileSource, FoundFile,
 };
 pub use self::entry::{CompressedEntry, EntrySource, entry_end, large_objects_end};
+pub use self::hold::ParcelHold;
 #[cfg(test)]
 pub(crate) use self::holdings::Readers;
 pub(crate) use self::holdings::Sealed;
@@ -378,6 +380,17 @@ pub trait BlockingRead: Send + Sync {
     /// on the calling thread, and blocking as
     /// [`BlockingRead::read_range`] does.
     fn read_at_most(&self, offset: u64, len: usize) -> Result<Bytes>;
+    /// **This read, one reader's, holding in `hold` the decoded parcel it is in
+    /// from one read to the next**: a read lying in that parcel is answered out of
+    /// it, and one that does not lets it go before it asks for another. For a
+    /// reader billed that parcel whose reads each copy a little out of it, which
+    /// between two views none ([`PartitionRead::Holding`](crate::PartitionRead::Holding)).
+    ///
+    /// A source keeping nothing decoded answers with itself, and one reading
+    /// through another's with that one's holding. **It has no default**: a source
+    /// reading through another and saying nothing here would hold nothing, in
+    /// silence (`docs/design/decisions.md`, "D343").
+    fn holding(self: Arc<Self>, hold: &Arc<ParcelHold>) -> Arc<dyn BlockingRead>;
 }
 
 /// [`BlockingRead::read_at_most`] over a source `end` bytes long: the exact

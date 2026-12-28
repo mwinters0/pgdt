@@ -41,7 +41,7 @@ use pgdt_io::OwnedSource;
 use pgdt_io::internal::Told;
 use pgdt_io::{
     Allowance, Arrangement, ArrangementRequest, BlockingRead, ByteRangeSource, Extent, Jobs,
-    LocalFileSource, Partitioning, WaitPolicy,
+    LocalFileSource, ParcelHold, Partitioning, WaitPolicy,
 };
 use pgdt_mapping::internal::laps_timed_by;
 use pgdt_mapping::map_file;
@@ -140,6 +140,10 @@ impl BlockingRead for DelayedRead {
     fn read_at_most(&self, offset: u64, len: usize) -> Result<Bytes> {
         self.pace.take(offset);
         self.inner.read_at_most(offset, len)
+    }
+    fn holding(self: Arc<Self>, hold: &Arc<ParcelHold>) -> Arc<dyn BlockingRead> {
+        let inner = Arc::clone(&self.inner).holding(hold);
+        Arc::new(Self { inner, pace: Arc::clone(&self.pace) })
     }
 }
 
