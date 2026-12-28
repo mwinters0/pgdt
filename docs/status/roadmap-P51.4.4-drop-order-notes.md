@@ -38,8 +38,8 @@ against 8.84 by the two builds, in 11 of 12. It decodes as many parcels either w
 decodes again is what costs. There every parcel is a pallet's first, so those past a block's end that its pieces have read
 go nearest first. Traced (`runs/51.4.4-one-parcel-review/`), the next block finds the parcel it begins in and the one
 after, and waits for its third while it is still narrow; without the condition it loses its fourth and fifth instead.
-Against 51.4.3's binary, 8.70 s, it is level only in that the middle halves overlap. 51.4.5 holds the condition to pallets
-of several parcels.
+Against 51.4.3's binary, 8.70 s, it is level only in that the middle halves overlap. The condition is held to
+pallets of several parcels since ([51.4.5](roadmap-P51.4.5-several-parcels-notes.md)).
 
 **An uncompressed custom archive inside a zstd file is slower than before the phase at eight jobs**, over such pallets, which
 this slice did not read: [2026-12-28](history/2026-12-28.md), "A framed entry loses the parcel it is reading". 51.4.6

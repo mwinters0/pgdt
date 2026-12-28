@@ -205,9 +205,15 @@ impl Retention {
     /// 1. by use, one no fold is still to come to — behind the parcel it has
     ///    come to, or another stream's;
     /// 2. by use, one ahead that nobody wants: inside a pallet, which a piece has
-    ///    gone by, or a pallet's first that its own piece and the last line of
-    ///    the piece before have both come for ([`Held::taken`]) and nobody views;
+    ///    gone by, or the first of several in its pallet that its own piece and
+    ///    the last line of the piece before have both come for ([`Held::taken`])
+    ///    and nobody views;
     /// 3. any other pallet's first, the furthest first.
+    ///
+    /// **A pallet's only parcel is kept though both have come for it**: where
+    /// each pallet is one parcel, those past a block's end have been read by
+    /// pieces of a block that is over, and the next block reads them again from
+    /// the nearest on.
     ///
     /// **A first still viewed is kept though both have come for it**: dropped,
     /// it frees no slot, and the decode it makes room for is one parcel more
@@ -226,9 +232,11 @@ impl Retention {
             if *parcel < folded.parcel || !same_index(index, &folded.index) {
                 return (0, *at);
             }
-            let first = || index.parcels().place(*parcel).1 == 0;
-            let done = *taken && (*parcel == folded.parcel || Arc::strong_count(what) == 1);
-            let wanted = !done && (*parcel == folded.parcel || first());
+            let (stood_in, parcels) = (*parcel == folded.parcel, index.parcels());
+            let (pallet, nth) = parcels.place(*parcel);
+            let gone_by = || parcels.in_pallet(pallet) > 1 && Arc::strong_count(what) == 1;
+            let done = *taken && (stood_in || gone_by());
+            let wanted = !done && (stood_in || nth == 0);
             if wanted { (2, usize::MAX - parcel) } else { (1, *at) }
         };
         self.parcels.iter().enumerate().min_by_key(order).map_or(0, |(at, _)| at)

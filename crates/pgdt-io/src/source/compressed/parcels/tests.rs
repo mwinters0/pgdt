@@ -19,10 +19,13 @@ fn cache() -> ParcelCache {
     ParcelCache::over(seats)
 }
 
-/// An index of a stream, told from every other by being itself.
+/// An index of a stream of ten pallets, one parcel each, told from every other
+/// by being itself.
 fn index() -> Arc<dyn Codec> {
-    let file = xz_compress(&xz_test_payload(), &["--block-size=4096"]);
-    Arc::clone(&CompressedFileSource::open(file.path()).unwrap().codec)
+    let file = xz_compress(&xz_test_payload(), &["--block-size=2048"]);
+    let codec = Arc::clone(&CompressedFileSource::open(file.path()).unwrap().codec);
+    assert!((0..10).all(|pallet| codec.parcels().in_pallet(pallet) == 1));
+    codec
 }
 
 /// **One slot count covers the retained blocks and the free ones
@@ -434,6 +437,27 @@ fn a_fold_s_nearest_parcels_are_dropped_last() {
     assert_eq!(retained(&cache, &stream), [3, 4, 5]);
 }
 
+/// **Of pallets of one parcel each, one that both its readers have come for is
+/// kept as the others ahead are** (`docs/design/decisions.md`, "D342"): past a
+/// block's end those readers' block is over, and the next block reads each
+/// again, the nearest first, which is the order they would go in as gone by.
+#[test]
+fn a_pallet_s_only_parcel_outlives_both_its_readers() {
+    let (cache, stream) = (deep(), index());
+    fold_to(&cache, &stream, 1, 1);
+    read(&cache, &stream, &[2, 3, 4, 5]);
+    (2..=5).for_each(|parcel| read_again(&cache, &stream, parcel));
+
+    // The block ends inside 2, and the next one begins there.
+    fold_to(&cache, &stream, 2, 1);
+    read_again(&cache, &stream, 2);
+    read(&cache, &stream, &[6]);
+    assert_eq!(retained(&cache, &stream), [3, 4, 5, 6], "only the one it stands in is gone by");
+    read_again(&cache, &stream, 3);
+    read(&cache, &stream, &[7]);
+    assert_eq!(retained(&cache, &stream), [3, 4, 5, 7], "the furthest first");
+}
+
 /// An index of a stream cut into pallets of four parcels, 0, 4, 8 and so on
 /// each a pallet's first.
 fn fours() -> Arc<dyn Codec> {
@@ -473,10 +497,11 @@ fn a_fold_s_pallets_firsts_outlive_the_parcels_gone_by() {
     assert_eq!(retained(&cache, &stream), [12, 13, 14, 15], "by use alone");
 }
 
-/// **A pallet's first that both its readers have come for goes with the parcels
-/// gone by, once nobody views it** (`docs/design/decisions.md`, "D342"): the
-/// firsts still wanted outlive it, where kept it would cost the furthest of
-/// them. While it is viewed its drop frees no slot, and it is kept as they are.
+/// **The first of a pallet of several that both its readers have come for goes
+/// with the parcels gone by, once nobody views it** (`docs/design/decisions.md`,
+/// "D342"): the firsts still wanted outlive it, where kept it would cost the
+/// furthest of them. While it is viewed its drop frees no slot, and it is kept
+/// as they are.
 #[test]
 fn a_pallet_s_first_both_its_readers_have_taken_goes_with_those_gone_by() {
     let (cache, stream) = (deep(), fours());
