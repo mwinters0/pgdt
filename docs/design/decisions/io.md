@@ -236,15 +236,15 @@ charge at the widest stream open, sending a narrow one's planned readers down th
 after a wide stream's short of slots. Code: `Holdings::decoding`, `parcels.rs`, `charge.rs`. Evidence: `bills.rs`,
 `every_compressed_source_of_a_dump_draws_from_one_budget`.
 
-### D342 A fold tells its source how far it has come, and a compressed one drops last the parcels it is still to read
+### D342 A fold tells its source how far it has come, and a compressed one keeps the parcels still wanted
 `hint_folded` states the byte a block's fold has come to: as it begins, at each piece folded, at its end ahead of the
-wait for the rest, `None` once over. The parcel cache then drops, by use, the parcels behind it and other streams', then
-the furthest ahead, held by a piece in it (D325); with no fold, by use alone. Why: a block ends with more parcels
-decoded past it than are kept, each dropped just before it was read. It is on `ByteRangeSource`, though the parcels are
-the owner's: only a source can place an offset in its file, where a count is the same to all (D327). A forward forgotten
-costs decodes, where a parcel's end (D325) would be answered wrong. Rejected: on the advice, whose asking announces
-nothing (D7); the order read off the parcel being decoded, one more decoded a block; more parcels kept, past the bill.
-Reopens: a run beside a fold, its parcels dropped first; a fold over several streams, one's place held. Code:
+wait for the rest, `None` once over. The parcel cache drops, by use, the parcels behind it and other streams', then
+those ahead a piece has gone by, then each pallet's first, furthest first; the one it stands in last, until read. With
+no fold, by use. Why: a block ends with more parcels decoded past it than are kept, and a pallet's first is read twice,
+by its piece and for the last line before. It is on `ByteRangeSource`, as only a source can place an offset in its file,
+where a count is the same to all (D327). Rejected: on the advice, whose asking announces nothing (D7); the order read
+off the parcel being decoded; more parcels kept, past the bill; the furthest ahead dropped first, each pallet's first
+then decoded twice. Reopens: a run beside a fold; a fold over several streams, one's place held. Code:
 `Retention::first_dropped`, `interior.rs`'s `Folded`. Evidence: `tests/parcels_alive.rs`.
 
 ### D330 What a dump is, is asked of the opened dump, its indexes by stream with it, a source answering for reads alone

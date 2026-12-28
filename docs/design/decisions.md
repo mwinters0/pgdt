@@ -33,7 +33,7 @@ are `docs/process.md`, "The decision register".
 - **D324** A run registers its readers with its dump's owner, which sums the runs reading
 - **D327** An opened dump's sources read into its owner's pools, one a read unit, and travel paired with it
 - **D332** Every compressed source of a dump draws from its owner's one decode budget
-- **D342** A fold tells its source how far it has come, and a compressed one drops last the parcels it is still to read
+- **D342** A fold tells its source how far it has come, and a compressed one keeps the parcels still wanted
 - **D330** What a dump is, is asked of the opened dump, its indexes by stream with it, a source answering for reads alone
 - **D163** Lines and statistics past the room park the latest readers; a line alone is admitted once they have
 - **D4** A budget is solved against a source's cost, never divided by it

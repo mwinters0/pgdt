@@ -157,8 +157,9 @@ async fn a_read_retains_the_block_it_landed_in() {
     assert_eq!(&first[..], &payload[100..300]);
     let retained = cache.retention.lock().unwrap().parcels.clone();
     assert_eq!(retained.len(), 1, "one read, one block");
-    let (key, block) = retained.into_iter().next().unwrap();
-    assert_eq!(key.parcel, 0);
+    let held = retained.into_iter().next().unwrap();
+    assert_eq!(held.key.parcel, 0);
+    let block = held.what;
 
     // A second read inside the same block is served from that same
     // decoded block: the view and the retention list are the only two

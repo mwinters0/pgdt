@@ -491,7 +491,7 @@ fn shortfall(
 /// Deficiency register: `deficiency: KD263` — a line running past its
 /// neighbour's first parcel is read on by the piece itself, so where it
 /// reaches a parcel its neighbours have not, or that first one was dropped
-/// before it was read (`KD258`), it decodes one beside the `workers` they
+/// before it was read ("D342"), it decodes one beside the `workers` they
 /// are, a decode no charge bills. **(b) owned by P51**, with the line.
 ///
 /// **How many are out is the region's probe's** ([`Laps`]): `workers` where
@@ -613,8 +613,8 @@ async fn run_region(
 
 /// **How far a region's fold has come, told its source** while this lives
 /// ([`pgdt_io::ByteRangeSource::hint_folded`]), so a compressed one keeps the
-/// parcels the fold is still to come to: those a block ends short of are the
-/// next one's (`docs/design/decisions.md`, "D342").
+/// parcels still wanted: each pallet's first, which two pieces read, and those a
+/// block ends short of, the next one's (`docs/design/decisions.md`, "D342").
 struct Folded<'a>(&'a OwnedSource);
 
 impl<'a> Folded<'a> {

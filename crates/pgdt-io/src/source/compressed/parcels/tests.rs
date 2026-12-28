@@ -2,8 +2,11 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use super::super::charge::{StreamCharge, StreamCost};
+use super::super::{CompressionIndex, codec_over, zstd_indexed_in_memory};
 use super::*;
-use crate::test_support::{bare_holdings, xz_compress, xz_test_payload};
+use crate::test_support::{
+    bare_holdings, xz_compress, xz_test_payload, zstd_frame, zstd_test_payload,
+};
 use crate::{CompressedFileSource, Parallelism, ReadingRun};
 
 /// The parcel these tests decode, in bytes.
@@ -347,7 +350,8 @@ fn streams_of_two_widths_are_held_inside_one_budget() {
     cache.pool.set_limits(budget, 8);
     let within = |what: &str| {
         let retention = cache.retention.lock().unwrap();
-        let retained: usize = retention.parcels.iter().map(|(_, p)| p.slot.as_ref().len()).sum();
+        let retained: usize =
+            retention.parcels.iter().map(|held| held.what.slot.as_ref().len()).sum();
         let free = cache.pool.free_len() * cache.pool.slot_bytes();
         assert!(retained + free <= budget, "{what}: {retained} retained, {free} free");
         retention.parcels.len()
@@ -359,7 +363,7 @@ fn streams_of_two_widths_are_held_inside_one_budget() {
     within("the wider beside them");
     (1..12).for_each(|parcel| drop(decode_of(&cache, &wide, parcel, 4 * PARCEL)));
     assert_eq!(within("the wider alone"), 5);
-    let evicted = cache.retention.lock().unwrap().parcels[0].1.slot.as_ref().as_ptr();
+    let evicted = cache.retention.lock().unwrap().parcels[0].what.slot.as_ref().as_ptr();
     let last = decode_of(&cache, &wide, 12, 4 * PARCEL);
     assert_eq!(last.slot.as_ref().as_ptr(), evicted, "an evicted slot is decoded into");
     (12..24).for_each(|parcel| drop(decode(&cache, &narrow, parcel)));
@@ -369,45 +373,157 @@ fn streams_of_two_widths_are_held_inside_one_budget() {
 /// The numbers `cache` retains of `stream`, in file order.
 fn retained(cache: &ParcelCache, stream: &Arc<dyn Codec>) -> Vec<usize> {
     let retention = cache.retention.lock().unwrap();
-    let of_stream = retention.parcels.iter().filter(|(key, _)| same_index(&key.index, stream));
-    let mut numbers: Vec<_> = of_stream.map(|(key, _)| key.parcel).collect();
+    let of_stream = retention.parcels.iter().filter(|held| same_index(&held.key.index, stream));
+    let mut numbers: Vec<_> = of_stream.map(|held| held.key.parcel).collect();
     numbers.sort_unstable();
     numbers
 }
 
-/// **What a fold is still to come to is dropped last, and the furthest of it
-/// first** (`docs/design/decisions.md`, "D342"): a block ending in the parcel
-/// least recently used is read on from there out of the ones kept, where
-/// dropping by use alone drops each just before it is read. A drain takes the
-/// parcels behind the fold and another stream's before any ahead of it, by use.
-#[test]
-fn a_fold_s_nearest_parcels_are_dropped_last() {
-    let (cache, stream, other) = (cache(), index(), index());
+/// A cache of [`POOL_DEPTH`] slots, which keeps one fewer as it decodes.
+fn deep() -> ParcelCache {
+    let cache = cache();
     cache.pool.widen(PARCEL);
     cache.pool.set_limits(PARCEL * POOL_DEPTH, POOL_DEPTH);
-    let at = |parcel: usize| stream.parcels().plaintext(parcel).unwrap().start;
-    let decoded = |parcels: &[usize]| {
-        parcels.iter().for_each(|parcel| drop(decode(&cache, &stream, *parcel)));
-    };
+    cache
+}
 
-    // Every piece read, none folded yet.
-    cache.folded(&stream, Some(at(0) + 1));
-    decoded(&[0, 1, 2, 3, 4]);
-    assert_eq!(retained(&cache, &stream), [0, 1, 2, 4], "the furthest made room for the last");
+/// `parcels` of `stream` read in turn, each decoded and let go.
+fn read(cache: &ParcelCache, stream: &Arc<dyn Codec>, parcels: &[usize]) {
+    parcels.iter().for_each(|parcel| drop(decode(cache, stream, *parcel)));
+}
 
-    cache.folded(&stream, Some(at(2)));
-    decoded(&[3]);
-    assert_eq!(retained(&cache, &stream), [1, 2, 3, 4], "one behind it goes first");
-    drop(decode(&cache, &other, 0));
+/// A fold over `stream` come to `past` bytes into parcel `parcel`.
+fn fold_to(cache: &ParcelCache, stream: &Arc<dyn Codec>, parcel: usize, past: u64) {
+    cache.folded(stream, Some(stream.parcels().plaintext(parcel).unwrap().start + past));
+}
+
+/// Another read come for a parcel `cache` retains.
+fn read_again(cache: &ParcelCache, stream: &Arc<dyn Codec>, parcel: usize) {
+    assert!(matches!(cache.claim(stream, parcel), Claim::Hit(_)), "{parcel} is retained");
+}
+
+/// **Of pallets of one parcel each, what a fold is still to come to is dropped
+/// last, and the furthest of it first** (`docs/design/decisions.md`, "D342"): a
+/// block ending in the parcel least recently used is read on from there out of
+/// the ones kept, where dropping by use alone drops each just before it is
+/// read. A drain takes the parcels behind the fold and another stream's before
+/// any ahead of it, by use.
+#[test]
+fn a_fold_s_nearest_parcels_are_dropped_last() {
+    let (cache, stream, other) = (deep(), index(), index());
+
+    // Every piece read, none folded yet: the first has the parcel it begins in.
+    fold_to(&cache, &stream, 0, 1);
+    read(&cache, &stream, &[0, 1, 2, 3, 4]);
+    assert_eq!(retained(&cache, &stream), [1, 2, 3, 4], "the one its piece has goes first");
+    read(&cache, &stream, &[5]);
+    assert_eq!(retained(&cache, &stream), [1, 2, 3, 5], "the furthest made room for the last");
+
+    fold_to(&cache, &stream, 2, 0);
+    read(&cache, &stream, &[4]);
+    assert_eq!(retained(&cache, &stream), [2, 3, 4, 5], "one behind it goes first");
+    read(&cache, &other, &[0]);
     assert_eq!((retained(&cache, &stream), retained(&cache, &other)), (vec![2, 3, 4], vec![0]));
     cache.folded(&other, None);
-    decoded(&[1]);
-    assert_eq!(retained(&cache, &stream), [1, 2, 3, 4], "another stream's before any ahead");
+    read(&cache, &stream, &[5]);
+    assert_eq!(retained(&cache, &stream), [2, 3, 4, 5], "another stream's before any ahead");
 
     // Its own end, and the drain is by use again: 2 is the least recently used.
     cache.folded(&stream, None);
-    drop(decode(&cache, &other, 1));
-    assert_eq!(retained(&cache, &stream), [1, 3, 4]);
+    read(&cache, &other, &[1]);
+    assert_eq!(retained(&cache, &stream), [3, 4, 5]);
+}
+
+/// An index of a stream cut into pallets of four parcels, 0, 4, 8 and so on
+/// each a pallet's first.
+fn fours() -> Arc<dyn Codec> {
+    let file = zstd_frame(&zstd_test_payload());
+    let index = CompressionIndex::Zstd(zstd_indexed_in_memory(&file, 1, 512 << 10));
+    let codec = codec_over(index, file.len() as u64).unwrap();
+    let nth = |parcel| codec.parcels().place(parcel).1;
+    assert!(codec.parcels().count() > 17, "{} parcels", codec.parcels().count());
+    assert!((0..=17).all(|parcel| nth(parcel) == parcel % 4), "pallets of four");
+    codec
+}
+
+/// **Of pallets of several parcels, those a piece has gone by are dropped
+/// before any pallet's first**, by use, and then the firsts, the furthest first
+/// (`docs/design/decisions.md`, "D342"): a first is wanted by its own piece and
+/// for the last line of the piece before. With no fold, use alone says.
+#[test]
+fn a_fold_s_pallets_firsts_outlive_the_parcels_gone_by() {
+    let (cache, stream, other) = (deep(), fours(), index());
+    fold_to(&cache, &stream, 1, 1);
+    read(&cache, &stream, &[1, 4, 2, 8, 5]);
+    assert_eq!(retained(&cache, &stream), [2, 4, 5, 8], "the one its piece has gone by");
+    read(&cache, &stream, &[12]);
+    assert_eq!(retained(&cache, &stream), [4, 5, 8, 12], "by use, and not the first before it");
+    read(&cache, &other, &[0]);
+    assert_eq!(retained(&cache, &stream), [4, 8, 12]);
+    read(&cache, &stream, &[16]);
+    assert_eq!(retained(&cache, &stream), [4, 8, 12, 16], "another stream's before any first");
+    read(&cache, &stream, &[13]);
+    assert_eq!(retained(&cache, &stream), [4, 8, 12, 13], "the furthest first");
+    fold_to(&cache, &stream, 8, 1);
+    read(&cache, &stream, &[14]);
+    assert_eq!(retained(&cache, &stream), [8, 12, 13, 14], "one behind it before those gone by");
+
+    cache.folded(&stream, None);
+    read(&cache, &stream, &[15]);
+    assert_eq!(retained(&cache, &stream), [12, 13, 14, 15], "by use alone");
+}
+
+/// **The parcel a fold stands in is dropped last until its next reader has
+/// taken it, and as one gone by from then on** (`docs/design/decisions.md`,
+/// "D342"), wherever in its pallet it lies.
+#[test]
+fn the_parcel_a_fold_stands_in_is_kept_until_it_is_taken() {
+    // A block begins inside it, or ends inside it: whoever read it before, the
+    // block's first piece, or whatever reads on past its end, has yet to.
+    for (how, reads) in [("begins", 1), ("ends", 3)] {
+        let (cache, stream) = (deep(), fours());
+        read(&cache, &stream, &[1]);
+        (1..reads).for_each(|_| read_again(&cache, &stream, 1));
+        fold_to(&cache, &stream, 1, 1);
+        read(&cache, &stream, &[4, 8, 12, 5]);
+        assert_eq!(retained(&cache, &stream), [1, 4, 5, 8], "{how}: kept past the furthest");
+        read_again(&cache, &stream, 1);
+        read(&cache, &stream, &[6, 9]);
+        assert_eq!(retained(&cache, &stream), [4, 6, 8, 9], "{how}: taken, and gone by");
+    }
+
+    // At its very start, its piece having it: read by that piece and for the
+    // last line of the one before, together or in turn.
+    for together in [false, true] {
+        let (cache, stream) = (deep(), fours());
+        let Claim::Decode(decoding) = cache.claim(&stream, 4) else { panic!("a miss") };
+        if together {
+            assert!(matches!(cache.claim(&stream, 4), Claim::Wait(_)));
+        }
+        drop(decoding.land(DecodedParcel { slot: cache.slot(PARCEL), len: PARCEL }));
+        if !together {
+            read_again(&cache, &stream, 4);
+        }
+        fold_to(&cache, &stream, 4, 0);
+        read(&cache, &stream, &[5, 8, 12, 9]);
+        assert_eq!(retained(&cache, &stream), [5, 8, 9, 12], "together: {together}");
+    }
+
+    // At its very start, its piece not cut yet: read for that last line alone.
+    let (cache, stream) = (deep(), fours());
+    read(&cache, &stream, &[4]);
+    fold_to(&cache, &stream, 4, 0);
+    read(&cache, &stream, &[8, 9, 12, 16, 13]);
+    assert_eq!(retained(&cache, &stream), [4, 8, 12, 13], "kept until its piece claims it");
+    read_again(&cache, &stream, 4);
+    read(&cache, &stream, &[10, 11]);
+    assert_eq!(retained(&cache, &stream), [8, 10, 11, 12], "taken");
+
+    // And decoded where the fold stands in it already, it is that piece's.
+    let (cache, stream) = (deep(), fours());
+    fold_to(&cache, &stream, 4, 0);
+    read(&cache, &stream, &[4, 8, 12, 5, 9]);
+    assert_eq!(retained(&cache, &stream), [5, 8, 9, 12]);
 }
 
 /// **A parcel dropped while a reader views it is found, not decoded again**

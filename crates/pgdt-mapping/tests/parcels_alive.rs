@@ -165,12 +165,19 @@ async fn short_blocks_are_not_decoded_twice_over() {
     assert!(decoded < parcels * 8 / 5, "{decoded} decodes of {parcels} parcels");
 }
 
-/// **A block over pallets of several parcels is decoded once, but for the parcel
-/// each piece's last line ends in**, and holds the parcels it is billed: a piece
-/// reads its own rows a parcel at a time, so no parcel it is in the middle of is
-/// dropped for the place its fold tells (`docs/design/decisions.md`, "D325",
-/// "D342"). Read by chunks, the furthest piece's parcel is dropped between two of
-/// them and decoded again at the next.
+/// **A block over pallets of several parcels is decoded once**, but for the few
+/// below, and holds the parcels it is billed: a piece reads its own rows a parcel
+/// at a time, so no parcel it is in the middle of is dropped, and each pallet's
+/// first, which the piece before ends its last line in, is kept past those a
+/// piece has gone by (`docs/design/decisions.md`, "D325", "D342"). Dropped by
+/// nearness to the fold, that first is decoded again at nearly every pallet.
+///
+/// **What the order leaves is two things.** The parcel the block ends in, where
+/// its last piece is through it before the fold is near, and what follows the
+/// block is then read on out of it. And from four readers up, where as many
+/// firsts are wanted as are kept, one more while a piece out past the width has
+/// its last line unread or its fold untold: a drain just then drops the furthest
+/// first. That is a line's scan against a parcel's decode, so a few are allowed.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_parcel_in_the_middle_of_a_pallet_is_not_decoded_again() {
     let _census = CENSUS.lock().await;
@@ -192,14 +199,17 @@ async fn a_parcel_in_the_middle_of_a_pallet_is_not_decoded_again() {
         let source = OwnedSource::built(Arc::new(source));
         let opened = CacheMode::DISABLED.open_source(source.clone()).await.unwrap();
         let memory = source.partitions(0..text.len() as u64, CHUNK, u64::MAX).worker_memory();
-        // And the one a last line's piece decodes past the count (`KD263`).
-        let most = memory.pool_bytes(jobs) / parcel + jobs as u64 + 1;
+        // From four readers up, and the one a last line's piece decodes past the
+        // count (`KD263`), where the first it reads was dropped.
+        let past = u64::from(jobs > 2);
+        let most = memory.pool_bytes(jobs) / parcel + jobs as u64 + past;
         let at = format!("{jobs} readers");
         assert_eq!(mapped_rows(opened, jobs, &at).await, [rows], "{at}");
         let alive = most_parcels_alive().into_iter().max().unwrap();
         assert!(alive as u64 <= most, "{at}: {alive} parcels alive, {most} at most");
         let decoded = parcels_decoded().into_iter().max().unwrap();
-        let most = parcels + pallets;
+        // The parcel the block ends in, and four firsts.
+        let most = parcels + 5;
         assert!(decoded <= most, "{at}: {decoded} decodes of {parcels} parcels, {most} at most");
     }
 }

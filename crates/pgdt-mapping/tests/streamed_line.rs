@@ -231,7 +231,10 @@ async fn a_gathering_parse_streams_the_types_long_fields_hold() {
         }),
     ];
     for (declared, short, field) in fields {
-        for len in [LONG, LONG * 4] {
+        // The shortest is read for the code it runs alone: the binary's own
+        // pages, resident from their first use, are most of what a process's
+        // first pass is resident by, and no line.
+        for len in [CHUNK * 4, LONG, LONG * 4] {
             let dump = dump_holding(dir.path(), declared, short, &field(len));
             for invalid in [PostgresInvalidValues::Default, PostgresInvalidValues::Strict] {
                 for jobs in [1usize, 4] {
@@ -240,7 +243,8 @@ async fn a_gathering_parse_streams_the_types_long_fields_hold() {
                         largest_under(&dump, jobs, &StatisticsRequest::DATA, invalid).await;
                     assert_eq!(rows, 1002, "{at}");
                     let (resident, allocation) = (read.resident, read.allocation);
-                    assert!(resident < LONG / 4, "{at}: {resident} bytes resident");
+                    let judged = len >= LONG;
+                    assert!(!judged || resident < LONG / 4, "{at}: {resident} bytes resident");
                     assert!(allocation < LONG / 8, "{at}: a {allocation}-byte allocation");
                 }
             }

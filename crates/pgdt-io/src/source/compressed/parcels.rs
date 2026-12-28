@@ -87,8 +87,8 @@ impl AsRef<[u8]> for ParcelView {
 /// there ([`ParcelKey`]).
 ///
 /// **What is dropped first is the least recently used, but for a stream a fold
-/// is reading**, whose parcels it has yet to come to are kept, the nearest
-/// first ([`Retention::first_dropped`]; `docs/design/decisions.md`, "D342").
+/// is reading**, whose parcels still wanted are kept past those a piece has
+/// gone by ([`Retention::first_dropped`]; `docs/design/decisions.md`, "D342").
 ///
 /// **This is the second pool a budget with two slot sizes takes**, not a
 /// second size announced into the chunk pool: [`BufferPool::hinted`] is one
@@ -165,40 +165,66 @@ fn same_index(one: &Arc<dyn Codec>, other: &Arc<dyn Codec>) -> bool {
 /// second lock in front of every miss.
 #[derive(Default)]
 pub(super) struct Retention {
-    /// Retained parcels by key, least-recently-used first.
-    pub(super) parcels: Vec<(ParcelKey, Arc<DecodedParcel>)>,
+    /// Retained parcels, least-recently-used first.
+    pub(super) parcels: Vec<Held<Arc<DecodedParcel>>>,
     /// The parcels a reader is decoding now, one flight each. Never a key
     /// [`Retention::parcels`] also holds: a claim decodes only what neither
     /// list has, and its landing moves it from this list to that one.
-    decoding: Vec<(ParcelKey, Arc<Flight>)>,
+    decoding: Vec<Held<Arc<Flight>>>,
     /// The parcel a fold has come to, while one reads
     /// ([`ParcelCache::folded`]): the last to say so, where two do.
     folded: Option<ParcelKey>,
     /// The parcels a drain dropped while a reader still viewed them, which a
     /// claim finds for as long as one does: a parcel in memory is not decoded
     /// into a second slot beside the first, past what its readers are billed.
-    /// The furthest ahead of a fold, dropped first, is often one being read.
+    /// One inside a pallet, dropped ahead of the pallets' first, is often one
+    /// being read.
     viewed: Vec<(ParcelKey, Weak<DecodedParcel>)>,
 }
 
+/// A parcel [`Retention`] holds, decoded or being decoded.
+#[derive(Clone)]
+pub(super) struct Held<T> {
+    pub(super) key: ParcelKey,
+    pub(super) what: T,
+    /// **Whether every read its fold foresees has come for it**, once the fold
+    /// stands in it: a second read since it was decoded — a piece's own and the
+    /// last line of the piece before, in either order — or any read since the
+    /// fold came to stand in it. Set as a claim is answered
+    /// ([`ParcelCache::claim`]), unset where a fold comes strictly inside it,
+    /// whose next reader has yet to claim it ([`ParcelCache::folded`]). A last
+    /// line longer than a read claims it twice, and sets it early: a parcel
+    /// then dropped too soon is decoded again.
+    taken: bool,
+}
+
 impl Retention {
-    /// **Which retained parcel a drain drops first**, by its place in the list:
-    /// the least recently used of those no fold is still to come to — behind
-    /// the one it has come to, or another stream's — and then, all of them
-    /// being ahead of it, the furthest (`docs/design/decisions.md`, "D342").
+    /// **Which retained parcel a drain drops first**, by its place in the list
+    /// (`docs/design/decisions.md`, "D342"):
     ///
-    /// The least recently used of those ahead is the one a fold wants next: a
-    /// block ends in a parcel its readers have passed, and is read on from
-    /// there.
+    /// 1. by use, one no fold is still to come to — behind the parcel it has
+    ///    come to, or another stream's;
+    /// 2. by use, one ahead that a piece has gone by, inside a pallet;
+    /// 3. a pallet's first, the furthest first: its own piece reads it, and the
+    ///    last line of the piece before.
+    ///
+    /// **The parcel the fold stands in is wanted until it is taken**
+    /// ([`Held::taken`]), and is then dropped last, being the nearest; taken, it
+    /// is one a piece has gone by. A block ending inside it is read on from
+    /// there by the next, and a block entered one piece wide reads it for a last
+    /// line before the piece it begins is cut ("D341").
     fn first_dropped(&self) -> usize {
         let Some(folded) = &self.folded else { return 0 };
-        let ahead =
-            |key: &ParcelKey| key.parcel >= folded.parcel && same_index(&key.index, &folded.index);
-        let furthest = || {
-            let numbered = self.parcels.iter().map(|(key, _)| key.parcel).enumerate();
-            numbered.max_by_key(|(_, parcel)| *parcel).map_or(0, |(at, _)| at)
+        let order = |(at, held): &(usize, &Held<Arc<DecodedParcel>>)| {
+            let Held { key: ParcelKey { index, parcel }, taken, .. } = held;
+            if *parcel < folded.parcel || !same_index(index, &folded.index) {
+                return (0, *at);
+            }
+            let first = || index.parcels().place(*parcel).1 == 0;
+            let wanted = if *parcel == folded.parcel { !taken } else { first() };
+            if wanted { (2, usize::MAX - parcel) } else { (1, *at) }
         };
-        self.parcels.iter().position(|(key, _)| !ahead(key)).unwrap_or_else(furthest)
+        self.parcels.iter().enumerate().min_by_key(order).map_or(0, |(at, _)| at)
     }
 }
 
@@ -327,9 +353,11 @@ impl Decoding<'_> {
         };
         {
             let mut retention = self.cache.retention.lock().unwrap_or_else(|e| e.into_inner());
-            retention.decoding.retain(|(key, _)| !key.is(&self.key));
+            let at = retention.decoding.iter().position(|held| held.key.is(&self.key));
+            let taken = at.is_some_and(|at| retention.decoding.remove(at).taken);
             if let Some(parcel) = &parcel {
-                retention.parcels.push((self.key.clone(), Arc::clone(parcel)));
+                let (key, what) = (self.key.clone(), Arc::clone(parcel));
+                retention.parcels.push(Held { key, what, taken });
                 self.cache.pool.reserve(retention.parcels.len());
             }
         }
@@ -358,21 +386,23 @@ impl ParcelCache {
     pub(super) fn claim(&self, index: &Arc<dyn Codec>, parcel: usize) -> Claim<'_> {
         let key = ParcelKey { index: Arc::clone(index), parcel };
         let mut retention = self.retention.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(at) = retention.parcels.iter().position(|(kept, _)| kept.is(&key)) {
-            let entry = retention.parcels.remove(at);
-            let parcel = Arc::clone(&entry.1);
-            retention.parcels.push(entry);
+        if let Some(at) = retention.parcels.iter().position(|held| held.key.is(&key)) {
+            let held = retention.parcels.remove(at);
+            let parcel = Arc::clone(&held.what);
+            retention.parcels.push(Held { taken: true, ..held });
             return Claim::Hit(parcel);
         }
         let viewed = retention.viewed.iter().find(|(dropped, _)| dropped.is(&key));
         if let Some(parcel) = viewed.and_then(|(_, parcel)| parcel.upgrade()) {
             return Claim::Hit(parcel);
         }
-        if let Some((_, flight)) = retention.decoding.iter().find(|(held, _)| held.is(&key)) {
-            return Claim::Wait(Arc::clone(flight));
+        if let Some(held) = retention.decoding.iter_mut().find(|held| held.key.is(&key)) {
+            held.taken = true;
+            return Claim::Wait(Arc::clone(&held.what));
         }
         let flight = Arc::new(Flight::new());
-        retention.decoding.push((key.clone(), Arc::clone(&flight)));
+        let taken = retention.folded.as_ref().is_some_and(|folded| folded.is(&key));
+        retention.decoding.push(Held { key: key.clone(), what: Arc::clone(&flight), taken });
         Claim::Decode(Decoding { cache: self, key, flight: Some(flight) })
     }
 
@@ -384,8 +414,17 @@ impl ParcelCache {
         let mut retention = self.retention.lock().unwrap_or_else(|e| e.into_inner());
         match through {
             Some(through) => {
-                let parcel = index.parcels().within(through..through.saturating_add(1)).start;
-                retention.folded = Some(ParcelKey { index: Arc::clone(index), parcel });
+                let parcels = index.parcels();
+                let parcel = parcels.within(through..through.saturating_add(1)).start;
+                let key = ParcelKey { index: Arc::clone(index), parcel };
+                if parcels.plaintext(parcel).is_some_and(|within| within.start < through) {
+                    let Retention { parcels, decoding, .. } = &mut *retention;
+                    let decoded = parcels.iter_mut().map(|held| (&held.key, &mut held.taken));
+                    let flying = decoding.iter_mut().map(|held| (&held.key, &mut held.taken));
+                    let standing = decoded.chain(flying).filter(|(held, _)| held.is(&key));
+                    standing.for_each(|(_, taken)| *taken = false);
+                }
+                retention.folded = Some(key);
             }
             None => {
                 retention.folded =
@@ -426,18 +465,12 @@ impl ParcelCache {
     // again. **A parse splitting one block does it too**, its readers no more
     // than its slots: where a piece scans for longer than its siblings decode,
     // the parcel its last line ends in is the least recently used by then.
-    // A fold saying where it has come to keeps the parcels nearest it, which
+    // A fold saying where it has come to keeps the parcels still wanted, which
     // spares most of these and not all. That the parcels are decoded again is
     // counted for both (`slots_parcel_*` on an `introspect` build); that this
-    // drain is why is read off the code, and no test holds it. **Over pallets of
-    // several parcels each pallet's first is one of them**, wanted for the last
-    // line of the piece before and further ahead of the fold than those that
-    // piece has gone by. Its decode can cost another reader its standing decoder,
-    // which then begins its pallet again (`Decoders::surplus`). **(b) owned by
-    // P51** for that last, by a fold keeping each pallet's first past those gone
-    // by; the rest unowned, closing it an allowance divided among the scans that
-    // share it, or a retention that knows which of a query's parcels are still to
-    // be read.
+    // drain is why is read off the code, and no test holds it. **(c) unowned**,
+    // closing it an allowance divided among the scans that share it, or a
+    // retention that knows which of a query's parcels are still to be read.
     pub(super) fn slot(&self, len: usize) -> PooledBuffer {
         self.pool.widen(len);
         self.give_back();
@@ -466,7 +499,7 @@ impl ParcelCache {
         let mut evicted = Vec::with_capacity(over);
         for _ in 0..over {
             let at = retention.first_dropped();
-            let (key, parcel) = retention.parcels.remove(at);
+            let Held { key, what: parcel, .. } = retention.parcels.remove(at);
             retention.viewed.push((key, Arc::downgrade(&parcel)));
             evicted.push(parcel);
         }

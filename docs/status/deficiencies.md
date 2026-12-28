@@ -826,12 +826,10 @@ than reading as a phase nobody has sliced.
   them. **(b) owned by `M453`**. Detail: `crates/pgdt/src/query.rs`.
 
 - **KD258** — parcels are decoded again, too few being kept, in a query of many
-  compressed blocks, a parse of one dearer to gather than to decode, and one
-  over pallets of several parcels, which can take several seconds longer for it.
-  **(b) owned by P51** for the last, slice 51.4.4; the rest unowned, promoted by
-  a change to how scans share an allowance (`KD38`, `KD220`), by P58 attributing
-  the query of 32 entries, or by a figure pricing the parse's. Detail:
-  `crates/pgdt-io/src/source/compressed/parcels.rs`.
+  compressed blocks and a parse of one dearer to gather than to decode.
+  **(c) unowned**; promoted by a change to how scans share an allowance (`KD38`,
+  `KD220`), by P58 attributing the query of 32 entries, or by a figure pricing
+  the parse's. Detail: `crates/pgdt-io/src/source/compressed/parcels.rs`.
 
 - **KD261** — an interrupt landing as a compressed dump's read meets its end
   saves a cache stating the file's length over a map with no span for the rest
@@ -846,7 +844,7 @@ than reading as a phase nobody has sliced.
   `crates/pgdt-mapping/src/interior.rs`.
 
 - **KD263** — where that last line runs past its neighbour's first parcel, or
-  that parcel was dropped before the line was read (`KD258`), the piece out past
+  that parcel was dropped before the line was read ("D342"), the piece out past
   the width can decode one itself, one decode more than the readers billed, so a
   dump can hold a parcel and a decoder past its bill. **(b) owned by P51**,
   slice 51.10. Detail: `crates/pgdt-mapping/src/interior.rs`.
