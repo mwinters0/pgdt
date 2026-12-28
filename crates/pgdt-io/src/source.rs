@@ -329,7 +329,7 @@ pub trait ByteRangeSource: Send + Sync {
     /// **Advisory, and it defaults to doing nothing**, which is right for every
     /// source that keeps nothing it has decoded. A compressed one keeps
     /// fewer parcels than a fold may have out, and by this drops first the ones
-    /// it has passed, then those ahead a piece has gone by, and last the ones
+    /// it has passed, then those ahead that nobody wants, and last the ones
     /// still wanted (`docs/design/decisions.md`, "D342"). It is told the source and not its
     /// owner, a place being in the source's own bytes: an entry says where that
     /// is in its file.

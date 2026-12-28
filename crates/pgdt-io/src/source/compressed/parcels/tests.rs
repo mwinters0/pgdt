@@ -473,6 +473,53 @@ fn a_fold_s_pallets_firsts_outlive_the_parcels_gone_by() {
     assert_eq!(retained(&cache, &stream), [12, 13, 14, 15], "by use alone");
 }
 
+/// **A pallet's first that both its readers have come for goes with the parcels
+/// gone by, once nobody views it** (`docs/design/decisions.md`, "D342"): the
+/// firsts still wanted outlive it, where kept it would cost the furthest of
+/// them. While it is viewed its drop frees no slot, and it is kept as they are.
+#[test]
+fn a_pallet_s_first_both_its_readers_have_taken_goes_with_those_gone_by() {
+    let (cache, stream) = (deep(), fours());
+    fold_to(&cache, &stream, 1, 1);
+    read(&cache, &stream, &[4, 8, 12]);
+    let Claim::Hit(view) = cache.claim(&stream, 4) else { panic!("retained") };
+    read(&cache, &stream, &[5, 9]);
+    assert_eq!(retained(&cache, &stream), [4, 8, 9, 12], "viewed, and one gone by goes first");
+    read_again(&cache, &stream, 9);
+    drop(view);
+    read(&cache, &stream, &[16]);
+    assert_eq!(retained(&cache, &stream), [8, 9, 12, 16], "taken, unviewed and used before 9");
+
+    // Viewed with nothing gone by beside it, it is the nearest of the wanted.
+    let (cache, stream) = (deep(), fours());
+    fold_to(&cache, &stream, 1, 1);
+    read(&cache, &stream, &[4, 8, 12, 16]);
+    let Claim::Hit(view) = cache.claim(&stream, 4) else { panic!("retained") };
+    read(&cache, &stream, &[13]);
+    assert_eq!(retained(&cache, &stream), [4, 8, 12, 13], "the furthest goes, not the one viewed");
+    drop(view);
+}
+
+/// **A last line longer than a read can lose its neighbour that pallet's
+/// first**: its reads come for the parcel twice, which is all a claim tells, so
+/// the parcel goes as one both its readers have taken and its own piece decodes
+/// it again. A decode more, and the parcel is the one that piece is handed.
+#[test]
+fn a_last_line_longer_than_a_read_can_lose_a_pallet_s_first_to_its_own_piece() {
+    let (cache, stream) = (deep(), fours());
+    fold_to(&cache, &stream, 1, 1);
+    // The piece before 4's, its line two reads of it long, and no other's.
+    read(&cache, &stream, &[4]);
+    read_again(&cache, &stream, 4);
+    read(&cache, &stream, &[8, 12, 16]);
+    assert_eq!(retained(&cache, &stream), [4, 8, 12, 16]);
+    read(&cache, &stream, &[13]);
+    assert_eq!(retained(&cache, &stream), [8, 12, 13, 16], "gone before its own piece");
+    let own = decode(&cache, &stream, 4);
+    let Claim::Hit(hit) = cache.claim(&stream, 4) else { panic!("retained") };
+    assert!(Arc::ptr_eq(&own, &hit));
+}
+
 /// **The parcel a fold stands in is dropped last until its next reader has
 /// taken it, and as one gone by from then on** (`docs/design/decisions.md`,
 /// "D342"), wherever in its pallet it lies.

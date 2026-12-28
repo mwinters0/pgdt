@@ -238,14 +238,14 @@ after a wide stream's short of slots. Code: `Holdings::decoding`, `parcels.rs`, 
 
 ### D342 A fold tells its source how far it has come, and a compressed one keeps the parcels still wanted
 `hint_folded` states the byte a block's fold has come to: as it begins, at each piece folded, at its end ahead of the
-wait for the rest, `None` once over. The parcel cache drops, by use, the parcels behind it and other streams', then
-those ahead a piece has gone by, then each pallet's first, furthest first; the one it stands in last, until read. With
-no fold, by use. Why: a block ends with more parcels decoded past it than are kept, and a pallet's first is read twice,
-by its piece and for the last line before. It is on `ByteRangeSource`, as only a source can place an offset in its file,
-where a count is the same to all (D327). Rejected: on the advice, whose asking announces nothing (D7); the order read
-off the parcel being decoded; more parcels kept, past the bill; the furthest ahead dropped first, each pallet's first
-then decoded twice. Reopens: a run beside a fold; a fold over several streams, one's place held. Code:
-`Retention::first_dropped`, `interior.rs`'s `Folded`. Evidence: `tests/parcels_alive.rs`.
+wait for the rest, `None` once over. The parcel cache drops, by use, those behind it and other streams', then those
+ahead nobody wants, inside a pallet or a first both its reads have taken and nobody views, then the other firsts,
+furthest first; the one it stands in last, until read. With no fold, by use. Why: a block ends with more parcels decoded
+past it than are kept, and a pallet's first is read twice, by its piece and for the last line before. On
+`ByteRangeSource`: only a source places an offset in its file. Rejected: on the advice, whose asking announces nothing
+(D7); the order read off the parcel being decoded; more parcels kept, past the bill; the furthest ahead first, or a
+first both have read kept, one wanted then decoded again. Reopens: a run beside a fold; a fold over several streams.
+Code: `Retention::first_dropped`, `interior.rs`'s `Folded`. Evidence: `tests/parcels_alive.rs`.
 
 ### D330 What a dump is, is asked of the opened dump, its indexes by stream with it, a source answering for reads alone
 `OpenedDump`, which a dump's owner carries (D327), answers what identifies it (`Identity`), a directory's files, what a

@@ -107,11 +107,9 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
   parcels decoded again counted first ([notes](roadmap-P51.4.2-short-blocks-notes.md)).
 - [x] **51.4.3** A back-fill over pallets of several parcels decodes no parcel again for the fold's place, and is no slower
   than before 51.4.2 ([notes](roadmap-P51.4.3-held-parcel-notes.md)).
-- [ ] **51.4.4** A fold's parcels are dropped by who still wants them: each pallet's first is kept past those a piece has
-  gone by, so a block over pallets of several parcels is back-filled no slower than before the phase.
-  Built but for one condition of its order: **what remains** is dropping a pallet's first that both its readers have taken
-  and nobody views, its two unit tests, and the checks taken again ([2026-12-28](history/2026-12-28.md), "51.4.4
-  reviewed: a first nobody wants goes with those gone by"; [notes](roadmap-P51.4.4-drop-order-notes.md)).
+- [x] **51.4.4** A fold's parcels are dropped by who still wants them: each pallet's first is kept past those nobody
+  wants, so a block over pallets of several parcels is back-filled no slower than before the phase
+  ([notes](roadmap-P51.4.4-drop-order-notes.md)).
 - [ ] **51.5** The fold answers as the serial scan does at a block's end and at a piece's first error (`KD177`,
   `KD191`).
 - [ ] **51.6** An `INSERT` run's loop joined to the fold: a run's part of `KD252`, leaving it a framed entry's alone,
@@ -166,3 +164,14 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **51.4.4's last condition is built over pallets of one parcel too, where it costs a dump of short blocks about 4%.** A
+  pallet's first that both its readers have taken and nobody views goes with the parcels gone by, by use (P51's spec,
+  "The scheduler"). Where a pallet is one parcel every parcel is a first, so the ones decoded past a block's end go
+  nearest first, and the next block begins with those. `mid.sql.xz` at four jobs and the metadata level takes 9.21 s with
+  the condition and 8.85 without, one binary, slower in all six pairs, with as many decodes
+  (`runs/51.4.4-first-gone-by/README.txt`). It is built as chosen, the review having read no leg of that file, and it
+  passes the slice's check against 51.4.3's binary, 9.08 s against 8.70, only in that their middle halves overlap.
+  *Reconsidering:* the condition held to pallets of several parcels, one test more in `Retention::first_dropped`. By the
+  code that file is then read as without the condition and every gain of it stays, each being over such pallets; the
+  spec's order, "D342" and the unit tests say so.

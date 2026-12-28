@@ -187,10 +187,10 @@ pub(super) struct Retention {
 pub(super) struct Held<T> {
     pub(super) key: ParcelKey,
     pub(super) what: T,
-    /// **Whether every read its fold foresees has come for it**, once the fold
-    /// stands in it: a second read since it was decoded — a piece's own and the
-    /// last line of the piece before, in either order — or any read since the
-    /// fold came to stand in it. Set as a claim is answered
+    /// **Whether every read its fold foresees has come for it**: a second read
+    /// since it was decoded — a piece's own and the last line of the piece
+    /// before, in either order — or, where the fold stands in it, any read since
+    /// it came to. Set as a claim is answered
     /// ([`ParcelCache::claim`]), unset where a fold comes strictly inside it,
     /// whose next reader has yet to claim it ([`ParcelCache::folded`]). A last
     /// line longer than a read claims it twice, and sets it early: a parcel
@@ -204,24 +204,31 @@ impl Retention {
     ///
     /// 1. by use, one no fold is still to come to — behind the parcel it has
     ///    come to, or another stream's;
-    /// 2. by use, one ahead that a piece has gone by, inside a pallet;
-    /// 3. a pallet's first, the furthest first: its own piece reads it, and the
-    ///    last line of the piece before.
+    /// 2. by use, one ahead that nobody wants: inside a pallet, which a piece has
+    ///    gone by, or a pallet's first that its own piece and the last line of
+    ///    the piece before have both come for ([`Held::taken`]) and nobody views;
+    /// 3. any other pallet's first, the furthest first.
     ///
-    /// **The parcel the fold stands in is wanted until it is taken**
-    /// ([`Held::taken`]), and is then dropped last, being the nearest; taken, it
-    /// is one a piece has gone by. A block ending inside it is read on from
+    /// **A first still viewed is kept though both have come for it**: dropped,
+    /// it frees no slot, and the decode it makes room for is one parcel more
+    /// than the readers are billed. The list's own reference is the one an
+    /// unviewed parcel has left.
+    ///
+    /// **The parcel the fold stands in is wanted until it is taken**, and is then
+    /// dropped last, being the nearest; taken, it is one a piece has gone by,
+    /// viewed or not. A block ending inside it is read on from
     /// there by the next, and a block entered one piece wide reads it for a last
     /// line before the piece it begins is cut ("D341").
     fn first_dropped(&self) -> usize {
         let Some(folded) = &self.folded else { return 0 };
         let order = |(at, held): &(usize, &Held<Arc<DecodedParcel>>)| {
-            let Held { key: ParcelKey { index, parcel }, taken, .. } = held;
+            let Held { key: ParcelKey { index, parcel }, what, taken } = held;
             if *parcel < folded.parcel || !same_index(index, &folded.index) {
                 return (0, *at);
             }
             let first = || index.parcels().place(*parcel).1 == 0;
-            let wanted = if *parcel == folded.parcel { !taken } else { first() };
+            let done = *taken && (*parcel == folded.parcel || Arc::strong_count(what) == 1);
+            let wanted = !done && (*parcel == folded.parcel || first());
             if wanted { (2, usize::MAX - parcel) } else { (1, *at) }
         };
         self.parcels.iter().enumerate().min_by_key(order).map_or(0, |(at, _)| at)
