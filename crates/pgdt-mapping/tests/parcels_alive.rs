@@ -323,7 +323,8 @@ impl ByteRangeSource for Declining {
 /// place has it dropped as one nobody wants.
 ///
 /// **Over a source declining the read on a reader's thread nothing is held, so no
-/// place is told**, and a parcel is dropped by its use.
+/// place is told**, and a parcel is dropped by its use: how many are decoded again is
+/// then the threads' scheduling, and is not held to a count (`KD270`).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_run_s_piece_decodes_the_parcel_it_is_in_once() {
     let _census = CENSUS.lock().await;
@@ -364,10 +365,13 @@ async fn a_run_s_piece_decodes_the_parcel_it_is_in_once() {
         assert!(alive as u64 <= most, "{at}: {alive} parcels alive, {most} at most");
         if let Some(told) = told {
             assert_eq!(told.1.load(Ordering::Relaxed), 0, "{at}: a place told");
+        } else {
+            let most = parcels + 5;
+            assert!(
+                decoded <= most,
+                "{at}: {decoded} decodes of {parcels} parcels, {most} at most"
+            );
         }
-        // By use alone some are dropped with a reader still to come to them.
-        let most = parcels + if declining { 3 * pallets } else { 5 };
-        assert!(decoded <= most, "{at}: {decoded} decodes of {parcels} parcels, {most} at most");
     }
 }
 

@@ -172,7 +172,9 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
 - [ ] **51.10.3** A run its budget alone keeps from running ahead says `bound_by="budget"`, and seats what it asked for
   when given the `would_hold_bytes` it was told; the manual's account with it, of `bound_by=` and of the count a first
   pass cuts, which name the source for such a run.
-- [ ] **51.11** A fetched compressed dump shared under a stated count, its pass billed once (`KD235`).
+- [ ] **51.11** A fetched compressed dump shared under a stated count, its pass billed once (`KD235`); and an `INSERT`
+  run's piece over one holding the parcel it is in from one chunk to the next, or why it is left to decode and download
+  some again said (`KD270`).
 - [ ] **51.12** `first-parse-readers` re-taken, one build: the archive's trigger read.
 - [ ] **51.13** The phase's sitting, and its reading.
 - [ ] **51.14** *The maintainer's:* each cell 51.13's reading names, reworked or accepted.

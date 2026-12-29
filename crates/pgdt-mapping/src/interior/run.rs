@@ -274,6 +274,14 @@ impl<'a> Pieces<'a> for Statements<'a> {
 
     /// Where its pieces' reads hold the parcel they are in, which a source
     /// declining the read on their threads has nothing held for ("D343").
+    ///
+    /// Deficiency register: `deficiency: KD270` — over such a source, a fetched
+    /// compressed dump's, a parcel is dropped by use alone, so one a piece is in
+    /// the middle of goes wherever the other readers decode enough between two of
+    /// its chunks. Its next chunk decodes it again out of a window fetched again
+    /// (`FetchedCompressedSource::parcel`), and in a pallet of several parcels from
+    /// the pallet's start, or a decoder standing behind it, each window on the way
+    /// fetched too. **(b) owned by P51**, slice 51.11.
     fn tells(source: &OwnedSource) -> bool {
         source.blocking_read().is_some()
     }

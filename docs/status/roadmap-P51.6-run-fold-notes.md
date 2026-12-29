@@ -34,7 +34,8 @@ One driver, `run_region`, reads a block and a run (`interior.rs`, `Pieces`); a r
 - **A run whose first line was carried in from an earlier chunk is not looked for in hand**, which costs it one read.
 - **51.10.1**: `KD262` and `KD263` are a run piece's too. Over a source declining the read on a reader's thread, two
   readers hold one parcel more than they are billed.
-- **51.11**: over such a source, a fetched one's, a run holds no parcel and tells no place, so some are decoded again:
-  the test allows three a pallet. A framed entry's piece there still tells its place, though it holds nothing.
+- **51.11**: over such a source, a fetched one's, a run holds no parcel and tells no place, so some are decoded again
+  (`KD270`), how many being the threads' scheduling, which no test bounds. A framed entry is never cut there
+  (`EntrySource::partitions`).
 - **51.13**: a run's laps are now cut by its fold, as a block's are. `parallel.py`'s text for the `INSERT` leg says so
   already, and `measurements.md`'s rendered line keeps its older words until the figure is sat again.

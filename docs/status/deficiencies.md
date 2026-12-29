@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD269 -->
+rather than being deleted. <!-- deficiency-watermark: KD270 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -837,3 +837,9 @@ than reading as a phase nobody has sliced.
   meanwhile and the ledger's room is less than a decode. **(c) unowned**;
   promoted by a reading that meets it, or a change to whom a line alone past the
   room waits on ("D163"). Detail: `crates/pgdt-mapping/src/interior/run.rs`.
+
+- **KD270** — an `INSERT` run over a fetched compressed dump, read in pieces under
+  an index and a stated `--jobs` above one, decodes some parcels more than once,
+  each time downloading the parcel again and, in a pallet of several, those before
+  it: its pieces hold no parcel between two chunks. **(b) owned by P51**, slice
+  51.11. Detail: `crates/pgdt-mapping/src/interior/run.rs`.
