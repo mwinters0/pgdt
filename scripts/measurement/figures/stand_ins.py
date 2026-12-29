@@ -336,7 +336,7 @@ def zstd_resident(spec: RunSpec, digest: bytes) -> StandIn:
         return StandIn(
             {
                 "resolved_jobs": "1",
-                "resolved_budget": str(frame_charge.frame_first_pass_charge(1, terms.pass_bytes)),
+                "resolved_budget": str(gzip_charge.one_pass_charge(1, terms.pass_bytes)),
                 "first_pass_workers": "1",
                 "cli_resolved_jobs": "1",
                 "cli_resolved_budget": str(frame_charge.frame_cold_query_charge(terms.pass_bytes)),
@@ -357,7 +357,7 @@ def zstd_resident(spec: RunSpec, digest: bytes) -> StandIn:
             {
                 "resolved_jobs": str(jobs),
                 "resolved_budget": str(
-                    frame_charge.frame_first_pass_charge(
+                    gzip_charge.one_pass_charge(
                         jobs, terms.pass_bytes, spec.command.startswith(shapes.ZRSS_DATA)
                     )
                 ),

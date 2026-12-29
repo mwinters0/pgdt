@@ -451,11 +451,11 @@ FIRST_PARSE_JOBS: tuple[int, ...] = (1, 4, GZPASS_PHYSICAL, GZPASS_LOGICAL)
 
 #: The read-buffer budget every leg of `gzip-first-pass`, `gzip-resident` and
 #: `first-parse-readers` states (`stated_allowance`), and so a first pass's
-#: allowance: one that affords the widest row a task each at either reach
-#: length under `margin_allowance` as well as under the budget, which
-#: `PARALLEL_BUDGET` does not. A row whose run resolves another count refuses
-#: its figure.
-GZPASS_BUDGET = 4 << 30
+#: allowance: one that affords the widest row what a gzip first pass gathering
+#: statistics holds, its tasks beside its parcels, at either reach length under
+#: `margin_allowance` as well as under the budget, which `PARALLEL_BUDGET` does
+#: not. A row whose run resolves another count refuses its figure.
+GZPASS_BUDGET = 5 << 30
 
 #: The `--jobs` values the two `parallel-*` figures are taken at, and the row
 #: order of their tables.
@@ -2473,8 +2473,8 @@ GZIP_RSS_JOBS: tuple[int, ...] = (1, 4, 24)
 #: `gzip_resident.indexed_parcel`).
 #:
 #: **Two charges, because a gzip `parse` runs under two.** A single
-#: member's first `parse` is its first pass, charged per worker with no pool
-#: (`gzip_first_pass_charge`); a BGZF file is walked at open, so its first
+#: member's first `parse` is its first pass, billed once with its tasks and
+#: readers beside it and no pool (`gzip_first_pass_charge`); a BGZF file is walked at open, so its first
 #: `parse` parcel-decodes as an `.xz` file's does (`gzip_parcel_charge`). Those
 #: two are compressions of `control` at `pg_dump`'s level, so neither's
 #: plaintext or zlib differs from the other's.

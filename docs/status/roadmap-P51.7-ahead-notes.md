@@ -7,7 +7,7 @@ parcels' names are `parcels/stream.rs`'s. The rules are "D295", "D126", "D332" a
 ## Where it runs ahead
 
 **From 2 stated jobs**, by the bill 51.7.1 moved ([notes](roadmap-P51.7.1-one-pass-notes.md)); the readings below are
-under the bill before it. At the default count zstd, lz4 and an archive still take one worker, which 51.10 moves.
+under the bill before it. At the default count zstd, lz4 and an archive still take one worker, which 51.10.2 moves.
 
 ## Evidence
 

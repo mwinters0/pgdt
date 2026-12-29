@@ -12,14 +12,10 @@ and "D346" ([`decisions.md`](../design/decisions.md)); the code is `EntryCharge`
   a pass is tagged so where it is made, and the tag outlives the `most`.
 - **In an archive of `.gz` and other files together, a park at the metadata level ends a zstd or lz4 entry's pass too**,
   though that one is billed once. No run meets it: rows only passed are one reader's, and a ledger parks no lone reader.
-- **An entry's bill has two forms**, apart from its tasks and with them (`OpenedDump::entry_filing`). The first is what
-  the budget must hold for the pass to go ahead, as `runs_ahead` asks it of the pass itself; the second is what a count
-  costs, which the advice states.
 
 ## What did not move
 
-- **One job, two jobs, the metadata level, and a directory whose every file is one reach** (4 MiB of compressed bytes).
-  Its bill is a pass a worker and holds no parcel ahead: 51.10's.
+- **One job, two jobs, the metadata level, and a directory whose every file is one reach**, 51.10's.
 - **A fetched archive** (51.11).
 
 ## Evidence
@@ -37,7 +33,5 @@ and "D346" ([`decisions.md`](../design/decisions.md)); the code is `EntryCharge`
 
 ## What the next slices inherit
 
-- **51.10**: `EntryCharge` holds what gzip's pass holds besides its tasks (`beside_tasks`) apart from what each worker is
-  billed (`each`), which is the split its bill needs. `filing_beside_tasks` and `filing_with_tasks` become one then, and
-  `lending` goes with them. The inputs are in `51.9.2-gzip-entry/` on the SSD, made by `archives.sh`: `many.fd_gz.dir` is
-  its directory of short files, and `mixed.fd_gz.dir` those beside a long one.
+- The inputs are in `51.9.2-gzip-entry/` on the SSD, made by `archives.sh`: `many.fd_gz.dir` is its directory of short
+  files, and `mixed.fd_gz.dir` those beside a long one.

@@ -37,27 +37,25 @@ class GzipResident(unittest.TestCase):
 
     #: What each leg's run said it billed, read off `scan started` by hand from
     #: trial runs of `pgdt parse` under `GZPASS_BUDGET`'s allowance: the
-    #: first-pass legs on 2026-10-29, at the 4 MiB reach
-    #: (`runs/p15.20/trial-bills.sh`), the BGZF leg's parcel path on
-    #: 2026-10-27 (`runs/p15.18/trial-bills.sh`), which that charge does not
-    #: move. The mirror is held to these, the bills a run states, as well as
-    #: to the source. Every run resolved its row's count, and each first pass
-    #: ran that many workers.
+    #: first-pass legs on 2026-12-29 (`runs/51.10-gzip-bill/bills.sh`), the
+    #: BGZF leg's parcel path on 2026-10-27 (`runs/p15.18/trial-bills.sh`),
+    #: which a first pass's charge does not move. The mirror is held to these,
+    #: the bills a run states, as well as to the source. Every run resolved its
+    #: row's count, and each first pass ran that many workers.
     STATED_BILLS = {
-        ("control_gz", 1): 114_115_162,
-        ("control_gz", 4): 456_460_648,
-        ("control_gz", 24): 2_738_763_888,
-        ("repeated_gz", 1): 114_115_162,
-        ("repeated_gz", 4): 456_460_648,
-        ("repeated_gz", 24): 2_738_763_888,
+        ("control_gz", 1): 2_359_296,
+        ("control_gz", 4): 366_111_227,
+        ("control_gz", 24): 2_669_385_987,
+        ("repeated_gz", 1): 2_359_296,
+        ("repeated_gz", 4): 366_111_227,
+        ("repeated_gz", 24): 2_669_385_987,
         ("control_bgzf", 1): 102_987_776,
         ("control_bgzf", 4): 185_168_384,
         ("control_bgzf", 24): 1_237_000_704,
     }
-    #: The counts a first pass gathering statistics was run at by hand
-    #: (`runs/51.1-instrument/trial.log`), each billing what `STATED_BILLS`
-    #: has of the same file's pass gathering none.
-    GATHERING_STATED = (4, 24)
+    #: What the same files' passes gathering statistics said they billed, on
+    #: the same day's runs: either file's, both having a reach for every task.
+    GATHERING_STATED = {1: 2_359_296, 4: 429_205_409, 24: 3_319_682_729}
     #: `control_gz`'s stored size on those runs, which decides it has reaches
     #: past its first.
     GZ_SIZE = 791_308_108
@@ -263,8 +261,9 @@ class GzipResident(unittest.TestCase):
         )
         self.assertIn("const PASS_BYTES: u64 = 2 * DECODE_BYTES + SKIP_SCRATCH as u64;", first)
         sizing = (first_pass.parent.parent / "first_pass/sizing.rs").read_text()
-        self.assertIn("let task = if self.reaches > 1 { self.task_bytes } else { 0 };", sizing)
-        self.assertIn("self.runs_tasks().then(|| self.pass_bytes.max(task))", sizing)
+        self.assertIn(
+            "TasksAhead { taking: self.taking_bytes, each: self.task_bytes, most: self.reaches - 1 }", sizing
+        )
         ahead = (first_pass / "ahead.rs").read_text()
         self.assertIn(
             "const REACH_BYTES: NonZeroU64 = NonZeroU64::new("
@@ -281,6 +280,7 @@ class GzipResident(unittest.TestCase):
             "let running = if speculation > decode { speculation } else { decode };",
             "let held = decodes * decode + guesses * pgdt_gzip_seek::ReachTask::GUESS_BYTES;",
             "running + held + INPUT_CHUNK",
+            "pgdt_gzip_seek::ReachTask::decode_bytes(self.limit) + pgdt_gzip_seek::WINDOW_SIZE as u64",
         ):
             self.assertIn(line, ahead)
         gz = repo / "crates/pgdt-gzip-seek/src"
@@ -342,15 +342,15 @@ class GzipResident(unittest.TestCase):
                 else:
                     self.assertEqual(pool, memory_model.pool_bytes(gzip_charge.bgzf_pallet(), jobs))
 
-    def test_a_pass_gathering_statistics_is_billed_as_the_pass_is(self):
+    def test_a_pass_gathering_statistics_is_billed_the_parcels_it_keeps_ahead(self):
         gathered = [leg for leg, _, kind in shapes.GZIP_RSS_LEGS if kind == "gathering"]
         self.assertEqual(gathered, [leg for leg, _, kind in shapes.GZIP_RSS_LEGS if kind == "pass"])
         for leg in gathered:
-            for jobs in self.GATHERING_STATED:
+            for jobs, stated in self.GATHERING_STATED.items():
                 with self.subTest(leg=leg, jobs=jobs):
                     self.assertEqual(
                         gzip_charge.gzip_leg_charge("gathering", jobs, self.SIZES[leg]),
-                        (self.STATED_BILLS[(leg, jobs)], 0),
+                        (stated, 0),
                     )
 
     def test_an_indexed_members_bills_solve_to_one_parcel(self):
@@ -367,13 +367,32 @@ class GzipResident(unittest.TestCase):
         with self.assertRaises(ValueError):
             gzip_charge.gzip_leg_charge("indexed", 1, self.GZ_SIZE)
 
-    def test_a_first_pass_of_one_reach_bills_the_pass_alone(self):
-        # No task can run on a file of one reach, so none is charged.
-        self.assertEqual(
-            gzip_charge.gzip_first_pass_charge(4, gzip_charge.GZIP_REACH),
-            4 * gzip_charge.gzip_pass_bytes(),
-        )
-        self.assertLess(gzip_charge.gzip_pass_bytes(), gzip_charge.gzip_task_bytes())
+    def test_a_pass_is_billed_once_and_a_task_for_each_reach_past_its_first(self):
+        # No task can run on a file of one reach, so none is charged, and a
+        # count past a file's reaches adds readers alone.
+        reach = gzip_charge.GZIP_REACH
+        task, taking = gzip_charge.gzip_task_bytes(), gzip_charge.gzip_taking_bytes()
+        for gathers in (False, True):
+            alone = lambda jobs: gzip_charge.one_pass_charge(jobs, gzip_charge.gzip_pass_bytes(), gathers)
+            for jobs in (1, 4, 24):
+                with self.subTest(gathers=gathers, jobs=jobs):
+                    self.assertEqual(gzip_charge.gzip_first_pass_charge(jobs, reach, gathers), alone(jobs))
+                    tasks = min(jobs - 1 - gathers, 2) if jobs > 1 else 0
+                    self.assertEqual(
+                        gzip_charge.gzip_first_pass_charge(jobs, 2 * reach + 1, gathers) - alone(jobs),
+                        taking + tasks * task if tasks else 0,
+                    )
+
+    def test_a_gathering_pass_is_billed_no_less_than_one_gathering_nothing(self):
+        # Two workers are the pass and a reader, which files parcels and runs no
+        # task; in step, one of the two runs a task.
+        for jobs in range(1, 25):
+            with self.subTest(jobs=jobs):
+                passing, gathering = (
+                    gzip_charge.gzip_first_pass_charge(jobs, self.GZ_SIZE, gathers) for gathers in (False, True)
+                )
+                self.assertGreaterEqual(gathering, passing)
+                self.assertEqual(gathering == passing, jobs <= 2)
 
     def test_a_bgzf_pallet_is_the_fewest_members_reaching_the_spacing(self):
         pallet = gzip_charge.bgzf_pallet()
@@ -480,20 +499,23 @@ class GzipResident(unittest.TestCase):
         added = 10 * config.MIB
         extra = {("control_gz", 24): 100 * config.MIB + 20 * added}
         body = self._render(self._raw(extra=extra))
-        task = gzip_charge.gzip_task_bytes()
-        held_each = task + added
+        worker = gzip_charge.gzip_task_bytes() + memory_model.LIBRARY_CHUNK_BYTES
+        held_each = worker + added
         self.assertIn(
             f"| single member, first pass | {formatting._fmt_budget_bytes(held_each)} | "
-            f"{formatting._fmt_budget_bytes(task)} | "
+            f"{formatting._fmt_budget_bytes(worker)} | "
             f"**past it by {formatting._fmt_budget_bytes(added)}** |",
             body,
         )
         # A leg whose workers each held their charge or less is within it.
         self.assertIn(
-            f"| single member at the limit, first pass | {formatting._fmt_budget_bytes(task)} | "
-            f"{formatting._fmt_budget_bytes(task)} | within it |",
+            f"| single member at the limit, first pass | {formatting._fmt_budget_bytes(worker)} | "
+            f"{formatting._fmt_budget_bytes(worker)} | within it |",
             body,
         )
+        # A gathering leg's added worker is a reader of a parcel and a task.
+        gathering = formatting._fmt_budget_bytes(worker + gzip_charge.FIRST_PASS_PARCEL_SLOT)
+        self.assertIn(f" | {gathering} | {gathering} | within it |", body)
 
     def test_the_limit_legs_ratio_is_stated(self):
         body = self._render(self._raw())

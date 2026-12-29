@@ -8,7 +8,7 @@ gzip scan holds against its charge" and "What a zstd or lz4 scan holds against i
 
 - **Each claim of `first-parse-readers` is unmet by one file**, which is what P51 is for: the gzip archive is slower
   than its twin at four workers, the lz4 dump gains nothing from one to four, and the gzip dump is slower at 24 than at
-  4. The third is unattributed, and 51.9 and 51.10 meet it: the workers past four spend CPU and buy nothing.
+  4. The third is unattributed, and 51.9 and 51.10.2 meet it: the workers past four spend CPU and buy nothing.
 - **Every gathering cell is inside `MEMORY_UNPOOLED_BOUND`.** The one that is no over-bill is the limit member's at one
   job, its statistics past a bill that leaves them out, so a shared parse there has the least room of any cell.
 - **A gzip pass gathering at 24 jobs holds less than one gathering nothing**, unattributed: a drop in that cell after
@@ -32,8 +32,7 @@ gzip scan holds against its charge" and "What a zstd or lz4 scan holds against i
   there is read against the run's own `statistics held` line before it is called a finding, a line the sitting keeps
   nowhere, so by a run beside it.
 - **At 4 and 24 jobs every one of those cells is an over-bill**, one reader running where the count is
-  billed. That publishes as a refuted model and is the bill's, not the leg's: a gzip file's a task a worker, and the
-  others' as it stood before "D344". What a shared
+  billed. That publishes as a refuted model and is the bill's, not the leg's, as it stood before "D344". What a shared
   parse must do is stay inside.
 - **Each check was met by real runs**: `runs/51.1-instrument/trial.sh` ran every file's parse at 4 and 24, `trial.log`
   its output, which the stand-ins copy. An archive opens a first pass over its entry too, and the check holds it to one.

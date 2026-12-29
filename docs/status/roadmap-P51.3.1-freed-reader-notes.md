@@ -50,5 +50,5 @@ this tree, `decodes*.log` a probe counting the parcels decoding at once, `probe.
   read and the ledger is told of the one past the width; `read_run` does neither.
 - **51.8**: `PartitionRead::Whole` is what says a source is cut at its pallets, so an open stream's advice decides whether
   its pieces free their readers.
-- **51.10** bills what the piece past the width holds, once a pass: `KD262` its line, `KD263` a decode of its own. No
+- **51.10.1** bills what the piece past the width holds, once a pass: `KD262` its line, `KD263` a decode of its own. No
   reading here shows the second held: where a parcel is decoded twice the pieces' live peak still stands at their bill.

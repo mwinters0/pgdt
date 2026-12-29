@@ -385,7 +385,7 @@ a rule more moving where statistics are lost (D85); a queue of the pass's own; s
 failing at a block reusing its predecessor's tables; a read across parcels in a chunk slot, waiting on itself (D5).
 Reopens: elsewhere, a cheaper zstd decode (D286) or dearer scan; the depth, P22 changing who is carved first, or a bill
 whose stretch holds a common container's size. Code: `first_pass/ahead.rs`. Evidence: its tests, `first-pass-thread`,
-`frame-first-pass`, `runs/51.8.2-{parcels-ahead,review}/`.
+`frame-first-pass`, `runs/51.8.2-{parcels-ahead,review}/`, `runs/51.10-gzip-bill/`.
 
 ### D345 A stream still being indexed is cut as its pass files it, a parcel a piece, and the leader waits for the cut
 Where a first pass runs ahead (D295), its advice places a leader's pieces (`Placing`), each ending where the parcel it
@@ -401,12 +401,10 @@ it. Code: `partition.rs`, `first_pass/ahead.rs`, `run_region`. Evidence: `tests/
 ### D346 A gzip file's tasks and the readers of what they decode divide one count, a thread taken as it is wanted
 The frontier keeps one thread of the count, and the rest are its tasks' and the fold's pieces' (`Division`, the dump
 owner's). A piece takes one as it is cut, those whose own rows are read by then holding none; a task takes a free one
-until it is done; a piece refused is given the next. Why: the best split moves with the count and the rows' cost. Each
-worker is billed a task (D344), the frontier, its parcels ahead and a reader inside two; a park gives back a reader's
-parcel and read, never a task's. Rejected: a fixed split; the readers seated taken off, which leaves the tasks none; a
-thread given back between cuts, level in every reading; a method on the source, a tar's member being read through
-another (D327). Left: a file of one reach, its bill holding no parcel but beside a longer in its archive. Reopens:
-gzip's pass billed what it holds. Code: `holdings/division.rs`, `run_region`, `Ahead::top_up`. Evidence:
+until it is done; a piece refused is given the next. Why: the best split moves with the count and the rows' cost. What
+they hold is billed apart (D344), so the division is of threads alone. Rejected: a fixed split; the readers seated taken
+off, which leaves the tasks none; a thread given back between cuts, level in every reading; a method on the source, a
+tar's member being read through another (D327). Code: `holdings/division.rs`, `run_region`, `Ahead::top_up`. Evidence:
 `a_gzip_file_s_tasks_and_readers_divide_the_count`, `runs/51.9-gzip-fold/`, `runs/51.9.2-gzip-entry/`.
 
 ### D347 A gzip task's text is copied into its parcel, a parcel being one slot whoever fills it

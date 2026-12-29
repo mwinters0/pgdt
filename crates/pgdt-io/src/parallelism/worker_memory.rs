@@ -41,8 +41,40 @@ pub struct WorkerMemory {
     pool_unit: u64,
     pool_depth: usize,
     pass: OnePass,
-    lends: Option<u64>,
     lends_pass: bool,
+}
+
+/// **What the tasks a first pass runs ahead of its frontier hold**, however few
+/// of their threads run one at a moment: all zero for a pass that runs none.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct TasksAhead {
+    /// What the frontier holds as it takes what they decoded, once there is one.
+    pub(crate) taking: u64,
+    /// What each holds, running and then held for the frontier.
+    pub(crate) each: u64,
+    /// The most there is work for.
+    pub(crate) most: u64,
+}
+
+impl TasksAhead {
+    const NONE: Self = Self { taking: 0, each: 0, most: 0 };
+
+    /// What they hold where `spare` workers may each run one.
+    fn at(self, spare: usize) -> u64 {
+        match self.most.min(spare as u64) {
+            0 => 0,
+            tasks => self.taking.saturating_add(self.each.saturating_mul(tasks)),
+        }
+    }
+
+    /// What holds either's.
+    pub(crate) fn larger(self, other: Self) -> Self {
+        Self {
+            taking: self.taking.max(other.taking),
+            each: self.each.max(other.each),
+            most: self.most.max(other.most),
+        }
+    }
 }
 
 /// **The cost of one first pass however many workers there are**, one of them
@@ -55,33 +87,69 @@ struct OnePass {
     abreast: u64,
     /// What each worker past the first holds.
     reader: u64,
+    /// What each holds while the pass decodes in its reader's read, as it does
+    /// between the rows it files parcels for.
+    in_step: u64,
     /// The frontier's one decode, inside `alone`.
     decoder: u64,
+    /// The tasks run ahead of it, and how many of the workers are none: the pass's
+    /// own, and the reader there is at the least where it files parcels ahead.
+    tasks: TasksAhead,
+    untasked: usize,
 }
 
 impl OnePass {
-    const NONE: Self = Self { alone: 0, abreast: 0, reader: 0, decoder: 0 };
+    const NONE: Self = Self {
+        alone: 0,
+        abreast: 0,
+        reader: 0,
+        in_step: 0,
+        decoder: 0,
+        tasks: TasksAhead::NONE,
+        untasked: 0,
+    };
 
     const fn is_none(self) -> bool {
         self.alone == 0 && self.abreast == 0 && self.reader == 0
     }
 
-    fn at(self, workers: usize) -> u64 {
+    /// What `workers` hold, `parked` of them parked: **one reader at the least**,
+    /// and every task and parcel filed ahead, which no reader's park gives back
+    /// (`docs/design/decisions.md`, "D344"). A pass filing nothing for the text it
+    /// is in has a task more in place of its parcels, the larger of the two at two
+    /// workers.
+    fn past_parks(self, workers: usize, parked: usize) -> u64 {
         match workers {
             0 => 0,
             1 => self.alone,
-            _ => self.abreast.saturating_add(self.reader.saturating_mul(workers as u64 - 1)),
+            _ => {
+                let readers = (workers - 1).saturating_sub(parked).max(1) as u64;
+                let held = |once: u64, reader: u64, untasked| {
+                    let tasks = self.tasks.at(workers.saturating_sub(untasked));
+                    once.saturating_add(reader.saturating_mul(readers)).saturating_add(tasks)
+                };
+                let ahead = held(self.abreast, self.reader, self.untasked);
+                ahead.max(held(self.alone, self.in_step, 1))
+            }
         }
     }
 
-    /// The largest count in `1..=most` that `cap` affords, one at the least.
+    fn at(self, workers: usize) -> u64 {
+        self.past_parks(workers, 0)
+    }
+
+    /// The largest count in `1..=most` that `cap` affords, one at the least: the
+    /// cost never falls as the count grows, so it is halved to.
     fn affords(self, cap: u64, most: usize) -> usize {
-        if self.is_none() {
+        if self.is_none() || self.at(most) <= cap {
             return most;
         }
-        let Some(left) = cap.checked_sub(self.abreast) else { return 1 };
-        let beside = left.checked_div(self.reader).unwrap_or(u64::MAX);
-        usize::try_from(beside).unwrap_or(usize::MAX).saturating_add(1).min(most)
+        let (mut fits, mut over) = (1, most);
+        while over - fits > 1 {
+            let mid = fits + (over - fits) / 2;
+            if self.at(mid) <= cap { fits = mid } else { over = mid }
+        }
+        fits
     }
 }
 
@@ -121,7 +189,6 @@ impl WorkerMemory {
             pool_unit: 0,
             pool_depth: 0,
             pass: OnePass::NONE,
-            lends: None,
             lends_pass: false,
         }
     }
@@ -131,7 +198,14 @@ impl WorkerMemory {
     /// worker, so a count adds readers and no pass
     /// (`docs/design/decisions.md`, "D344").
     pub(crate) const fn one_pass(pass: u64, reader: u64) -> Self {
-        let pass = OnePass { alone: pass, abreast: pass, reader, decoder: 0 };
+        let pass = OnePass {
+            alone: pass,
+            abreast: pass,
+            reader,
+            in_step: reader,
+            untasked: 1,
+            ..OnePass::NONE
+        };
         Self { pass, ..Self::per_worker(0) }
     }
 
@@ -154,7 +228,9 @@ impl WorkerMemory {
             alone: pass,
             abreast: pass.saturating_add(read).saturating_add(parcels),
             reader: parcel.saturating_add(read),
-            decoder: 0,
+            in_step: read,
+            untasked: 2,
+            ..OnePass::NONE
         };
         Self { pass, ..Self::per_worker(0) }
     }
@@ -167,12 +243,16 @@ impl WorkerMemory {
         self
     }
 
-    /// State that a worker reading holds `reader` bytes of its charge alone, what
-    /// it gives back as it parks, the rest being held by a first pass's tasks,
-    /// which no reader's park stops
-    /// (`docs/design/decisions.md`, "D346").
-    pub(crate) const fn lending(mut self, reader: u64) -> Self {
-        self.lends = Some(if reader < self.per_worker { reader } else { self.per_worker });
+    /// State that the pass runs `tasks` ahead of its frontier, one for each worker
+    /// past its own, and past a reader where it files parcels ahead
+    /// ([`Self::filing`]).
+    ///
+    /// **They are billed apart from the readers**, whose number and theirs the
+    /// count holds together: a thread that scans leaves held what a task decoded
+    /// on it before, until the frontier takes it
+    /// (`docs/design/decisions.md`, "D344", "D346").
+    pub(crate) const fn running(mut self, tasks: TasksAhead) -> Self {
+        self.pass.tasks = tasks;
         self
     }
 
@@ -230,11 +310,7 @@ impl WorkerMemory {
     /// **Of one pass it is a reader beside it**, the pass's own bytes being no
     /// reader's, nor its tasks'.
     pub const fn bytes_per_worker(self) -> u64 {
-        let each = match self.lends {
-            Some(reader) => reader,
-            None => self.per_worker,
-        };
-        if each > self.pass.reader { each } else { self.pass.reader }
+        if self.per_worker > self.pass.reader { self.per_worker } else { self.pass.reader }
     }
 
     /// The shared pool at `workers` readers: `pool_depth.max(workers) − 1`
@@ -259,19 +335,12 @@ impl WorkerMemory {
 
     /// What stays held of `workers` readers' cost once `parked` of them are:
     /// one pass and one reader at the least, **the parcels filed ahead staying
-    /// held however few read them**, as a pass's tasks are ([`Self::lending`]), and
-    /// of readers of either ([`Self::most`]) the larger.
+    /// held however few read them**, as a pass's tasks are, and of readers of
+    /// either ([`Self::most`]) the larger.
     pub(crate) fn past_parks(self, workers: usize, parked: usize) -> u64 {
         let fewest = if self.pass.is_none() { 0 } else { workers.min(2) };
-        let left = workers.saturating_sub(parked).max(fewest);
-        let each = match self.lends {
-            Some(reader) => {
-                let parked = parked.min(workers.saturating_sub(1)) as u64;
-                self.each_at(workers).saturating_sub(reader.saturating_mul(parked))
-            }
-            None => self.each_at(left),
-        };
-        each.max(self.pass.at(left))
+        let each = self.each_at(workers.saturating_sub(parked).max(fewest));
+        each.max(self.pass.past_parks(workers, parked))
     }
 
     /// **Whether a reader's park gives back the first pass it reads by**
@@ -300,11 +369,10 @@ impl WorkerMemory {
                 alone: self.pass.alone.max(other.pass.alone),
                 abreast: self.pass.abreast.max(other.pass.abreast),
                 reader: self.pass.reader.max(other.pass.reader),
+                in_step: self.pass.in_step.max(other.pass.in_step),
                 decoder: self.pass.decoder.max(other.pass.decoder),
-            },
-            lends: match (self.lends, other.lends) {
-                (Some(one), Some(other)) => Some(one.min(other)),
-                (one, other) => one.or(other),
+                tasks: self.pass.tasks.larger(other.pass.tasks),
+                untasked: self.pass.untasked.max(other.pass.untasked),
             },
             lends_pass: self.lends_pass || other.lends_pass,
         }
@@ -319,9 +387,7 @@ impl WorkerMemory {
             self.pass.alone = self.pass.alone.saturating_add(extra);
             self.pass.abreast = self.pass.abreast.saturating_add(extra);
             self.pass.reader = self.pass.reader.saturating_add(extra);
-        }
-        if let Some(reader) = self.lends {
-            self.lends = Some(reader.saturating_add(extra));
+            self.pass.in_step = self.pass.in_step.saturating_add(extra);
         }
         self
     }
@@ -341,9 +407,8 @@ impl WorkerMemory {
     /// though the type accepts any.
     ///
     /// The cost is non-decreasing in the count on both pieces, so the first
-    /// regime's answer is final whenever it reaches the depth at all. So is one
-    /// pass's, linear past one worker, and the larger cost's count is the fewer
-    /// of the two.
+    /// regime's answer is final whenever it reaches the depth at all. One pass's
+    /// never falls either, and the larger cost's count is the fewer of the two.
     pub fn affords(self, cap: u64, most: usize) -> usize {
         let most = self.pass.affords(cap, most.max(1));
         let above = match self.per_worker.saturating_add(self.pool_unit) {

@@ -200,20 +200,21 @@ async fn a_custom_archive_holds_its_file_pool_and_one_decode_budget() {
 /// **A directory archive's query holds its owner's file pool and its one
 /// decode budget**, whatever it reads of: `toc.dat` read into the first, each
 /// entry's first pass and its indexed source answering out of the second's
-/// chunks and parcels (`docs/design/decisions.md`, "D332", "D333"). A reader
-/// is billed a first pass and the chunk it reads into, and once entries are
-/// indexed the widest's parcels too, where that is more.
+/// chunks and parcels (`docs/design/decisions.md`, "D332", "D333"). A query's
+/// reader is billed a first pass and the chunk it reads into, and once entries are
+/// indexed the widest's parcels too, where that is more; the mapping pass one
+/// first pass, as a custom archive's is ("D344").
 #[tokio::test]
 async fn a_directory_archive_holds_its_file_pool_and_one_decode_budget() {
     let _alone = ALONE.lock().await;
     let held = |parcels: &str| alike(&["2 chunk 1048576x4+0", parcels]);
     let expected = Bills {
         opened: alike(&[UNREAD]),
-        parse: (2, Some(6815744)),
-        parsed: held(UNDECODED),
+        parse: (2, Some(121896960)),
+        parsed: held("1 parcel 29360128x1+1"),
         query: (2, Some(6815843)),
-        reading: held("1 parcel 19x3+1"),
-        read: held("1 parcel 33x1+3"),
+        reading: held("1 parcel 29360128x0+1"),
+        read: held("1 parcel 29360128x1+1"),
     };
     let directory = directory_fixture(16, "inheritance", "directory");
     assert_eq!(bills_of(&directory).await, expected);
@@ -243,9 +244,9 @@ const UNDECODED: &str = "1 parcel 8388608x4+0";
 /// open to its end**: the chunk pool the pass answers its reads out of is the
 /// indexed source's from the hand-over on, narrowed where a query's budget is,
 /// and its parcel pool the parcels' that source decodes
-/// (`docs/design/decisions.md`, "D332"). A zstd or lz4 pass is one worker's
-/// under an allowance not holding it with the parcels it would keep ahead
-/// ("D344").
+/// (`docs/design/decisions.md`, "D332"). A pass is one worker's under an
+/// allowance not holding it with the parcels it would keep ahead ("D344"), which
+/// this one holds of gzip's alone.
 #[tokio::test]
 async fn a_first_pass_and_the_indexed_source_hold_one_budget() {
     let _alone = ALONE.lock().await;
@@ -261,7 +262,7 @@ async fn a_first_pass_and_the_indexed_source_hold_one_budget() {
         read: handed.clone(),
     };
     for (suffix, parse, query, reading) in [
-        (".gz", 4718592, 2326086, &narrowed),
+        (".gz", 121896960, 2326086, &narrowed),
         (".zst", 20780530, 20747478, &handed),
         (".lz4", 36176168, 2655030, &narrowed),
     ] {

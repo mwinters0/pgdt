@@ -27,7 +27,7 @@ use crate::source::positioned::Positioned;
 
 use super::codec::PassCodec;
 use super::filing::Run;
-use super::pass::{Pass, Route, SKIP_SCRATCH, Served};
+use super::pass::{Pass, Route, Served};
 use super::shared::Shared;
 use crate::source::compressed::parcels::DecodedParcel;
 
@@ -282,30 +282,22 @@ impl<C: PassCodec> Shared<C> {
     /// hold the pass, its parcels ahead and its readers.
     ///
     /// **What that holds is the formula the run was carved by**
-    /// ([`Shared::filing`]), over this pass's share of the budget among the
-    /// passes running: so a local pass of one decode runs ahead from two
-    /// workers, wherever the allowance held the second.
+    /// ([`Shared::open_memory`]), over this pass's share of the budget among the
+    /// passes running: so a local pass runs ahead from two workers, wherever the
+    /// allowance held the second.
     ///
-    /// **A pass that runs tasks is carved a charge a worker instead**
-    /// ([`Shared::open_memory`]), and holds its parcels, its frontier and a reader
-    /// inside two of them. **This is the most it may run**: how many do at each
-    /// moment is what the readers scanning then leave of the count
-    /// ([`Shared::divided`]).
-    pub(super) fn runs_ahead(&self) -> Option<usize> {
-        let passes = self.holdings.passes().max(1);
-        let ahead = self.filing(self.budget.pool.slot_bytes());
+    /// **This is the most tasks it may run**, those the bill holds beside its
+    /// readers: how many do at each moment is what the readers scanning then leave
+    /// of the count ([`Shared::divided`]).
+    pub(crate) fn runs_ahead(&self) -> Option<usize> {
         if self.is_fetched() {
             return None;
         }
-        if !self.sizing.runs_tasks() {
-            return self.holdings.decodes_ahead(ahead, passes).then_some(0);
+        let bill = self.recorded();
+        if !self.holdings.decodes_ahead(bill, self.holdings.passes().max(1)) {
+            return None;
         }
-        self.holdings.spare_threads(passes).filter(|spare| *spare > 0)?;
-        let budget = self.holdings.together().memory_bytes()? / passes as u64;
-        let left = budget.checked_sub(ahead.at(2))? / self.sizing.task_bytes;
-        let held = usize::try_from(left).unwrap_or(usize::MAX);
-        let tasks = self.afforded(self.recorded()).saturating_sub(2);
-        Some(tasks.min(held).min(self.reaches_ahead()))
+        Some(self.afforded(bill).saturating_sub(2).min(self.reaches_ahead()))
     }
 
     /// **How many threads the readers scanning and the tasks have between them**,
@@ -328,13 +320,6 @@ impl<C: PassCodec> Shared<C> {
     ///
     /// **What its readers cost is what the run was carved by**
     /// ([`Shared::open_memory`]), the pass a worker of the count it is solved for.
-    ///
-    /// Deficiency register: `deficiency: KD157` — a gzip file's one partition is
-    /// priced a forward decode and the skip scratch, where a pass read behind
-    /// its frontier, as a cold query's replay reads it, holds two decodes and
-    /// the scratch ([`Sizing::pass_bytes`](super::Sizing::pass_bytes)), so a plan
-    /// may seat more sub-streams than its budget holds. **(c) unowned**; closed
-    /// by whatever bills a gzip file's first pass what it holds.
     pub(super) fn open_partitions(
         self: &Arc<Self>,
         range: std::ops::Range<u64>,
@@ -342,12 +327,7 @@ impl<C: PassCodec> Shared<C> {
     ) -> Partitioning {
         if self.runs_ahead().is_none() {
             self.ahead.in_hand.let_go();
-            return match self.sizing.runs_tasks() {
-                true => Partitioning::single(self.sizing.decoder_bytes + SKIP_SCRATCH as u64),
-                false => {
-                    Partitioning::single(0).costing(self.open_memory(chunk, RowWork::Replayed))
-                }
-            };
+            return Partitioning::single(0).costing(self.open_memory(chunk, RowWork::Replayed));
         }
         let starts = self.ahead.parcels.starts_inside(&range);
         let pallets = starts.iter().filter(|(_, opens)| *opens).map(|(start, _)| *start);

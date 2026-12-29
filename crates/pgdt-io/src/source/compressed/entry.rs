@@ -115,10 +115,7 @@ impl EntryCodec {
                 zstd::pass_sizing(read.unwrap_or(0))
             }
         };
-        match sizing.each() {
-            Some(each) => EntryCharge::tasking(sizing.pass_bytes, each, sizing.decoder_bytes),
-            None => EntryCharge::passing(sizing.pass_bytes, sizing.decoder_bytes),
-        }
+        EntryCharge::passing(sizing.pass_bytes, sizing.decoder_bytes).running(sizing.tasks())
     }
 
     /// **How many reaches a first pass over a file of its own**, `stored` bytes

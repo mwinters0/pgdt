@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::task::{Context, Poll, Wake, Waker};
 
 use super::*;
-use crate::parallelism::{Parallelism, WorkerMemory};
+use crate::parallelism::{Parallelism, TasksAhead, WorkerMemory};
 use pgdt_core::EntryName;
 
 /// A waker counting its wakes, so a test says which waiter a change woke.
@@ -462,14 +462,15 @@ fn parking_leaves_a_pass_and_one_reader() {
     assert_eq!(falls(4, filing), [0, 11, 22, 22]);
     assert_eq!(falls(2, filing), [0, 0]);
     assert_eq!(falls(3, WorkerMemory::one_pass(50, 1)), [0, 1, 1]);
-    // Of a pass that runs tasks, what a reader holds of the worker it is billed.
-    let tasks = WorkerMemory::per_worker(50).lending(11);
-    assert_eq!((falls(4, tasks), tasks.at(4)), (vec![0, 11, 22, 33], 200));
-    assert_eq!(falls(3, tasks.plus_per_worker(5)), [0, 16, 32]);
-    assert_eq!(falls(3, tasks.most(WorkerMemory::per_worker(60))), [0, 11, 22]);
+    // The tasks of a pass that runs them stay out, however many readers park.
+    let tasks = filing.running(TasksAhead { taking: 7, each: 30, most: 9 });
+    assert_eq!((tasks.at(2), tasks.at(4)), (92, 114 + 7 + 60));
+    assert_eq!(falls(4, tasks), [0, 11, 22, 22]);
+    assert_eq!(falls(3, tasks.plus_per_worker(5)), [0, 16, 16]);
+    let passed = WorkerMemory::one_pass(50, 1).running(TasksAhead { taking: 7, each: 30, most: 9 });
+    assert_eq!((falls(3, passed), passed.at(3)), (vec![0, 1, 1], 52 + 7 + 60));
     let gives = |memory| Terms::of(Parallelism::workers(4, 1000), Some(memory), 0).passes;
-    assert!(!gives(tasks));
-    assert!(!gives(filing) && !gives(WorkerMemory::one_pass(50, 1)));
+    assert!(!gives(filing) && !gives(tasks) && !gives(passed));
     let own = WorkerMemory::per_worker(60).lending_pass();
     assert!(gives(own), "a replay's reader gives back its own");
     // Billed the most of either, a reader's park is credited the larger's, its
@@ -477,11 +478,6 @@ fn parking_leaves_a_pass_and_one_reader() {
     let either = own.most(WorkerMemory::one_pass(50, 1)).plus_per_worker(5);
     assert!(gives(either));
     assert_eq!(falls(3, either), [0, 65, 65]);
-    // Of tasks beside one decode, the parcels of neither come back.
-    let either = tasks.most(filing);
-    assert_eq!((falls(3, either), either.at(3)), (vec![0, 11, 22], 150));
-    let decode = WorkerMemory::per_worker(20).lending(11).most(filing);
-    assert_eq!((falls(4, decode), decode.at(4)), (vec![0, 11, 22, 22], 114));
 }
 
 /// **What parking gives back is the carve's fall**: each reader's term

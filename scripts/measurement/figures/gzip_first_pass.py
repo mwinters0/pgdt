@@ -429,7 +429,7 @@ def run_gzip_first_pass(session: Session) -> str:
         + "\n\nEach cell is wall clock, the rate it implies per byte of `control`'s plaintext, "
         "and a count's rate as a multiple of the same file's serial pass. Every leg is "
         f"`pgdt parse` stating `--jobs` and `--memory {memory_model.stated_allowance(shapes.GZPASS_BUDGET)}`, "
-        "the allowance affording every row its count at a task's charge, which each run's `scan started` "
+        "the allowance affording every row its count, which each run's `scan started` "
         f"line confirms, in {prose.container(session, 'which the stated allowance alone outgrows')}; "
         "a gzip leg's is its first "
         "pass, no cache preceding it, and its started line names the workers it may run. `--jobs` "

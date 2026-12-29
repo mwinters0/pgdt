@@ -228,6 +228,7 @@ fn sizing(reaches: Reaches, stored_size: u64) -> Sizing {
         pass_bytes: PASS_BYTES,
         decoder_bytes: DECODE_BYTES,
         task_bytes: reaches.task_bytes(),
+        taking_bytes: reaches.taking_bytes(),
         #[cfg(any(feature = "http", test))]
         piece: reaches.bytes,
         #[cfg(any(feature = "http", test))]

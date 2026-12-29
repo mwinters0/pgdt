@@ -1,7 +1,7 @@
 //! What a reader of an archive's entries is charged, whichever it reads
 //! (`docs/design/decisions.md`, "D308", "D333").
 
-use crate::parallelism::{RowWork, WorkerMemory};
+use crate::parallelism::{RowWork, TasksAhead, WorkerMemory};
 
 /// **What a reader of an archive's entries holds**, but for the
 /// chunk of plaintext it reads into: one figure for them all, the arrangement
@@ -10,15 +10,12 @@ use crate::parallelism::{RowWork, WorkerMemory};
 /// The default is an archive's whose readers hold nothing beside.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct EntryCharge {
-    /// What a first pass over one holds, whatever the chunk, where the pass is
-    /// one decode whatever the count.
+    /// What a first pass over one holds besides its tasks, whatever the chunk and
+    /// the count.
     once: u64,
-    /// What each worker of a pass that runs tasks ahead of its frontier holds, as
-    /// a gzip file's does.
-    each: u64,
-    /// What such a pass holds besides its tasks, inside one worker's `each`.
-    beside_tasks: u64,
-    /// The one decode inside either, which no floor shrinks
+    /// The tasks one runs ahead of its frontier, as a gzip file's does.
+    tasks: TasksAhead,
+    /// The one decode inside `once`, which no floor shrinks
     /// (`docs/design/decisions.md`, "D288").
     decoder: u64,
     /// The archive's bytes a read holds as it takes a stream's out of them,
@@ -33,11 +30,10 @@ impl EntryCharge {
         Self { once, decoder, ..Self::default() }
     }
 
-    /// A first pass holding `pass` bytes besides its tasks, each of whose workers
-    /// is billed `each`, `decoder` bytes of them a decode, its frontier's or a
-    /// task's.
-    pub(in crate::source) fn tasking(pass: u64, each: u64, decoder: u64) -> Self {
-        Self { each, beside_tasks: pass, decoder, ..Self::default() }
+    /// It, its pass running `tasks` ahead of its frontier.
+    #[must_use]
+    pub(in crate::source) fn running(self, tasks: TasksAhead) -> Self {
+        Self { tasks, ..self }
     }
 
     /// It, over an entry whose reads each hold `framed` bytes of an archive.
@@ -51,8 +47,7 @@ impl EntryCharge {
     pub fn most(self, other: Self) -> Self {
         Self {
             once: self.once.max(other.once),
-            each: self.each.max(other.each),
-            beside_tasks: self.beside_tasks.max(other.beside_tasks),
+            tasks: self.tasks.larger(other.tasks),
             decoder: self.decoder.max(other.decoder),
             framed: self.framed.max(other.framed),
         }
@@ -78,58 +73,40 @@ impl EntryCharge {
     ///
     /// **A mapping pass reads one entry at a time**, so runs one first pass
     /// whatever its count, ahead of its readers where they record their rows; a
-    /// replay's readers each run one, over an entry of their own
-    /// (`docs/design/decisions.md`, "D344"). **A park gives back a pass where what
-    /// it is credited holds one**: a replay's reader's own, and at a mapping pass
-    /// recording nothing one whose tasks each worker is billed ("D333").
+    /// replay's readers each run one, over an entry of their own, and a pass's
+    /// tasks on the threads of those that run none
+    /// (`docs/design/decisions.md`, "D344"). So **a park gives back a pass where
+    /// it is a replay's**, its reader's own ("D333").
     pub(in crate::source) fn memory(self, read: usize, parcel: u64, work: RowWork) -> WorkerMemory {
         let read = read as u64;
-        let each = |pass: u64| {
-            let memory = WorkerMemory::per_worker(read.saturating_add(pass));
-            if pass > 0 { memory.lending_pass() } else { memory }
-        };
-        let runs_tasks = self.each > 0;
         let memory = match work {
-            RowWork::Replayed => each(self.once.max(self.each)),
-            _ if self.once == 0 => each(0),
-            RowWork::Passed => WorkerMemory::one_pass(read.saturating_add(self.once), read),
-            RowWork::Recorded => self.filing(read, parcel).reading_alone(read),
+            _ if self.once == 0 => WorkerMemory::per_worker(read),
+            RowWork::Replayed => {
+                let task = if self.tasks.most > 0 { self.tasks.each } else { 0 };
+                let own = self.once.max(task);
+                WorkerMemory::per_worker(read.saturating_add(own)).lending_pass()
+            }
+            RowWork::Passed => {
+                WorkerMemory::one_pass(read.saturating_add(self.once), read).running(self.tasks)
+            }
+            RowWork::Recorded => self.filing(read, parcel, true),
         };
-        let tasking = match work {
-            RowWork::Recorded if runs_tasks => self.recorded_tasks(read, parcel),
-            RowWork::Passed if runs_tasks => each(self.each),
-            _ => WorkerMemory::default(),
-        };
-        memory.most(tasking).decoding(self.decoder)
+        memory.decoding(self.decoder)
     }
 
-    /// What the workers of a pass that runs tasks hold recording its rows, each
-    /// reading into `read` bytes: a parked reader gives back its parcel of `parcel`
-    /// bytes and its read, the tasks staying the pass's (`docs/design/decisions.md`,
-    /// "D346").
-    fn recorded_tasks(self, read: u64, parcel: u64) -> WorkerMemory {
-        let reader = self.filing_beside_tasks(read, parcel).bytes_per_worker();
-        WorkerMemory::per_worker(read.saturating_add(self.each)).lending(reader)
-    }
-
-    /// What a pass that runs tasks and its readers hold apart from those tasks
-    /// where it files parcels of `parcel` bytes ahead of them, each reading into
-    /// `read` bytes: what lets it go ahead of them at all.
-    pub(in crate::source) fn filing_beside_tasks(self, read: u64, parcel: u64) -> WorkerMemory {
-        WorkerMemory::filing(self.beside_tasks, parcel, read).decoding(self.decoder)
-    }
-
-    /// **What such a pass, its tasks and its readers hold** then: what a count of
-    /// workers costs, no less at any than the parcels its readers scan, which a
-    /// file with no task billed leaves out of [`Self::memory`].
-    pub(in crate::source) fn filing_with_tasks(self, read: u64, parcel: u64) -> WorkerMemory {
-        let tasks = self.recorded_tasks(read, parcel);
-        self.filing_beside_tasks(read, parcel).most(tasks).decoding(self.decoder)
-    }
-
-    /// What a pass of one decode over an entry and its readers hold where it files
-    /// parcels of `parcel` bytes ahead of them, each reading into `read` bytes.
-    pub(in crate::source) fn filing(self, read: u64, parcel: u64) -> WorkerMemory {
-        WorkerMemory::filing(self.once, parcel, read).decoding(self.decoder)
+    /// What a pass over an entry and its readers hold where it files parcels of
+    /// `parcel` bytes ahead of them, each reading into `read` bytes, its tasks
+    /// among it where it `runs_tasks`.
+    pub(in crate::source) fn filing(
+        self,
+        read: u64,
+        parcel: u64,
+        runs_tasks: bool,
+    ) -> WorkerMemory {
+        let tasks = if runs_tasks { self.tasks } else { TasksAhead::default() };
+        WorkerMemory::filing(self.once, parcel, read)
+            .reading_alone(read)
+            .running(tasks)
+            .decoding(self.decoder)
     }
 }

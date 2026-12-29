@@ -42,7 +42,7 @@ dropped before it (`firsts` in `trial.py`): 13.0 to 13.4 s, 396 decodes. It is a
   is the shape.
 - **51.7 and 51.8**: a pass that files its parcels in the cache states where they start on its advice, or its pieces read
   by chunks and the place drops the parcel each is in.
-- **51.10**: a neighbour's first parcel dropped before the last line ending in it is read is one of `KD263`'s two causes,
+- **51.10.1**: a neighbour's first parcel dropped before the last line ending in it is read is one of `KD263`'s two causes,
   and over pallets of several parcels it happens at nearly every pallet. `firsts` would leave the other alone.
 
 ## Tests

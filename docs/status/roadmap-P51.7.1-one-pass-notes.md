@@ -12,14 +12,11 @@ its rows (`RowWork`). The rules are "D344", "D295" and "D4" ([`decisions.md`](..
 
 ## What did not move
 
-- **Gzip's file**: its bill, where it runs ahead and its advice, at every count. `runs_ahead` is one function, told a
-  pass that runs tasks by `Sizing::runs_tasks`. A gzip entry held in a file of its own, a directory's, is one of those,
-  so a directory of gzip is billed a task a worker as before; 51.10 moves both.
+- **Gzip's file**, a dump or a directory's entry: 51.10's.
 - **A fetched pass** files nothing, never runs ahead and is billed a pass and its download a worker: what is left of
   `KD235`, which 51.11 closes.
-- **`KD157` stays, narrowed to a gzip file.** A zstd or lz4 dump's open advice now states the whole pass. **`KD24`
-  stays**: the term held once is a first pass's, and the chunk pool's free list is any compressed source's.
-- **The default count**: `default_workers` takes no `RowWork`, since no source answers it by one before 51.10's ceiling.
+- **`KD24` stays**: the term held once is a first pass's, and the chunk pool's free list is any compressed source's.
+- **The default count**: `default_workers` takes no `RowWork`, since no source answers it by one before 51.10.2's ceiling.
 
 
 ## What a back-fill after the pass loses
@@ -50,8 +47,7 @@ so only a run finishing a cache's map meets it.
   workers. `PARCELS_AHEAD` is the one number to change for how far ahead a pass goes: the bill, the slots and where it
   rests all read it.
 - **51.8**: a parked reader gives back its parcel and read and never the parcels ahead (`WorkerMemory::past_parks`).
-- **51.10**: gzip's file leaves `EntryCharge::tasking` and `Sizing::each` for the same shape, and `KD157` with it. The
-  chunk pool's free list, `KD24`, could be a term held once beside it.
+- The chunk pool's free list, `KD24`, could be a term held once beside a pass's.
 - **51.11**: filing a fetched pass's parcels takes `is_fetched` out of `open_memory` and `runs_ahead`, the download's
   pieces going in the term held once.
 - **A library caller that parses and queries in one process** keeps the parcel pool at the pass's 28 MiB slot, so a query

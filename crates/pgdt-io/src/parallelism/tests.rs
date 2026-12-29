@@ -409,6 +409,8 @@ fn the_afforded_count_is_the_largest_one_the_cap_holds() {
         WorkerMemory::one_pass(5, 0),
         WorkerMemory::filing(78 << 20, 28 << 20, 1 << 20).reading_alone(1 << 20),
         WorkerMemory::filing(5, 2, 1).plus_per_worker(3),
+        WorkerMemory::filing(5, 2, 1).running(TasksAhead { taking: 4, each: 9, most: 3 }),
+        WorkerMemory::one_pass(5, 1).running(TasksAhead { taking: 4, each: 9, most: 40 }),
         WorkerMemory::filing(78 << 20, 28 << 20, 1 << 20)
             .most(WorkerMemory::per_worker(34 << 20).pooling(24 << 20, POOL_DEPTH)),
     ];
@@ -445,6 +447,23 @@ fn one_pass_is_billed_once_whatever_the_count() {
 
     let passed = WorkerMemory::one_pass(pass, read);
     assert_eq!((passed.at(1), passed.at(4), passed.at(24)), (mib(20), mib(23), mib(43)));
+
+    // The tasks a pass runs are apart from its readers, one for each worker but the
+    // pass's own and, where parcels are filed, a reader; and no more than there are.
+    let tasks = TasksAhead { taking: mib(17), each: mib(110), most: 5 };
+    let (gathered, only) = (filing.running(tasks), passed.running(tasks));
+    let expected = [(1, 0, 0), (3, 127, 237), (6, 457, 567), (24, 567, 567)];
+    for (workers, beside_readers, alone) in expected {
+        assert_eq!(gathered.at(workers) - filing.at(workers), mib(beside_readers), "{workers}");
+        assert_eq!(only.at(workers) - passed.at(workers), mib(alone), "{workers} passed");
+    }
+    // At two, where the parcels leave no task, a pass between the rows it files them
+    // for runs one, and holds more.
+    assert_eq!((gathered.at(2), only.at(2)), (passed.at(2) + mib(127), passed.at(2) + mib(127)));
+    assert!(gathered.at(2) > filing.at(2));
+    assert_eq!(gathered.bytes_per_worker(), filing.bytes_per_worker(), "a reader holds none");
+    // Of two archives' passes, one of them running tasks, whichever is asked.
+    assert_eq!((passed.most(only), only.most(passed)), (only, only));
 
     // Beside readers each decoding for itself, the larger at each count.
     let either = filing.most(WorkerMemory::per_worker(mib(40)));

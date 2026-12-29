@@ -1,6 +1,7 @@
 //! What a dump answers whichever source of it is asked, and its table of
 //! indexes by stream.
 
+use crate::parallelism::TasksAhead;
 use crate::test_support::*;
 use crate::*;
 
@@ -119,33 +120,39 @@ fn a_dump_takes_every_entry_s_index_or_none() {
     assert!(then.decoder() > first.decoder());
 }
 
-/// **A park gives back a first pass where what it is credited holds one**
-/// (`docs/design/decisions.md`, "D333"): a replay's of any codec, and one's whose
-/// every worker is billed a task where rows are only passed. Recording them, no
-/// park gives back a pass, and a gzip file's reader the parcel it scans and its
-/// read alone, whatever else the archive holds.
+/// **A park gives back a first pass where it is a replay's**, each of whose readers
+/// is billed one of its own (`docs/design/decisions.md`, "D333"), and what a
+/// mapping pass's reader holds alone, its tasks going on, whatever else the
+/// archive holds.
 #[test]
 fn a_park_gives_back_the_pass_it_is_credited() {
     use crate::RowWork::{Passed, Recorded, Replayed};
     let (read, parcel) = (1, 10);
-    let (tasking, passing) = (EntryCharge::tasking(20, 100, 5), EntryCharge::passing(30, 5));
+    let tasks = TasksAhead { taking: 3, each: 30, most: 5 };
+    let (tasking, passing) = (EntryCharge::passing(20, 5), EntryCharge::passing(30, 5));
+    let tasking = tasking.running(tasks);
     let mixed = tasking.most(passing);
     let lends = |charge: EntryCharge| {
         [Replayed, Passed, Recorded].map(|work| charge.memory(read, parcel, work).lends_pass())
     };
-    assert_eq!(lends(tasking), [true, true, false]);
-    assert_eq!(lends(mixed), [true, true, false]);
-    assert_eq!(lends(passing), [true, false, false]);
+    for charge in [tasking, mixed, passing] {
+        assert_eq!(lends(charge), [true, false, false]);
+    }
     assert_eq!(lends(EntryCharge::default().framed(3)), [false; 3], "nothing decoded");
 
-    for charge in [tasking, mixed] {
-        let [passed, recorded] = [Passed, Recorded].map(|work| charge.memory(read, parcel, work));
-        for jobs in 2..=24 {
-            assert_eq!(recorded.at(jobs), passed.at(jobs), "at {jobs}");
+    for (charge, once) in [(tasking, 20), (mixed, 30)] {
+        let [replayed, passed, recorded] =
+            [Replayed, Passed, Recorded].map(|work| charge.memory(read, parcel, work));
+        for (jobs, run) in [(2, [1, 0]), (3, [2, 1]), (6, [5, 4]), (24, [5, 5])] {
+            let held = |tasks: u64| if tasks > 0 { 3 + 30 * tasks } else { 0 };
+            let beside = jobs as u64 - 1;
+            assert_eq!(replayed.at(jobs), 31 * jobs as u64, "a task or a pass a worker");
+            assert_eq!(passed.at(jobs), once + 1 + beside + held(run[0]), "at {jobs}");
+            let ahead = once + 31 + 11 * beside + held(run[1]);
+            assert_eq!(recorded.at(jobs), ahead, "at {jobs}");
             let credit = recorded.at(jobs) - recorded.past_parks(jobs, 1);
-            assert_eq!(credit, parcel + 1, "at {jobs}");
+            assert_eq!(credit, if jobs > 2 { parcel + 1 } else { 0 }, "at {jobs}");
         }
-        assert!(passed.at(4) - passed.past_parks(4, 1) >= 100);
     }
 }
 

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from measurement import formatting
 from measurement import frame_charge
+from measurement import gzip_charge
 from measurement import gating
 from measurement import inputs
 from measurement import memory_model
@@ -255,7 +256,7 @@ def cold_problems(spec: runspec.RunSpec, report: Mapping[str, str]) -> list[str]
     (`runs/p18.7.6-probe/trial-control_long3.txt`)."""
     terms = frame_charge.frame_terms(frame_of(spec.input))
     problems = []
-    settle = frame_charge.frame_first_pass_charge(1, terms.pass_bytes)
+    settle = gzip_charge.one_pass_charge(1, terms.pass_bytes)
     if report.get("resolved_budget") != str(settle) or report.get("resolved_jobs") != "1":
         problems.append(
             f"{spec.label}: the settle billed {report.get('resolved_budget', 'nothing')} byte(s) "
@@ -476,7 +477,7 @@ def cell_problems(
         jobs = jobs_of(spec)
         terms = frame_charge.frame_terms(frame_of(spec.input))
         if is_first_pass(spec):
-            billed = frame_charge.frame_first_pass_charge(jobs, terms.pass_bytes, gathers(spec))
+            billed = gzip_charge.one_pass_charge(jobs, terms.pass_bytes, gathers(spec))
             if report.get("resolved_jobs") != str(jobs):
                 problems.append(
                     f"{spec.label}: the run resolved {report.get('resolved_jobs', 'no')} worker(s) "
@@ -530,7 +531,7 @@ def leg_bill(spec: runspec.RunSpec, report: Mapping[str, str]) -> tuple[int, int
     if spec.command == shapes.ZRSS_COLD:
         return frame_charge.frame_cold_query_charge(terms.pass_bytes), 0
     if is_first_pass(spec):
-        return frame_charge.frame_first_pass_charge(jobs, terms.pass_bytes, gathers(spec)), 0
+        return gzip_charge.one_pass_charge(jobs, terms.pass_bytes, gathers(spec)), 0
     billed = int(report["cli_resolved_budget"])
     parcel = int(frame_charge.solved_parcel(billed, jobs, terms.pallet_decode))
     return billed, memory_model.pool_bytes(parcel, jobs)

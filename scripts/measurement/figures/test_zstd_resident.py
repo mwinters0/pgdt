@@ -216,7 +216,7 @@ class ZstdResident(unittest.TestCase):
     def test_the_long_allowance_holds_the_widest_count(self):
         self.assertIsNone(zstd_resident.long_allowance_problem())
         # A count past what the margin under the figure's budget holds is refused.
-        with unittest.mock.patch.object(shapes, "ZRSS_LONG_JOBS", (1, 7)):
+        with unittest.mock.patch.object(shapes, "ZRSS_LONG_JOBS", (1, 9)):
             self.assertIn("ZRSS_LONG_JOBS", zstd_resident.long_allowance_problem())
 
     # -- the legs -------------------------------------------------------------
@@ -374,12 +374,12 @@ class ZstdResident(unittest.TestCase):
         for name in shapes.ZRSS_DATA_FILES:
             with self.subTest(input=name):
                 terms = frame_charge.frame_terms(zstd_resident.frame_of(name))
-                billed = frame_charge.frame_first_pass_charge(max(shapes.ZRSS_DATA_JOBS), terms.pass_bytes, True)
+                billed = gzip_charge.one_pass_charge(max(shapes.ZRSS_DATA_JOBS), terms.pass_bytes, True)
                 self.assertLess(billed, shapes.GZPASS_BUDGET)
 
     def test_a_pass_is_billed_once_and_its_parcels_where_it_gathers(self):
         mib = 1 << 20
-        charge = frame_charge.frame_first_pass_charge
+        charge = gzip_charge.one_pass_charge
         for gathers in (False, True):
             self.assertEqual(charge(1, 20 * mib, gathers), 20 * mib)
         self.assertEqual([charge(j, 20 * mib) // mib for j in (4, 24)], [23, 43])
@@ -561,8 +561,8 @@ class ZstdResident(unittest.TestCase):
             (repo / "crates/pgdt-query/src/options.rs").read_text(),
         )
         worker_memory = (repo / "crates/pgdt-io/src/parallelism/worker_memory.rs").read_text()
-        self.assertIn(f"const PARCELS_AHEAD: usize = {frame_charge.PARCELS_AHEAD};", worker_memory)
-        overrun = frame_charge.FIRST_PASS_PARCEL_SLOT - gzip_charge.LIBRARY_GZIP_SPACING
+        self.assertIn(f"const PARCELS_AHEAD: usize = {gzip_charge.PARCELS_AHEAD};", worker_memory)
+        overrun = gzip_charge.FIRST_PASS_PARCEL_SLOT - gzip_charge.LIBRARY_GZIP_SPACING
         filing = (compressed / "first_pass/filing.rs").read_text()
         self.assertIn(f"const OVERRUN: u64 = {overrun >> 20} << 20;", filing)
         self.assertEqual(frame_charge.FRAME_SKIP_SCRATCH, gzip_charge.GZIP_SKIP_SCRATCH)
@@ -590,7 +590,7 @@ class ZstdResident(unittest.TestCase):
             terms = frame_charge.frame_terms(zstd_resident.frame_of(name))
             with self.subTest(input=name, kind=kind, jobs=jobs):
                 if kind in ("pass", "resumed", "settle", "data"):
-                    billed = frame_charge.frame_first_pass_charge(jobs, terms.pass_bytes, kind == "data")
+                    billed = gzip_charge.one_pass_charge(jobs, terms.pass_bytes, kind == "data")
                     self.assertEqual(billed, stated)
                 elif kind == "cold":
                     self.assertEqual(frame_charge.frame_cold_query_charge(terms.pass_bytes), stated)

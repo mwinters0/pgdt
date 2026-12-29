@@ -64,7 +64,7 @@ the larger, at each count, of the widest indexed entry's readers and first passe
 entry at a time, with the parcels it keeps ahead and a parcel for each worker beside it, and one for each reader of a
 replay ("D344"; `EntryCharge::memory`, asked with `RowWork`). So a replay's batch span is narrowed for readers an entry
 with no index yet, its one sub-stream, never seats, and an allowance lowers the count of an archive wholly indexed as
-though each reader ran a pass. A gzip file of a directory bills each worker a task besides. lz4's pass is charged at its
+though each reader ran a pass. A gzip file of a directory bills its tasks beside, one for each worker past two. lz4's pass is charged at its
 legacy maximum ("D285"), zstd's at the first entry's window.
 
 **Why P52 cares.** Once entries are read beside one another a mapping pass runs several first passes, each keeping
@@ -78,6 +78,20 @@ twice, unattributed; at 4 jobs and up one ahead read 3 to 15% slower over lz4 an
 
 **Origin.** The compressed entries' landing, 2026-12-13
 ([`decisions.md`](decisions.md), "D306"). *Contingent on* that file.
+
+---
+
+## A short `.gz` entry costs more at several workers than at one
+
+**Fact.** Over a directory of 3,000 `.gz` files of 20 KB of text each, a gathering parse at 4 jobs is 3% slower than
+before a file of one reach was shared, and at 24 jobs 7%, some 13 and 27 microseconds of processor time an entry, one job
+being level (`runs/51.10-gzip-bill/README.txt`, 4). Unattributed: such a file's pass now files its one parcel ahead of a
+lone reader, as a custom archive's does, and a hand across threads costs about that much.
+
+**Why P52 cares.** Entries read beside one another give each worker an entry of its own, where a short one gains nothing by
+a pass going ahead: whether it does could be asked of the entry's stored size.
+
+**Origin.** Gzip's bill, 2026-12-29. *Contingent on* `CompressedEntry::decodes_ahead`.
 
 ---
 

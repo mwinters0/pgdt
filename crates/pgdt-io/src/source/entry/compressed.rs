@@ -241,8 +241,8 @@ impl Reading {
         }))
     }
 
-    /// Whether a pass over it runs tasks ahead of its frontier, each worker billed
-    /// one: a gzip file's, however short.
+    /// Whether a pass over it is billed the tasks an archive's run ahead of their
+    /// frontiers: a gzip file's, however short.
     fn runs_tasks(&self) -> bool {
         self.codec == EntryCodec::Gzip && self.held() == HeldIn::File
     }
@@ -292,7 +292,7 @@ impl Reading {
     }
 
     /// **Whether a pass over it goes ahead of its readers**, holding `bill` with
-    /// them, its tasks aside ([`Holdings::decodes_ahead`]): one running, or one a
+    /// them ([`Holdings::decodes_ahead`]): one running, or one a
     /// first read begins. One handing over as this is asked is counted no longer.
     fn decodes_ahead(&self, bill: WorkerMemory) -> bool {
         let running = self.passing().pass.is_some();
@@ -514,8 +514,8 @@ impl ByteRangeSource for CompressedEntry {
             return indexed.partitions(range, self.read_into(chunk), budget);
         }
         let dump = self.entry.holdings.dump();
-        let (ahead, bill) = dump.entry_filing(chunk, self.entry.runs_tasks());
-        if self.entry.seats.reading() > 0 && self.entry.decodes_ahead(ahead) {
+        let bill = dump.entry_filing(chunk, self.entry.runs_tasks());
+        if self.entry.seats.reading() > 0 && self.entry.decodes_ahead(bill) {
             return Partitioning::at(Vec::new(), 0)
                 .costing(bill)
                 .retaining(RetainedUnit::Partition)

@@ -102,9 +102,8 @@ impl Reaches {
     /// No decode's plaintext buffer is freed while the pass runs, the pass
     /// keeping each for the next decode, so the buffers never outnumber the
     /// decodes charged here (`docs/design/decisions.md`, "D124") but across a
-    /// chain's reset (`KD153`). The
-    /// frontier's own worker is charged a task too, and holds the pass, the
-    /// decode it serves and the chain's end.
+    /// chain's reset (`KD153`). What the frontier holds of theirs is
+    /// [`Self::taking_bytes`].
     ///
     /// Deficiency register: `deficiency: KD148` — no term charges what the
     /// allocator keeps of a buffer a task outgrows as it grows — a
@@ -124,6 +123,13 @@ impl Reaches {
         let (decodes, guesses) = (DECODES_A_TASK as u64, GUESSES_A_TASK as u64);
         let held = decodes * decode + guesses * pgdt_gzip_seek::ReachTask::GUESS_BYTES;
         running + held + INPUT_CHUNK
+    }
+
+    /// What the frontier holds of what tasks decoded, beside a pass's own: the
+    /// decode it serves, and the window at the chain's end, which the next decode
+    /// begins with.
+    pub(super) const fn taking_bytes(self) -> u64 {
+        pgdt_gzip_seek::ReachTask::decode_bytes(self.limit) + pgdt_gzip_seek::WINDOW_SIZE as u64
     }
 
     /// How many pieces a fetched pass's download may hold with `tasks` run

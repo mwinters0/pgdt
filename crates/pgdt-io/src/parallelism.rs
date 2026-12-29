@@ -8,7 +8,7 @@ use crate::memory::{DEFAULT_MEMORY_BUDGET, MEMORY_RESERVE, margin_allowance};
 
 mod worker_memory;
 
-pub(crate) use worker_memory::PARCELS_AHEAD;
+pub(crate) use worker_memory::{PARCELS_AHEAD, TasksAhead};
 pub use worker_memory::{RowWork, WorkerMemory};
 
 /// How much concurrency a caller allows a scan or a query, and how much

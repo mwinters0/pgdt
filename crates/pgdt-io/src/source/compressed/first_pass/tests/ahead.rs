@@ -195,9 +195,8 @@ async fn a_pass_stays_in_step_where_running_ahead_buys_nothing() {
 
 /// **A pass runs ahead from two workers under the carve its own bill made, and
 /// states that bill again as it does** (`docs/design/decisions.md`, "D344"),
-/// each codec's whose pass is one decode: at two workers held to a byte under
-/// what it and one reader hold it stays in step. A gzip file's is billed a worker
-/// alike, whatever the rows are read for.
+/// each codec's: at two workers held to a byte under what it and one reader hold it
+/// stays in step.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pass_runs_ahead_from_two_workers_under_its_own_bill() {
     let payload = lz4_test_payload();
@@ -215,15 +214,6 @@ async fn a_pass_runs_ahead_from_two_workers_under_its_own_bill() {
     for passes in Passes::all(&payload) {
         let fresh = || passes.fresh(&WindowStore::default().unbudgeted());
         let bill = fresh().default_worker_memory(chunk, crate::RowWork::Recorded).unwrap();
-        if passes.codec == "gzip" {
-            let unrecorded = [crate::RowWork::Passed, crate::RowWork::Replayed];
-            for work in unrecorded.map(|work| fresh().default_worker_memory(chunk, work).unwrap()) {
-                assert!((1..=24).all(|jobs| bill.at(jobs) == work.at(jobs)));
-                assert!(bill.past_parks(4, 1) > work.past_parks(4, 1), "its tasks go on");
-            }
-            assert!((1..=24).all(|jobs| bill.at(jobs) == jobs as u64 * bill.at(1)));
-            continue;
-        }
         for jobs in [1, 2, 3, 4, 8, 24] {
             let what = format!("{} at {jobs}", passes.codec);
             let pass = fresh();

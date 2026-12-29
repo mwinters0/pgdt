@@ -25,7 +25,7 @@ is [51.4.1's](roadmap-P51.4.1-stated-end-notes.md): "D341" ([`decisions.md`](../
 
 - **51.5 and 51.6**: `Laps::width` is how many pieces may be out, `Laps::seated` how many readers the ledger's terms
   count, and it is the second a piece past the count is told by.
-- **51.10**: no reader is parked while a block ramps, so its bill stays the count's.
+- **51.10.1**: no reader is parked while a block ramps, so its bill stays the count's.
 - **51.13**: a block's opening lap holds the pieces it was entered by, so that column of the lap table reads slower than
   the tables on file by the ramp and not by the machine; the steady laps are as they were. The `.xz` cells at 24 jobs
   are where the ramp's price would show in `parallel-scan-throughput`.

@@ -148,19 +148,60 @@ def gzip_task_bytes(reach: int = GZIP_REACH) -> int:
     return running + held + GZIP_INPUT_CHUNK
 
 
-def gzip_first_pass_charge(jobs: int, stored_size: int) -> int:
-    """What the budget rule charges `jobs` workers of a single member's first
-    pass over a `stored_size`-byte file: each the larger of the pass's own
-    charge and a task's, on a file of more than one reach, where a task can
-    run at all, and the pass's alone otherwise. **No pool**: a first pass
-    retains no parcel, its index being the by-product.
+def gzip_taking_bytes() -> int:
+    """What a pass's frontier holds of what its tasks decoded: the decode it
+    serves, and the window the next begins with.
 
-    `FirstPass::default_worker_memory`, mirrored — a local file, so no
-    download is added. Charged at one worker too, though a serial pass runs no
-    task: the charge is per worker whatever runs on it."""
-    reaches = max(1, -(-stored_size // GZIP_REACH))
-    per_worker = max(gzip_pass_bytes(), gzip_task_bytes()) if reaches > 1 else gzip_pass_bytes()
-    return jobs * per_worker
+    `Reaches::taking_bytes` (`first_pass/ahead.rs`), mirrored."""
+    return gzip_decode_bytes() + GZIP_WINDOW_BYTES
+
+
+#: `WorkerMemory`'s `PARCELS_AHEAD`, mirrored: how many parcels a first pass
+#: keeps decoded ahead of its readers.
+PARCELS_AHEAD = 3
+
+#: A first pass's parcel slot at the shipped spacing, `parcel_slot`
+#: (`first_pass/filing.rs`), mirrored: the spacing and how far past it one goes.
+FIRST_PASS_PARCEL_SLOT = LIBRARY_GZIP_SPACING + (4 << 20)
+
+
+def one_pass_charge(jobs: int, pass_bytes: int, gathers: bool = False) -> int:
+    """What the budget rule charges `jobs` workers of a first pass holding
+    `pass_bytes`, its tasks aside: the pass once, one of them its own, and the
+    read of each beside it. Where its rows are gathered, which has it decode
+    ahead from two workers, the parcels it keeps ahead and a read's own buffer
+    once besides, and a parcel for each worker beside it
+    (`docs/design/decisions.md`, "D344"). **No pool**: a first pass retains no
+    parcel, its index being the by-product.
+
+    `FirstPass::default_worker_memory`, mirrored, over a local file."""
+    beside = jobs - 1
+    if not gathers or beside == 0:
+        return pass_bytes + beside * memory_model.LIBRARY_CHUNK_BYTES
+    once = pass_bytes + memory_model.LIBRARY_CHUNK_BYTES + PARCELS_AHEAD * FIRST_PASS_PARCEL_SLOT
+    return once + beside * (FIRST_PASS_PARCEL_SLOT + memory_model.LIBRARY_CHUNK_BYTES)
+
+
+def gzip_first_pass_charge(
+    jobs: int, stored_size: int, gathers: bool = False, reach: int = GZIP_REACH
+) -> int:
+    """What the budget rule charges `jobs` workers of a single member's first
+    pass over a `stored_size`-byte file cut every `reach` bytes: the pass and
+    its readers (`one_pass_charge`), a task for each worker that is neither the
+    pass's own nor, where it gathers, the one reader there is at the least, no
+    more of them than there are reaches past the first, and what the frontier
+    holds of theirs once there is one. **A gathering pass is billed no less than
+    one gathering nothing**, which it is between the rows it files parcels for.
+
+    `WorkerMemory::running` (`worker_memory.rs`), mirrored."""
+    reaches = max(1, -(-stored_size // reach))
+
+    def held(gathers: bool) -> int:
+        tasks = min(max(0, jobs - (2 if gathers else 1)), reaches - 1)
+        ahead = gzip_taking_bytes() + tasks * gzip_task_bytes(reach) if tasks else 0
+        return one_pass_charge(jobs, gzip_pass_bytes(), gathers) + ahead
+
+    return max(held(False), held(gathers))
 
 
 def gzip_parcel_reader_bytes(parcel: int) -> int:
@@ -203,7 +244,7 @@ def gzip_leg_charge(kind: str, jobs: int, stored_size: int) -> tuple[int, int]:
     ended past the spacing, which no constant states, so it is read off the
     run's bill (`frame_charge.solved_parcel`)."""
     if kind in ("pass", "gathering"):
-        return gzip_first_pass_charge(jobs, stored_size), 0
+        return gzip_first_pass_charge(jobs, stored_size, kind == "gathering"), 0
     if kind == "walked":
         parcel = bgzf_pallet()
         return gzip_parcel_charge(parcel, jobs), memory_model.pool_bytes(parcel, jobs)

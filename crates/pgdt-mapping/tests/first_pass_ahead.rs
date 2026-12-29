@@ -247,6 +247,49 @@ async fn a_compressed_tar_s_members_are_shared() {
     }
 }
 
+/// **A gzip file of one reach is shared as a longer one is**, a dump and a
+/// directory's entry: no task can run on it, and its text is still several
+/// parcels, each taken by whichever reader is free.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_gzip_file_of_one_reach_is_shared() {
+    let request = StatisticsRequest::DATA;
+    let (_dir, dump) = written(one(true, 700_000, "\\.\n").as_bytes(), ".gz");
+    let ends = "\\.\n\n\n";
+    let rows = WideRows::Copy.text(1000);
+    let rows = rows.strip_suffix(ends).unwrap().repeat(4500);
+    assert!(rows.len() > 48 << 20, "three parcels at the least: {}", rows.len());
+    let dir = tempfile::tempdir().unwrap();
+    let short = |_| {
+        let stream = pgdt_fixtures::compressed_as(format!("{rows}{ends}").as_bytes(), ".gz");
+        assert!(stream.len() <= 4 << 20, "one reach: {}", stream.len());
+        stream
+    };
+    let stored = WideStored::Directory(".gz");
+    let archive = wide_archive(dir.path(), stored, (WideRows::Copy, 1000), short).await;
+    for path in [&dump, &archive] {
+        let read = async |jobs| {
+            let (spacing, reach) =
+                (NonZeroU64::new(1 << 20).unwrap(), NonZeroU64::new(1 << 30).unwrap());
+            let source = CacheMode::DISABLED;
+            let opened = match path.is_dir() {
+                true => source.open(&Origin::local(path)).await.unwrap(),
+                false => {
+                    source.open_source(gzip_first_pass_cut(path, spacing, reach)).await.unwrap()
+                }
+            };
+            let (run, _, shared) = read_as(opened, ReadOptions::default(), jobs, &request).await;
+            (run.unwrap().index, shared)
+        };
+        let (serial, split) = read(1).await;
+        assert_eq!(split, 0);
+        for jobs in [2, 3, 8] {
+            let (index, shared) = read(jobs).await;
+            assert!(index == serial, "{} at {jobs}", path.display());
+            assert_eq!(shared > 0, jobs > 2, "{} at {jobs}: {shared}", path.display());
+        }
+    }
+}
+
 /// Each way an archive's entry is stored that a first pass reads forward.
 const ENTRIES: [WideStored; 6] = [
     WideStored::Custom(EntryMethod::Gzip),

@@ -11,8 +11,8 @@ use crate::source::compressed::index_refused;
 use crate::test_support::*;
 use crate::{
     BlockingRead, BuiltOver, ByteRangeSource, CompressionIndex, Extent, KnownCompression,
-    LocalFileSource, OpenedDump, Origin, OwnedSource, Parallelism, Recognized, Recommendation,
-    WindowStore,
+    LocalFileSource, OpenedDump, Origin, OwnedSource, Parallelism, ReadingRun, Recognized,
+    Recommendation, WindowStore,
 };
 
 use super::*;
@@ -783,6 +783,41 @@ async fn passes_over_one_owner_divide_the_tasks_ahead() {
     drop(rest);
     assert_eq!(scanned(&second, 0, 1 << 20).await, payload);
     assert_eq!(first.ahead_tasks(), 7, "the other is over, its source held");
+}
+
+/// **A pass runs the tasks its share of the budget holds**, billed what each
+/// holds and what the frontier takes of theirs beside: in its reader's read, one
+/// for each worker but its own, and ahead of its readers, one fewer
+/// (`docs/design/decisions.md`, "D344", "D346").
+#[test]
+fn a_pass_runs_the_tasks_its_share_of_the_budget_holds() {
+    let compressed = gzip_compress(&gzip_test_payload());
+    let stored = std::fs::metadata(compressed.path()).unwrap().len();
+    let (chunk, owner) = (64 << 10, bare_holdings());
+    let pass = || {
+        let stream = Arc::new(crate::source::local::DumpFile::open(compressed.path()).unwrap());
+        let feed = Feed::Pulled { stream, owner: owner.clone() };
+        let store = WindowStore::default();
+        GzipFirstPass::cut(named(compressed.path()), feed, stored, SPACING, REACHES, &store)
+            .unwrap()
+    };
+    let (first, second) = (pass(), pass());
+    owner.set_read_size(chunk);
+    let bill = |work| first.default_worker_memory(chunk, work).unwrap();
+    let (passed, recorded) = (bill(crate::RowWork::Passed), bill(crate::RowWork::Recorded));
+    let tasks = |count| REACHES.taking_bytes() + count * REACHES.task_bytes();
+    assert_eq!(passed.at(4) - passed.at(1), 3 * chunk as u64 + tasks(3));
+
+    let under = |jobs, budget| heard(ReadingRun::new(Parallelism::workers(jobs, budget)), &first);
+    for (short, count) in [(0, 3), (1, 2)] {
+        let _run = under(16, 2 * (passed.at(4) - short));
+        assert_eq!((first.ahead_tasks(), second.ahead_tasks()), (count, count), "{short} short");
+        assert_eq!(first.runs_ahead(), None, "no reader scans");
+    }
+    drop(second);
+    let _run = under(8, recorded.at(4));
+    let _scanning = owner.scanning();
+    assert_eq!(first.runs_ahead(), Some(2));
 }
 
 /// `path` read through a transport recording every range asked of it.

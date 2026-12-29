@@ -243,23 +243,11 @@ impl OpenedDump {
     }
 
     /// **What a first pass over an entry holds going ahead of its readers**, each
-    /// reading `chunk` bytes at a time, them among it: apart from its tasks, which
-    /// the budget must hold for it to go ahead, and with them, which a count of
-    /// workers costs. The two are one unless it `runs_tasks`
-    /// (`docs/design/decisions.md`, "D344", "D346").
-    pub(in crate::source) fn entry_filing(
-        &self,
-        chunk: usize,
-        runs_tasks: bool,
-    ) -> (WorkerMemory, WorkerMemory) {
-        let (charge, parcel) = (self.entry_charge(), self.entry_parcel());
-        let read = charge.beside(chunk) as u64;
-        if runs_tasks {
-            let apart = charge.filing_beside_tasks(read, parcel);
-            return (apart, charge.filing_with_tasks(read, parcel));
-        }
-        let filing = charge.filing(read, parcel);
-        (filing, filing)
+    /// reading `chunk` bytes at a time, them among it, and its tasks where it
+    /// `runs_tasks` (`docs/design/decisions.md`, "D344").
+    pub(in crate::source) fn entry_filing(&self, chunk: usize, runs_tasks: bool) -> WorkerMemory {
+        let charge = self.entry_charge();
+        charge.filing(charge.beside(chunk) as u64, self.entry_parcel(), runs_tasks)
     }
 
     /// The slot a first pass over an entry decodes a parcel into.

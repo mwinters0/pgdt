@@ -157,6 +157,7 @@ const SIZING: Sizing = Sizing {
     pass_bytes: PASS_BYTES,
     decoder_bytes: DECODE_BYTES,
     task_bytes: 0,
+    taking_bytes: 0,
     #[cfg(any(feature = "http", test))]
     piece: PIECE,
     #[cfg(any(feature = "http", test))]

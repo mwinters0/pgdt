@@ -307,16 +307,21 @@ whatever was asked: it is expected, and says nothing is short. Where the
 `parse` gathers statistics or checks rows, scanning costs as much, and from
 `--jobs 3` a worker scans wherever text is ready for one and decompresses ahead
 wherever none is, so the two keep pace with each other at any count. A
-directory archive's `.gz` files are read so too, where one of them is longer
-than 4 MiB. With no `--jobs`, a gzip file on disk
+directory archive's `.gz` files are read so too, and in a file of 4 MiB or less,
+which one worker decompresses, the rest scan. With no `--jobs`, a gzip file on disk
 takes one worker for each physical core among the CPUs this process may run
 on — on a machine with two hardware threads to a core, half its CPUs, the
 second thread of a core having bought nothing measured — and never more than
 the file has 4 MiB stretches of compressed bytes. `--jobs` states the count,
-`--jobs 1` reads serially, and each worker is charged about 109 MiB of the
-read-buffer budget, so a `--memory` too small for that many lowers the count
-as it lowers an `.xz` file's readers (below, "`--jobs` and `--memory`"). Once
-the index is built the file recommends its CPUs, as an `.xz` file does.
+`--jobs 1` reads serially. The read-buffer budget is charged one first pass,
+about 2 MiB, and for each worker past it a read chunk and what it holds
+decompressing ahead, about 109 MiB, no more of those than the file has such
+stretches; where the `parse` gathers statistics or checks rows, one worker fewer
+decompresses ahead and each is charged 28 MiB of text to scan, with three times
+that once for the text kept ready. A `--memory` too small for that many lowers
+the count as it lowers an `.xz` file's readers (below, "`--jobs` and
+`--memory`"). Once the index is built the file recommends its CPUs, as an `.xz`
+file does.
 
 **What the workers buy depends on how the file was written.** A file whose
 writer ended a deflate block every so often — `pg_dump -Z` over zlib or
@@ -1256,7 +1261,7 @@ memory available on the machine, that it would take.
 
 The one place the read-buffer budget bites is compressed input — an `.xz`
 file, or a gzip file once its index is built, whose pallets are its blocks here;
-a gzip file's first pass is charged per worker instead (above, "gzip files:
+a gzip file's first pass is charged its own way (above, "gzip files:
 the first pass builds the index"). A compressed file is
 normally read a whole block at a
 time, which is what makes reading the same block twice free — but that needs

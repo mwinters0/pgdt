@@ -25,7 +25,7 @@ rules are "D333" and "D345" ([`decisions.md`](../design/decisions.md)); the code
 
 - **A directory's `.gz` file** runs tasks, is one reader's, and is dropped at any park: 51.9.2's.
 - **One job, two jobs and the metadata level.**
-- **An entry's unstated `--jobs`** is still one while nothing is indexed: 51.10's.
+- **An entry's unstated `--jobs`** is still one while nothing is indexed: 51.10.2's.
 
 ## Evidence
 

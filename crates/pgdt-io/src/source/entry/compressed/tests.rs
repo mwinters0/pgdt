@@ -285,13 +285,13 @@ async fn an_advice_is_answered_as_a_pass_hands_over() {
     assert_eq!(archive.holdings().passes(), 0);
     entry.entry.passing().pass = Some(pass);
     let _scanning = own.holdings().scanning();
-    assert!(entry.entry.decodes_ahead(archive.dump().entry_filing(64 << 10, false).0));
+    assert!(entry.entry.decodes_ahead(archive.dump().entry_filing(64 << 10, false)));
     let cuts = entry.entry.cuts(0..WIDE as u64, 64 << 10, 1 << 20);
     assert_eq!(cuts.piece_end(0), Placed::Resting);
 }
 
-/// **An advice places pieces where the pass a read then begins goes ahead**, its
-/// tasks aside, and at not a byte less: the two ask one bill of one budget
+/// **An advice places pieces where the pass a read then begins goes ahead**, and at
+/// not a byte less: the two ask one bill of one budget
 /// (`docs/design/decisions.md`, "D344").
 #[tokio::test(flavor = "multi_thread")]
 async fn an_advice_and_the_pass_it_awaits_go_ahead_alike() {
@@ -302,7 +302,7 @@ async fn an_advice_and_the_pass_it_awaits_go_ahead_alike() {
         let entry = Arc::new(entry(&archive, 7, codec).await);
         let own = OwnedSource::built(Arc::clone(&entry));
         own.holdings().set_read_size(chunk);
-        let (ahead, _) = archive.dump().entry_filing(chunk, codec == EntryCodec::Gzip);
+        let ahead = archive.dump().entry_filing(chunk, codec == EntryCodec::Gzip);
         for (bytes, goes) in [(ahead.at(2) - 1, false), (ahead.at(2), true)] {
             let _reading = ReadingRun::new(Parallelism::workers(2, bytes)).register(&own);
             let _scanning = own.holdings().scanning();
@@ -316,14 +316,13 @@ async fn an_advice_and_the_pass_it_awaits_go_ahead_alike() {
     }
 }
 
-/// **A gzip file's advice costs what its run was carved by**, a task a worker,
-/// which holds the pass, its parcels and its readers (`docs/design/decisions.md`,
-/// "D346"): placed from two workers where the archive's longest file has a chunk
-/// for a task, and nowhere where none has, whose run is carved no parcel ahead.
+/// **A gzip file's advice costs what its run was carved by**, its tasks and its
+/// readers apart (`docs/design/decisions.md`, "D344"): placed from two workers
+/// whether or not the archive's longest file has a reach for a task.
 #[tokio::test]
 async fn a_gzip_file_s_advice_costs_what_its_run_was_carved_by() {
     let chunk = SCAN_CHUNK_DEFAULT_SIZE_BYTES;
-    for (longest, tasks) in [(1 << 30, true), (1, false)] {
+    for longest in [1 << 30, 9 << 20, 1] {
         let (_dir, archive) = directory(&[(7, &file_stream(EntryCodec::Gzip, b"1\n"))]);
         archive.dump().keep_windows(crate::WindowStore::default().unbudgeted());
         let entry = Arc::new(entry(&archive, 7, EntryCodec::Gzip).await);
@@ -331,19 +330,15 @@ async fn a_gzip_file_s_advice_costs_what_its_run_was_carved_by() {
         let own = OwnedSource::built(Arc::clone(&entry));
         let work = crate::RowWork::Recorded;
         let bill = archive.default_worker_memory(chunk, work).unwrap();
-        let (ahead, _) = archive.dump().entry_filing(chunk, true);
         for jobs in 1..=24 {
-            let what = format!("tasks: {tasks}, at {jobs}");
+            let what = format!("{longest} bytes, at {jobs}");
             let run = ReadingRun::new(Parallelism::workers(jobs, bill.at(jobs)));
             let _reading = run.register(&own);
             let _scanning = own.holdings().scanning();
             let advice = entry.partitions(0..1 << 40, chunk, bill.at(jobs));
-            assert_eq!(advice.placing().is_some(), tasks && jobs > 1, "{what}");
-            if advice.placing().is_some() {
-                let cost = advice.worker_memory();
-                assert_eq!(cost.at(jobs), bill.at(jobs), "{what}");
-                assert!(cost.at(jobs) >= ahead.at(jobs), "{what}");
-                assert_eq!(cost.bytes_per_worker(), ahead.bytes_per_worker(), "{what}");
+            assert_eq!(advice.placing().is_some(), jobs > 1, "{what}");
+            if jobs > 1 {
+                assert_eq!(advice.worker_memory().at(jobs), bill.at(jobs), "{what}");
             }
         }
     }

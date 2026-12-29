@@ -71,6 +71,7 @@ const SIZING: Sizing = Sizing {
     pass_bytes: 2 * DECODE_BYTES + SKIP_SCRATCH as u64,
     decoder_bytes: DECODE_BYTES,
     task_bytes: 0,
+    taking_bytes: 0,
     #[cfg(any(feature = "http", test))]
     piece: PIECE,
     #[cfg(any(feature = "http", test))]

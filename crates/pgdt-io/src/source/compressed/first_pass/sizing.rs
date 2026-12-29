@@ -1,5 +1,7 @@
 //! What a codec's first pass costs, fixed at open.
 
+use crate::parallelism::TasksAhead;
+
 /// What a codec's pass holds and how far it runs ahead, fixed at open: what
 /// the shell charges a worker, recommends, and fetches a download in.
 #[derive(Debug, Clone, Copy)]
@@ -23,6 +25,9 @@ pub(crate) struct Sizing {
     /// What one task ahead of the frontier holds, zero for a codec whose pass
     /// runs none.
     pub(crate) task_bytes: u64,
+    /// What the frontier holds as it takes what the tasks decoded, beside
+    /// `pass_bytes`: zero likewise.
+    pub(crate) taking_bytes: u64,
     /// A fetched download's piece.
     #[cfg(any(feature = "http", test))]
     pub(crate) piece: std::num::NonZeroU64,
@@ -32,17 +37,16 @@ pub(crate) struct Sizing {
 }
 
 impl Sizing {
-    /// Whether the codec's pass runs tasks ahead of its frontier, however few
-    /// reaches this file has: a gzip file's alone.
-    pub(crate) fn runs_tasks(&self) -> bool {
-        self.task_bytes > 0
+    /// The tasks the pass runs ahead of its frontier: none for a codec that runs
+    /// none, or over a file of one reach.
+    pub(crate) fn tasks(&self) -> TasksAhead {
+        TasksAhead { taking: self.taking_bytes, each: self.task_bytes, most: self.reaches - 1 }
     }
 
-    /// What each worker of a pass that runs tasks holds: the pass, or a task
-    /// where that is more and the file has a reach for one. `None` where the
-    /// pass is one decode whatever the count.
-    pub(crate) fn each(&self) -> Option<u64> {
-        let task = if self.reaches > 1 { self.task_bytes } else { 0 };
-        self.runs_tasks().then(|| self.pass_bytes.max(task))
+    /// What each worker of a fetched pass is billed: the pass, or a task where
+    /// that is more and the file has a reach for one.
+    #[cfg(any(feature = "http", test))]
+    pub(crate) fn each(&self) -> u64 {
+        self.pass_bytes.max(if self.reaches > 1 { self.task_bytes } else { 0 })
     }
 }

@@ -20,9 +20,7 @@ code is `crates/pgdt-io/src/source/holdings/division.rs`, `first_pass/ahead.rs` 
 ## What did not move
 
 - **One job, two jobs and the metadata level**, a directory's `.gz` file (51.9.2), and a fetched one (51.11).
-- **A gzip dump of 4 MiB or less is one reader's at every count.** It is one reach, billed a pass a worker, and that
-  bill holds no parcel ahead: 51.10's, with the bill. One of 4 MiB has a second parcel to
-  share only where it inflates more than six times.
+- **A gzip dump of 4 MiB or less**, one reach: 51.10's, with the bill.
 - **A task's text is still copied into the parcel** by the frontier, on the pass's thread, and stays so ("D347").
 
 ## Evidence
@@ -53,11 +51,8 @@ code is `crates/pgdt-io/src/source/holdings/division.rs`, `first_pass/ahead.rs` 
     level's bill is one pass's and a task a worker's (`EntryCharge::memory`, `most`), so `Terms::passes` is false while a
     park is credited the tasks' term.
   - **A file of one reach beside a long one needs no change of the bill**, by the code and no run: the run is carved by
-    the long one's, which holds the short one's pass and its parcels ahead (`runs_ahead`, no task). Where every file is
-    short it is 51.10's.
+    the long one's, which holds the short one's pass and its parcels ahead (`runs_ahead`, no task).
   - `first_pass_ahead.rs` holds a `.gz` entry to one reader (`one_s`) until it joins `ENTRIES`, and the manual says so in
     three places (`docs/manual/dump-inspection.md`).
-- **51.10**: `lending` and `Sizing::each` go together once gzip's pass is billed what it holds, the tasks apart from its
-  readers. A reader is billed there a parcel and a read, as over any pass, a parcel being one slot.
 - **By hand**, `walls.py`, `compare.py` and `rss.py` in the same directory, over `51.7-ahead/`'s inputs,
   `i.sql.gz`, `mid.sql.gz` and `wide.sql.gz` among them (`prep.sh`, `README.txt`).

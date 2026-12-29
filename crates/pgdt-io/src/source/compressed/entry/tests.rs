@@ -47,8 +47,10 @@ async fn a_stream_held_in_chunks_is_passed_to_its_end() {
     let nothing = Unstated(Vec::new());
     let charge = |held, longest| EntryCodec::Gzip.pass_charge(held, Some(&nothing), longest);
     assert_ne!(charge(HeldIn::File, 1 << 40), charge(HeldIn::File, 1));
-    // A file's pass is billed a worker, an archive's entry's once: alike alone.
-    let [file, chunks] = [HeldIn::File, HeldIn::Chunks]
-        .map(|held| charge(held, 1).memory(0, 0, crate::RowWork::Passed));
-    assert_eq!((file.at(1), file.at(3)), (chunks.at(1), 3 * chunks.at(3)));
+    // A file's pass runs tasks where it has a reach for one, an archive's none.
+    let [short, long, chunks] = [(HeldIn::File, 1), (HeldIn::File, 1 << 40), (HeldIn::Chunks, 1)]
+        .map(|(held, longest)| charge(held, longest).memory(0, 0, crate::RowWork::Passed));
+    assert_eq!([1, 3].map(|jobs| short.at(jobs)), [1, 3].map(|jobs| chunks.at(jobs)));
+    assert_eq!(long.at(1), chunks.at(1));
+    assert!(long.at(3) > chunks.at(3));
 }

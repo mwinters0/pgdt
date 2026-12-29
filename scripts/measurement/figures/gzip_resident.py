@@ -137,13 +137,13 @@ def run_gzip_resident(session: Session) -> str:
     charged, which on a first-pass leg names the speculation limit, most of
     a task's charge (`gzip_task_bytes`). The secant
     between the two upper counts states what each added worker held against
-    what it was charged, which is that pricing; it is a secant over two
-    counts, not a fit.
+    what it was charged, a task and its reader, which is that pricing; it is a
+    secant over two counts, not a fit.
 
     **What would falsify a task's charge as a bound** is the limit leg's
-    secant: each added worker holding more than `Reaches::task_bytes` on a
-    member whose reaches fill the limit, an under-bill that admits workers a
-    container then kills (D124). The secant table says, leg by
+    secant: each added worker holding more than `Reaches::task_bytes` and a
+    read on a member whose reaches fill the limit, an under-bill that admits
+    workers a container then kills (D124). The secant table says, leg by
     leg, whether a worker held past its charge. The limit leg is refused
     before any leg is read unless its member packs past the limit's ratio
     (`gzip_limit_ratio_problem`), a leg filling no term being no falsifier.
@@ -319,7 +319,7 @@ def run_gzip_resident(session: Session) -> str:
         "the allowance affords, which each run itself states. **A "
         "single member's `parse` is its first pass**: no cache precedes it, so it inflates "
         "the file while it builds the index, its inflate run ahead "
-        "on the workers the count affords at a task's charge. **A gathering leg** is that pass "
+        "on the workers the count affords. **A gathering leg** is that pass "
         f"stating `{shapes.GATHER_STATISTICS}`, as a default `parse` gathers, where every other leg "
         "gathers none. **The BGZF file's is a parcel "
         "path**: walked at open, it is read in whole parcels by every reader, as an `.xz` file "
@@ -337,11 +337,17 @@ def run_gzip_resident(session: Session) -> str:
         "above which the **bound** is wrong for gzip, and "
         f"**`MEMORY_RESERVE`** ({formatting._fmt_budget_bytes(memory_model.LIBRARY_MEMORY_RESERVE)}), above which the "
         "**rule** is. The `Criterion` column names the band. **A first-pass cell is billed "
-        "per worker with no pool**: each worker the larger of the pass's two decodes and "
-        f"skip scratch ({formatting._fmt_budget_bytes(gzip_charge.gzip_pass_bytes())}) and a task's charge "
-        f"({formatting._fmt_budget_bytes(gzip_charge.gzip_task_bytes())}, six speculation limits of it), and its "
+        "the pass once, with no pool**: its two decodes and "
+        f"skip scratch ({formatting._fmt_budget_bytes(gzip_charge.gzip_pass_bytes())}), and for each worker past "
+        "the first a read and a task's charge "
+        f"({formatting._fmt_budget_bytes(gzip_charge.gzip_task_bytes())}, six speculation limits of it), with what the "
+        "frontier takes of theirs beside "
+        f"({formatting._fmt_budget_bytes(gzip_charge.gzip_taking_bytes())}); its "
         "`Workers` column says how many the pass ran — the frontier and the tasks ahead. **A "
-        "gathering cell is billed the same**, its statistics charged to their own account and not "
+        "gathering cell is billed the parcels it keeps ahead too**, "
+        f"{gzip_charge.PARCELS_AHEAD} and one a reader of "
+        f"{formatting._fmt_budget_bytes(gzip_charge.FIRST_PASS_PARCEL_SLOT)}, one worker then being a reader and no "
+        "task; its statistics are charged to their own account and not "
         "to a worker, so what they held is in its `Unnamed`. "
         "**A BGZF cell is billed as an `.xz` one is**, a reader its "
         f"{formatting._fmt_budget_bytes(gzip_charge.bgzf_pallet())} parcel, the scan's chunk and gzip's pulling "
@@ -355,7 +361,7 @@ def run_gzip_resident(session: Session) -> str:
         + "\n\n**What each added worker held, against what it was charged**, the secant "
         f"between `--jobs {low}` and `--jobs {high}` over the worst reps: two counts, so a "
         "difference the axis measured and not a fit. On a first-pass leg it is what a task "
-        "ahead holds against `Reaches::task_bytes`, which prices the speculation limit no "
+        "ahead and its reader hold against `Reaches::task_bytes` and that reader's own, the first pricing the speculation limit no "
         "leg varies, and on the limit leg a worker held past it is an under-bill; on the "
         "parcel-path legs, a reader's charge and the parcel its pool grows by above "
         "`POOL_DEPTH`:\n\n"

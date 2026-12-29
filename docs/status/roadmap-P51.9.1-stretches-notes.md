@@ -8,9 +8,8 @@
 `runs/51.9.1-stretches/README.txt`, by hand and no figure, its rule and predictions written before the build. `trial.patch`
 beside it is the change as read: one binary, the copy or the stretches by its environment.
 
-**The readers**, by arithmetic (`seats.py`): workers seated at 24 jobs. 51.10's bill is unwritten, so two shapes bracket it:
-one bills a thread the dearer of a task and a parcel, the other a reader and a task apart. Each cell is the first, then the
-second.
+**The readers**, by arithmetic (`seats.py`): workers seated at 24 jobs, under two bills: one bills a thread the dearer of a
+task and a parcel, the other, which 51.10 took, a reader and a task apart. Each cell is the first, then the second.
 
 | Container | Copied | Stretches, by their own text | Stretches, by the buffers as they are |
 |---|---|---|---|
@@ -23,7 +22,7 @@ second.
   much as the long. The last column counts them over `c.sql.gz`, and bounds no other file.
 - **A reader apart from the others pins two edges a parcel**, about 60 MiB for 28, and by that bound seats fewer at 1 and
   2 GiB in both shapes.
-- **At 1 GiB the first shape's copy fits by less than 1 MiB**, so a term added to 51.10's bill can close that gap. The last
+- **At 1 GiB the first shape's copy fits by less than 1 MiB**, so a term added to the bill can close that gap. The last
   column's at 2 GiB does not turn on it.
 
 **The walls**, at the data level, the copy's median and then the stretches':
@@ -50,8 +49,4 @@ second.
 ## What the next slices inherit
 
 - **51.9.2 and 51.9.3** wait for nothing here.
-- **51.10**: a parcel is one slot, so a reader is billed a parcel and a read. `seats.py` works out what gzip's bill seats in
-  both shapes at any allowance: three parcels ahead, 1 GiB holds one or two readers beside the pass's thread, and one ahead
-  adds one in the second shape alone.
-- **51.10, the second shape seats fewer than today's bill does**, the text copied: at 24 jobs 8 for 9 in 2 GiB and 20 for
-  24 in 4 GiB (`seats.txt`). The first seats as many or more in all three.
+- **51.10**: a parcel is one slot, so a reader is billed a parcel and a read.

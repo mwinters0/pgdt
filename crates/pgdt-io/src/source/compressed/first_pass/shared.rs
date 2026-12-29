@@ -21,7 +21,7 @@ use super::named::Named;
 use super::pass::{Pass, Route, Served};
 use super::sizing::Sizing;
 use crate::kept::Kept;
-use crate::parallelism::{RowWork, WorkerMemory, worker_count};
+use crate::parallelism::{Parallelism, RowWork, WorkerMemory, worker_count};
 use crate::source::ByteRangeSource;
 use crate::source::compressed::parcels::DecodeBudget;
 use crate::source::compressed::{CompressedFileSource, short_read};
@@ -248,20 +248,27 @@ impl<C: PassCodec> Shared<C> {
         }
     }
 
-    /// How many tasks may run ahead of the frontier: its share, among the
-    /// passes running over its owner, of the workers the runs registered with
-    /// it afford together at a task's charge, but the one the frontier is; none
-    /// where none is registered, and no more than there are reaches past the
-    /// first.
+    /// How many tasks may run ahead of the frontier inside its reader's read: its
+    /// share, among the passes running over its owner, of the workers the runs
+    /// registered with it afford together at what they hold then, but the one the
+    /// frontier is; none where none is registered, and no more than there are
+    /// reaches past the first.
     pub(crate) fn ahead_tasks(&self) -> usize {
-        let task = WorkerMemory::per_worker(self.charges().1);
-        self.afforded(task).saturating_sub(1).min(self.reaches_ahead())
+        let passed = self.open_memory(self.budget.pool.slot_bytes(), RowWork::Passed);
+        self.afforded(passed).saturating_sub(1).min(self.reaches_ahead())
     }
 
-    /// How many workers holding `memory` the runs registered afford, for each
-    /// first pass running.
+    /// How many workers holding `memory` the runs registered afford in each first
+    /// pass's share of their count and their budget.
     pub(super) fn afforded(&self, memory: WorkerMemory) -> usize {
-        worker_count(self.holdings.together(), memory) / self.holdings.passes().max(1)
+        let (runs, passes) = (self.holdings.together(), self.holdings.passes().max(1));
+        let jobs = runs.jobs() / passes;
+        match runs.memory_bytes() {
+            Some(budget) if jobs > 0 => {
+                worker_count(Parallelism::workers(jobs, budget / passes as u64), memory)
+            }
+            _ => jobs,
+        }
     }
 
     /// How many reaches past the first a task could be on.
@@ -269,39 +276,15 @@ impl<C: PassCodec> Shared<C> {
         usize::try_from(self.sizing.reaches - 1).unwrap_or(usize::MAX)
     }
 
-    /// What the pass holds besides its tasks, and what a task ahead holds: a
-    /// fetched file's download adds its pieces to each, a local file's nothing.
-    pub(super) fn charges(&self) -> (u64, u64) {
-        let download = self.download_bytes();
-        (self.sizing.pass_bytes + download, self.sizing.task_bytes + download)
-    }
-
-    /// What a fetched file's download holds a worker
-    /// ([`Sizing::download_bytes`]), a local file having none.
-    fn download_bytes(&self) -> u64 {
-        #[cfg(any(feature = "http", test))]
-        let download = if self.download.is_some() { self.sizing.download_bytes } else { 0 };
-        #[cfg(not(any(feature = "http", test)))]
-        let download = 0;
-        download
-    }
-
     /// **What the workers doing `work` hold while the stream is open**, each
     /// reading `chunk` bytes at a time.
     ///
-    /// **A local pass of one decode is billed once**, its decodes and the skip
-    /// scratch, its windows being on disk: with the parcels it keeps ahead and
-    /// a parcel for each reader where the rows are recorded, and elsewhere, the
-    /// pass filing nothing, with a chunk for each
-    /// (`docs/design/decisions.md`, "D344").
-    ///
-    /// **A pass that runs tasks bills each worker alike**, the larger of the
-    /// whole pass and a task ([`Sizing::each`]): what one holds running and
-    /// waiting for the frontier, the pass's own inside the first's. **A reader of
-    /// rows it records gives back its parcel and its read as it parks**, the tasks
-    /// staying the pass's (`docs/design/decisions.md`, "D346"). The
-    /// frontier's decode alone is the one no floor shrinks
-    /// ([`Sizing::decoder_bytes`]; "D288").
+    /// **A local pass is billed once**, its decodes and the skip scratch, its
+    /// windows being on disk: with the parcels it keeps ahead and a parcel for each
+    /// reader where the rows are recorded, and elsewhere, the pass filing nothing,
+    /// with a chunk for each; and the tasks it runs ahead beside either
+    /// (`docs/design/decisions.md`, "D344"). The frontier's decode alone is the one
+    /// no floor shrinks ([`Sizing::decoder_bytes`]; "D288").
     ///
     /// Deficiency register: `deficiency: KD235` — a fetched zstd or lz4 file
     /// bills each worker a stated count names the whole pass and its download's
@@ -310,36 +293,33 @@ impl<C: PassCodec> Shared<C> {
     /// again after its pass would do it inside one reader's budget. **(b) owned
     /// by P51**, slice 51.11, which files its parcels.
     pub(super) fn open_memory(&self, chunk: usize, work: RowWork) -> WorkerMemory {
-        let each = self.sizing.each();
-        let memory = if self.is_fetched() || each.is_some() {
-            let each = each.unwrap_or(self.sizing.pass_bytes);
-            let memory = WorkerMemory::per_worker(each + self.download_bytes());
-            match work {
-                RowWork::Recorded if !self.is_fetched() => {
-                    memory.lending(self.filing(chunk).bytes_per_worker())
-                }
-                _ => memory,
-            }
-        } else {
-            match work {
-                RowWork::Recorded => self.filing(chunk),
-                RowWork::Passed | RowWork::Replayed => {
-                    WorkerMemory::one_pass(self.sizing.pass_bytes, chunk as u64)
-                }
+        let local = || match work {
+            RowWork::Recorded => self.filing(chunk),
+            RowWork::Passed | RowWork::Replayed => {
+                WorkerMemory::one_pass(self.sizing.pass_bytes, chunk as u64)
+                    .running(self.sizing.tasks())
             }
         };
+        #[cfg(any(feature = "http", test))]
+        let memory = match self.download {
+            Some(_) => WorkerMemory::per_worker(self.sizing.each() + self.sizing.download_bytes),
+            None => local(),
+        };
+        #[cfg(not(any(feature = "http", test)))]
+        let memory = local();
         memory.decoding(self.sizing.decoder_bytes)
     }
 
-    /// What the pass and its readers hold where it files parcels ahead of them,
-    /// each reading `chunk` bytes at a time and an entry's read its archive's
-    /// frame beside.
+    /// What the pass, its tasks and its readers hold where it files parcels ahead
+    /// of them, each reading `chunk` bytes at a time and an entry's read its
+    /// archive's frame beside.
     pub(super) fn filing(&self, chunk: usize) -> WorkerMemory {
         let read = match self.named.stream() {
             Some(_) => self.holdings.dump().entry_charge().beside(chunk),
             None => chunk,
         };
         WorkerMemory::filing(self.sizing.pass_bytes, self.ahead.slot as u64, read as u64)
+            .running(self.sizing.tasks())
     }
 
     /// Whether the stream is a fetched object's.

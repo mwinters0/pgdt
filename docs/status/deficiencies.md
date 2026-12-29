@@ -434,13 +434,6 @@ than reading as a phase nobody has sliced.
   **(c) unowned**; promoted by such a file met, or a decode's events checked
   against its bound. Detail: `crates/pgdt-gzip-seek/src/reach.rs`.
 
-- **KD157** — an open gzip file's one partition is priced one decode and the skip
-  scratch, where a pass read behind its frontier holds two, so a plan over it may
-  seat more sub-streams than its budget holds. **(c) unowned**; promoted by a
-  reading of a cold `.gz` query's resident under a tight `--memory`, or by
-  whatever bills that pass what it holds. Detail:
-  `crates/pgdt-io/src/source/compressed/first_pass/ahead.rs`.
-
 - **KD158** — a `--load-via-partition-root` dump's partitions refuse under
   their own names, and every partitioned table below its root refuses read
   with its descendants, the rows being written through the root and routed
@@ -814,14 +807,14 @@ than reading as a phase nobody has sliced.
 
 - **KD262** — a block's piece out past the width over a compressed file, its
   reader freed while it waits for its last line, holds that line, up to a read
-  chunk, and no charge bills it. **(b) owned by P51**, slice 51.10. Detail:
+  chunk, and no charge bills it. **(b) owned by P51**, slice 51.10.1. Detail:
   `crates/pgdt-mapping/src/interior.rs`.
 
 - **KD263** — where that last line runs past its neighbour's first parcel, or
   that parcel was dropped before the line was read ("D342"), the piece out past
   the width can decode one itself, one decode more than the readers billed, so a
   dump can hold a parcel and a decoder past its bill. **(b) owned by P51**,
-  slice 51.10. Detail: `crates/pgdt-mapping/src/interior.rs`.
+  slice 51.10.1. Detail: `crates/pgdt-mapping/src/interior.rs`.
 
 - **KD264** — a `COPY` block read again is read a whole chunk at a time past the
   end its map states, so a back-fill of a dump of blocks far shorter than a read

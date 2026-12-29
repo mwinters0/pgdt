@@ -293,13 +293,13 @@ mapping readers at the slots, which builds that ceiling in. Evidence: `reserve`,
 ### D344 A first pass is billed once, its parcels ahead with it, and each worker beside it a parcel and a read
 A mapping pass runs one first pass at a time, so its bill (`WorkerMemory`) is that pass once: two decodes, scratch, and,
 past one worker, the parcels it keeps ahead (`PARCELS_AHEAD`) and a read's own buffer; and each worker beside it, a
-parcel and the buffer a read crossing out of one is joined in. A source is asked with what a run does with its rows
-(`RowWork`): one neither gathering nor checking them files nothing ahead; an archive's replay runs a pass a reader. The
-carve, the open stream's advice and what `runs_ahead` asks of the budget are one formula, so a pass runs ahead from two
-workers where the carve affords the second. A park lends no parcel ahead. Why: a pass a worker billed what nothing holds
-and hid what is. Rejected: one reader billed until several are seated, a back-fill reading in that budget (`KD267`).
-Left: a gzip file's, a task a worker; a fetched pass's (`KD235`). Code: `worker_memory.rs`, `EntryCharge::memory`.
-Evidence: `one_pass_is_billed_once_whatever_the_count`, `first_pass/tests/ahead.rs`.
+parcel and the buffer a read crossing out of one is joined in. Gzip's tasks are billed apart (`TasksAhead`), one for
+each worker but the pass's and one reader: a thread that scans leaves held what its task decoded. By its `RowWork`, a
+run neither gathering nor checking its rows files nothing ahead, and an archive's replay runs a pass a reader. The
+carve, the advice and `runs_ahead` are one formula. A park lends no parcel ahead and no task. Rejected: a pass a worker;
+one reader billed until several are seated, a back-fill reading in that budget (`KD267`); a thread billed the dearer of
+a task and a parcel. Left: a fetched pass's (`KD235`). Code: `worker_memory.rs`, `EntryCharge::memory`. Evidence:
+`one_pass_is_billed_once_whatever_the_count`, `first_pass/tests/ahead.rs`.
 
 ### D5 A wait is a permission the read loop grants
 `NeverWait` is the default and allocates past the budget. Only the interior split grants `MayWait` (`granting_wait`,

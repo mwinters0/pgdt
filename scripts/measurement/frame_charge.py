@@ -203,31 +203,6 @@ def frame_terms(frame: str) -> FrameTerms:
 # -- what a leg is billed ----------------------------------------------------
 
 
-#: `WorkerMemory`'s `PARCELS_AHEAD`, mirrored: how many parcels a first pass
-#: keeps decoded ahead of its readers.
-PARCELS_AHEAD = 3
-
-#: A first pass's parcel slot at the shipped spacing, `parcel_slot`
-#: (`first_pass/filing.rs`), mirrored: the spacing and how far past it one goes.
-FIRST_PASS_PARCEL_SLOT = gzip_charge.LIBRARY_GZIP_SPACING + (4 << 20)
-
-
-def frame_first_pass_charge(jobs: int, pass_bytes: int, gathers: bool = False) -> int:
-    """What the budget rule charges `jobs` workers of a frame's first pass
-    holding `pass_bytes`: the pass once, one of them its own, and the read of
-    each beside it. Where its rows are gathered, which has it decode ahead from
-    two workers, the parcels it keeps ahead and a read's own buffer once
-    besides, and a parcel for each worker beside it
-    (`docs/design/decisions.md`, "D344").
-
-    `FirstPass::default_worker_memory`, mirrored, over a local file."""
-    beside = jobs - 1
-    if not gathers or beside == 0:
-        return pass_bytes + beside * memory_model.LIBRARY_CHUNK_BYTES
-    once = pass_bytes + memory_model.LIBRARY_CHUNK_BYTES + PARCELS_AHEAD * FIRST_PASS_PARCEL_SLOT
-    return once + beside * (FIRST_PASS_PARCEL_SLOT + memory_model.LIBRARY_CHUNK_BYTES)
-
-
 #: `QueryOptions::default`'s `max_source_span` (`pgdt-query`'s `options.rs`),
 #: mirrored: the span a query's reader holds through its batch, charged in
 #: full beside one reader of a source retaining by the read chunk, as a first
@@ -237,11 +212,11 @@ QUERY_SOURCE_SPAN = 64 << 20
 
 def frame_cold_query_charge(pass_bytes: int) -> int:
     """What a cold `query`'s replay is billed through a frame's first pass
-    still open: one reader, the pass's charge (`frame_first_pass_charge`),
+    still open: one reader, the pass's charge (`gzip_charge.one_pass_charge`),
     and the span its batch pins (`QUERY_SOURCE_SPAN`). Its settle is billed
     the pass alone; the replay's is the larger bill, carved once the settle is
     done (`docs/design/decisions.md`, "D85")."""
-    return frame_first_pass_charge(1, pass_bytes) + QUERY_SOURCE_SPAN
+    return gzip_charge.one_pass_charge(1, pass_bytes) + QUERY_SOURCE_SPAN
 
 
 def frame_parcel_reader_bytes(parcel: int, decode: int) -> int:

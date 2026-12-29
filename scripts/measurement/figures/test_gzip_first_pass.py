@@ -149,27 +149,32 @@ class GzipFirstPass(unittest.TestCase):
 
     def test_the_budget_affords_the_widest_row_at_either_reach(self):
         # `Parallelism::fit` solves the count against the budget and
-        # `margin_allowance` both, a worker charged a task; `PARALLEL_BUDGET`'s
-        # 2 GiB affords fewer than twenty-four at the shipped reach, which would
-        # clamp the top rows silently were the run's own count not checked too.
-        # So `gzip-resident`, whose top row is twenty-four, states this budget
-        # too.
-        def afforded(budget: int, reach: int) -> int:
+        # `margin_allowance` both; `PARALLEL_BUDGET`'s 2 GiB affords fewer than
+        # twenty-four at the shipped reach, which would clamp the top rows
+        # silently were the run's own count not checked too. So
+        # `first-parse-readers` and `gzip-resident`, whose top row is
+        # twenty-four and whose passes gather, state this budget too. The
+        # shipped allocator's `RETAINED_BOUND` comes off the margin besides.
+        retained = 320 << 20
+        self.assertIn(
+            f"pub const RETAINED_BOUND: u64 = {retained >> 20} << 20;",
+            (config.REPO / "crates/pgdt/src/alloc.rs").read_text(),
+        )
+
+        def affords(budget: int, reach: int, gathers: bool) -> bool:
             allowance = memory_model.stated_allowance(budget)
             ceiling = (allowance // 100) * (
                 100 - memory_model.LIBRARY_MEMORY_MARGIN_PERCENT
-            ) - memory_model.LIBRARY_MEMORY_UNPOOLED_BOUND
-            per_worker = max(gzip_charge.gzip_pass_bytes(), gzip_charge.gzip_task_bytes(reach))
-            return min(budget, ceiling) // per_worker
+            ) - memory_model.LIBRARY_MEMORY_UNPOOLED_BOUND - retained
+            billed = gzip_charge.gzip_first_pass_charge(shapes.GZPASS_LOGICAL, 1 << 30, gathers, reach)
+            return billed <= min(budget, ceiling)
 
         for reach in (gzip_charge.GZIP_REACH, leg_binaries.GZPASS_REACH_BYTES):
-            with self.subTest(reach=reach):
-                self.assertGreaterEqual(
-                    afforded(shapes.GZPASS_BUDGET, reach), shapes.GZPASS_LOGICAL
-                )
-        self.assertLess(
-            afforded(shapes.PARALLEL_BUDGET, gzip_charge.GZIP_REACH), shapes.GZPASS_LOGICAL
-        )
+            for gathers in (False, True):
+                with self.subTest(reach=reach, gathers=gathers):
+                    self.assertTrue(affords(shapes.GZPASS_BUDGET, reach, gathers))
+                    self.assertFalse(affords(4 << 30, reach, True), "a GiB less does not")
+        self.assertFalse(affords(shapes.PARALLEL_BUDGET, gzip_charge.GZIP_REACH, False))
         self.assertEqual(
             shapes.GZPASS_MEMORY,
             f"{(shapes.GZPASS_BUDGET + shapes.PARALLEL_HEADROOM) // config.GIB}g",

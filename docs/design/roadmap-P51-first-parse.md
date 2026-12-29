@@ -301,8 +301,9 @@ uses it. **Slice 1 exists to produce evidence**, and slices 13 and 14 are the tw
 9. **Gzip**: the fold over a gzip dump, its workers dividing themselves. Then 51.9.1, **a task's text handed on uncopied**,
    read, the copy kept by its reading ("D347"); 51.9.2, **a directory's `.gz` entry**, shared as a dump is; and 51.9.3,
    **the reach**, a rename.
-10. **Counts and the rest of the bill**: the ceiling, gzip's pass, a piece out past the width; where each codec's bill leaves
-    a run one worker, worked out; and a run its budget holds to one reader saying so.
+10. **Gzip's first pass billed what it holds**, a dump's and an entry's, a file of one reach among them; and where each
+    codec's bill leaves a run one worker, worked out. Then 51.10.1, **a piece out past the width billed**; 51.10.2, **the
+    ceiling**; and 51.10.3, **a run its budget holds to one reader saying so**.
 11. **A fetched source under a stated count.**
 12. **The figure re-taken**, one build: the archive's trigger read.
 13. **The sitting and its reading.**

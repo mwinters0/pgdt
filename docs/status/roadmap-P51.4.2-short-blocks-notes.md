@@ -28,7 +28,7 @@ By hand and in no figure, `runs/51.4.2-short-blocks/`: `README.txt` holds each p
   so nothing was freed, and the piece before it decoded a second copy for its last line. A dropped parcel still viewed
   is found by a claim instead (`Retention::viewed`), in a query's reads as in a fold's. With 24 copies of the test at
   once, 2 runs of 4,000 pass the bill, and 23 of 4,000 on the tree this slice found (`alive-built.log`): that test can
-  fail on a loaded machine, less often than it could. What is left is taken for `KD263`, 51.10's, and was not traced.
+  fail on a loaded machine, less often than it could. What is left is taken for `KD263`, 51.10.1's, and was not traced.
 
 ## What no test holds
 

@@ -32,7 +32,7 @@ One driver, `run_region`, reads a block and a run (`interior.rs`, `Pieces`); a r
 - **51.8**: a run's piece answers its reader's read at the file's end as a block's does, and `run_ends_in_hand` lexes
   the chunk in hand alone.
 - **A run whose first line was carried in from an earlier chunk is not looked for in hand**, which costs it one read.
-- **51.10**: `KD262` and `KD263` are a run piece's too. Over a source declining the read on a reader's thread, two
+- **51.10.1**: `KD262` and `KD263` are a run piece's too. Over a source declining the read on a reader's thread, two
   readers hold one parcel more than they are billed.
 - **51.11**: over such a source, a fetched one's, a run holds no parcel and tells no place, so some are decoded again:
   the test allows three a pallet. A framed entry's piece there still tells its place, though it holds nothing.
