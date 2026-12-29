@@ -7,7 +7,7 @@ in its topic's file under `decisions/`, which opens with what the topic is and i
 index and the citation target: cite as `docs/design/decisions.md`, "D12". The rules, the caps and the meter included,
 are `docs/process.md`, "The decision register".
 
-<!-- decision-watermark: D347 -->
+<!-- decision-watermark: D348 -->
 
 ## I/O, memory and parallelism
 [`decisions/io.md`](decisions/io.md)
@@ -288,6 +288,7 @@ are `docs/process.md`, "The decision register".
 - **D185** A replay enters an `INSERT` run at its first statement or a checkpoint, its written rows copied into its batch
 - **D52** The worker is fused, a block's pieces fold as they finish, and the earliest failing piece is the error
 - **D340** A piece counts against the width until its own rows are read, over a source cut at its pallets
+- **D348** A piece past its own rows draws on the run's ledger for a decode it makes there, with its line
 - **D341** A block is widened by one piece a fold, entered at the width where its end is stated, or left to its reader
 - **D199** A run is offered whole at its start, read alone until a statement keeps its layout, then folded as a block is
 - **D93** A dynamic filter's rows are evaluated only under `pgdump.dynamic_filter_rows`, off by default; its state is read at each group entered and each chunk

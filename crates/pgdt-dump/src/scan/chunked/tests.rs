@@ -1,9 +1,9 @@
 use super::*;
 use crate::insert::DeclaredColumn;
 use crate::scan::{Row, StreamedRow};
-use pgdt_core::LineOf;
 use pgdt_core::internal::{BareNumber, BitString};
-use pgdt_io::{ByteRangeSource, OwnedSource, Ownerless, ParcelHold};
+use pgdt_core::{LINE_BOUND, LineOf};
+use pgdt_io::{ByteRangeSource, OwnedSource, Ownerless, ParcelHold, SCAN_CHUNK_DEFAULT_SIZE_BYTES};
 use std::sync::Arc;
 
 /// What [`drive`] saw: the events rendered as text, the high-water mark of
@@ -41,7 +41,7 @@ fn feed_all(
 }
 
 fn options(chunk_size: usize) -> ReadOptions {
-    ReadOptions { chunk_size_bytes: chunk_size, ..ReadOptions::default() }
+    ReadOptions::default().with_chunk_size(chunk_size)
 }
 
 /// Drive [`ChunkedScanner`] over `file` in `chunk_size` pieces.
@@ -188,7 +188,7 @@ fn a_line_many_chunks_long_is_scanned_once() {
 
 /// `chunk_size`'s reads, each line held to `bound`.
 fn bounded(chunk_size: usize, bound: usize) -> ReadOptions {
-    ReadOptions { line_bound: bound, ..options(chunk_size) }
+    with_line_bound(options(chunk_size), bound)
 }
 
 /// **A line is refused exactly where it is longer than the bound, its

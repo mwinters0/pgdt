@@ -73,6 +73,34 @@ fn decode_of(
     decoding.land(DecodedParcel { slot: cache.slot(len), len })
 }
 
+/// **A read's parcels are at hand where a claim of each would decode none**:
+/// retained, dropped and still viewed, or another's to decode now, and kept so while
+/// they are held, no read counted by asking.
+#[test]
+fn a_parcel_at_hand_is_one_no_claim_would_decode() {
+    let (cache, stream) = (deep(), index());
+    let asked = |parcels| cache.at_hand(&stream, parcels);
+    assert!(asked(0..1).is_none(), "never decoded");
+    assert!(asked(3..3).is_some(), "a read of nothing decodes none");
+    drop(decode(&cache, &stream, 0));
+    assert!(asked(0..1).is_some() && asked(0..2).is_none(), "retained, and one that is not");
+
+    let Claim::Decode(decoding) = cache.claim(&stream, 1) else { panic!("a miss decodes") };
+    assert!(asked(0..2).is_some(), "another's to decode now");
+    drop(decoding);
+    assert!(asked(1..2).is_none(), "and given up by it");
+
+    // Dropped from the list while it is held, and gone once it is not.
+    let held = asked(0..1).expect("retained");
+    let others = |from: usize| (from..from + 4).for_each(|at| drop(decode(&cache, &stream, at)));
+    others(2);
+    assert!(!retained(&cache, &stream).contains(&0), "dropped from the list");
+    assert!(matches!(cache.claim(&stream, 0), Claim::Hit(_)), "no claim decodes it");
+    drop(held);
+    others(6);
+    assert!(asked(0..1).is_none());
+}
+
 /// **A miss on a block another reader is decoding waits for that decode
 /// rather than repeating it**, and is handed the very block the decoder
 /// lands; once landed, the block is a retained hit.

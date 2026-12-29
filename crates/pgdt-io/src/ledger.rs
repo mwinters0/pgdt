@@ -42,6 +42,13 @@
 //! fit, it is admitted once they have, or once none is left reading to ask
 //! (`docs/design/decisions.md`, "D163").
 //!
+//! **A reader may hold a decode beside its line** ([`Holder::hold_beside`]), one no
+//! reader's term was carved for: drawn as part of its line's draw, so given up,
+//! waited for and admitted with it, and never behind it — a draw of its own would
+//! wait on an earlier line that waits on the line it is drawn beside. The floor is
+//! the line's alone: one reader's term, which it is carved past, holds that
+//! reader's decode (`docs/design/decisions.md`, "D348").
+//!
 //! **A ledger without limit** ([`Ledger::unlimited`]) meets every draw at once:
 //! where no allowance was found nothing is carved to wait on, and nothing is
 //! refused.
@@ -285,7 +292,7 @@ impl Ledger {
             state.readers.join(id);
             id
         });
-        Holder { ledger: self.clone(), id, line: None, held: 0 }
+        Holder { ledger: self.clone(), id, line: None, held: 0, beside: 0 }
     }
 
     /// How many of its readers are parked now: none without limit.
@@ -345,6 +352,9 @@ pub struct Holder {
     /// The start of the line it draws for.
     line: Option<Position>,
     held: u64,
+    /// What each of its draws is for besides its line
+    /// ([`Holder::hold_beside`]).
+    beside: u64,
 }
 
 impl Holder {
@@ -388,6 +398,35 @@ impl Holder {
     /// (`docs/design/decisions.md`, "D281"): its answer is handed to
     /// [`settle`](Self::settle) before the holder draws again.
     pub fn begin(&mut self, start: Position, charge: NonZeroU64) -> Draw {
+        self.begin_for(start, charge.get(), charge.saturating_add(self.beside))
+    }
+
+    /// [`begin`](Self::begin) for what it holds beside a line
+    /// ([`hold_beside`](Self::hold_beside)), its line at `start` holding nothing
+    /// past its chunk: `None` where it holds nothing beside one either.
+    pub fn begin_beside(&mut self, start: Position) -> Option<Draw> {
+        let beside = NonZeroU64::new(self.beside)?;
+        Some(self.begin_for(start, 0, beside))
+    }
+
+    /// **From its next draw on, hold `bytes` beside its line**, whichever line that
+    /// is, until it is dropped: what a decode of its reader's own holds, which no
+    /// reader's term does, drawn before the decode is begun. A reader holding it
+    /// draws for each chunk, one of no line past it too
+    /// ([`begin_beside`](Self::begin_beside)), so a line earlier in the file has it
+    /// given up as a line is.
+    pub fn hold_beside(&mut self, bytes: u64) {
+        self.beside = bytes;
+    }
+
+    /// What each of its draws is for besides its line.
+    pub fn beside(&self) -> u64 {
+        self.beside
+    }
+
+    /// A draw of `charge` for the line at `start`, `line` of it what the floor
+    /// holds.
+    fn begin_for(&mut self, start: Position, line: u64, charge: NonZeroU64) -> Draw {
         if self.line.as_ref() != Some(&start) {
             self.release();
             self.line = Some(start.clone());
@@ -398,6 +437,7 @@ impl Holder {
             wait: self.ledger.shared.clone().map(|shared| Wait {
                 shared,
                 key: (start, self.id),
+                line,
                 settled: false,
             }),
             charge,
@@ -466,7 +506,7 @@ impl Holder {
         }
     }
 
-    /// What its line holds.
+    /// What its line holds, and what is beside it.
     pub fn held(&self) -> u64 {
         self.held
     }
@@ -627,6 +667,8 @@ impl std::future::Future for Draw {
 struct Wait {
     shared: Arc<Shared>,
     key: Key,
+    /// What of its charge is the line's own, which the floor bounds.
+    line: u64,
     settled: bool,
 }
 
@@ -636,7 +678,7 @@ impl Wait {
         let poll = self.shared.lock().poll_draw(
             &self.shared.limits,
             &self.key,
-            charge,
+            (self.line, charge),
             cx.waker(),
             &mut woken,
         );
@@ -670,7 +712,7 @@ impl Drop for Wait {
 }
 
 impl State {
-    /// Admit `key`'s line to `charge` in all, give its draw up where it was
+    /// Admit `key`'s line to `charge` in all, `own` of it the line's, give its draw up where it was
     /// asked to, or leave it waiting — asking later lines to give theirs up
     /// where it is the earliest waiting, and the latest readers to park where
     /// it is alone past the capacity — gathering into `woken` the waiters
@@ -679,7 +721,7 @@ impl State {
         &mut self,
         limits: &Limits,
         key: &Key,
-        charge: NonZeroU64,
+        (own, charge): (u64, NonZeroU64),
         waker: &Waker,
         woken: &mut Vec<Waker>,
     ) -> Poll<Admission> {
@@ -698,7 +740,7 @@ impl State {
             (line.wants, line.waker) = (None, None);
             return Poll::Ready(Admission::Held);
         }
-        if charge > limits.floor.holds {
+        if own > limits.floor.holds {
             // Never admitted, however long it waited: what it holds is its
             // holder's to return, and a later line may have waited on it.
             (line.wants, line.waker) = (None, None);

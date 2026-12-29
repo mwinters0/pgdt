@@ -14,6 +14,8 @@ use pgdt_model::{BlockRecord, DataBlock, FileLine, SpanBody};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
+mod past_own;
+
 /// A cancellation already asked for, so the scan under it stops at its
 /// first poll rather than at a moment a test would have to arrange.
 fn cancelled() -> CancellationToken {
@@ -1284,7 +1286,7 @@ async fn a_worker_reads_a_line_longer_than_a_read_once() {
     let options = scheduled(&source.inner, 2);
     let (scans, read) = scan_partition(
         &reads(&file, &options, &Ledger::unlimited(), &CancellationToken::new(), text.len() as u64),
-        PartitionRead::Chunked,
+        (PartitionRead::Chunked, None),
         PieceEntry::RowStart,
         (&Position::in_file(0), data_offset..data_offset + 16),
         Extent::Exact(text.len() as u64),
@@ -1318,7 +1320,7 @@ async fn a_piece_inside_a_line_reads_its_own_range_alone() {
     let limit = start + 64;
     let (scans, read) = scan_partition(
         &reads(&file, &options, &Ledger::unlimited(), &CancellationToken::new(), text.len() as u64),
-        PartitionRead::Chunked,
+        (PartitionRead::Chunked, None),
         PieceEntry::Resync,
         (&Position::in_file(0), start..limit),
         Extent::Exact(text.len() as u64),
@@ -1370,7 +1372,7 @@ async fn a_worker_holds_a_line_to_the_bound_exactly() {
                     &CancellationToken::new(),
                     text.len() as u64,
                 ),
-                how.clone(),
+                (how.clone(), None),
                 PieceEntry::RowStart,
                 (&header, data_offset..end),
                 Extent::Exact(text.len() as u64),
@@ -1481,7 +1483,7 @@ async fn a_piece_reads_and_scans_every_chunk_on_one_thread() {
         let range = (&Position::in_file(0), block.data_offset..block.end_offset);
         let piece = scan_partition(
             &ctx,
-            PartitionRead::Chunked,
+            (PartitionRead::Chunked, None),
             PieceEntry::RowStart,
             range,
             Extent::Exact(size),
@@ -1606,7 +1608,8 @@ async fn a_run_piece_reads_and_scans_every_chunk_on_one_thread() {
         );
         let recorder = run.piece(start.line).expect("an opened run");
         let thread = ReaderThread::new(ctx.source, "a test's run piece");
-        let recording = run::read_piece(&ctx, &thread, piece, recorder, OwnRead(None));
+        let recording =
+            run::read_piece(&thread, piece, recorder, (ctx.ledger.holder(), None), OwnRead(None));
         let (recorded, jobs) = pgdt_io::internal::counting_jobs(recording).await;
         let end = recorded.1.unwrap();
         let arm = if source.blocking { "kept" } else { "declined" };
@@ -1645,7 +1648,8 @@ async fn a_run_piece_reads_and_scans_every_chunk_on_one_thread() {
         let at = (Position::in_file(start.offset), start.line);
         let cut = pgdt_dump::internal::ChunkedRunPiece::cut;
         let piece = cut(&entry, at, u64::MAX, ctx.extent, options.read);
-        let reading = run::read_piece(&ctx, &thread, piece, alone, OwnRead(None));
+        let reading =
+            run::read_piece(&thread, piece, alone, (ctx.ledger.holder(), None), OwnRead(None));
         let (read, jobs) = pgdt_io::internal::counting_jobs(reading).await;
         let end = read.1.unwrap();
         assert!(end.end.is_some(), "{arm}: the piece read alone reads to its run's end");
@@ -1686,7 +1690,7 @@ async fn a_piece_s_job_ends_on_a_draw_that_waits() {
     let range = (&Position::in_file(0), data_offset..size - 4);
     let piece = scan_partition(
         &ctx,
-        PartitionRead::Chunked,
+        (PartitionRead::Chunked, None),
         PieceEntry::RowStart,
         range,
         Extent::Exact(size),
@@ -1764,7 +1768,8 @@ async fn a_run_piece_s_job_ends_on_a_draw_that_waits() {
     );
     let recorder = run.piece(start.line).expect("an opened run");
     let thread = ReaderThread::new(ctx.source, "a test's run piece");
-    let recording = run::read_piece(&ctx, &thread, piece, recorder, OwnRead(None));
+    let recording =
+        run::read_piece(&thread, piece, recorder, (ctx.ledger.holder(), None), OwnRead(None));
     let (recorded, jobs) = pgdt_io::internal::waits_behind(
         recording,
         &ledger,
@@ -1794,7 +1799,8 @@ async fn a_run_piece_s_job_ends_on_a_draw_that_waits() {
     let at = (Position::in_file(start.offset), start.line);
     let cut = pgdt_dump::internal::ChunkedRunPiece::cut;
     let piece = cut(&entry, at, u64::MAX, ctx.extent, options.read);
-    let reading = run::read_piece(&ctx, &thread, piece, alone, OwnRead(None));
+    let reading =
+        run::read_piece(&thread, piece, alone, (ctx.ledger.holder(), None), OwnRead(None));
     let (read, jobs) = pgdt_io::internal::waits_behind(
         reading,
         &ledger,

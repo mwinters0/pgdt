@@ -65,9 +65,9 @@ use pgdt_model::{BlockAddress, FileLine, RowSyntax, RunCheckpoint, StandardStrin
 pub(crate) use self::chunked::scan_in;
 pub use self::chunked::{
     Absorbing, Begun, ChunkCarry, ChunkEvents, ChunkPass, ChunkedRunPiece, ChunkedScanner, Drawing,
-    FieldFold, GivenUp, Here, LineMapping, Passes, ReadOptions, ReadsChunks, RunChunk,
-    RunPieceEvents, ScanOptions, Scanned, StreamedLine, announce_read_loop, draw_absorbed,
-    draw_here, held_charge, line_rows, scan,
+    FieldFold, GivenUp, Here, LineMapping, Passes, PastOwn, ReadOptions, Reading, ReadsChunks,
+    RunChunk, RunPieceEvents, ScanOptions, Scanned, StreamedLine, announce_read_loop,
+    draw_absorbed, draw_here, draw_past_own, held_charge, line_rows, scan,
 };
 #[cfg(any(test, feature = "test-support"))]
 pub use self::chunked::{with_checkpoint_spacing, with_line_bound};

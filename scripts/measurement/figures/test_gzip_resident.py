@@ -36,10 +36,10 @@ class GzipResident(unittest.TestCase):
     FIGURE = "gzip-resident"
 
     #: What each leg's run said it billed, read off `scan started` by hand from
-    #: trial runs of `pgdt parse` under `GZPASS_BUDGET`'s allowance: the
-    #: first-pass legs on 2026-12-29 (`runs/51.10-gzip-bill/bills.sh`), the
-    #: BGZF leg's parcel path on 2026-10-27 (`runs/p15.18/trial-bills.sh`),
-    #: which a first pass's charge does not move. The mirror is held to these,
+    #: trial runs of `pgdt parse` under `GZPASS_BUDGET`'s allowance, on
+    #: 2026-12-29: `runs/51.10-gzip-bill/bills.sh`'s where nothing is gathered,
+    #: and `runs/51.10.1-piece-past-the-width/bills-first.txt`'s for the BGZF
+    #: leg's parcel path, whose bill has a line in it. The mirror is held to these,
     #: the bills a run states, as well as to the source. Every run resolved its
     #: row's count, and each first pass ran that many workers.
     STATED_BILLS = {
@@ -50,20 +50,20 @@ class GzipResident(unittest.TestCase):
         ("repeated_gz", 4): 366_111_227,
         ("repeated_gz", 24): 2_669_385_987,
         ("control_bgzf", 1): 102_987_776,
-        ("control_bgzf", 4): 185_168_384,
-        ("control_bgzf", 24): 1_237_000_704,
+        ("control_bgzf", 4): 186_216_960,
+        ("control_bgzf", 24): 1_238_049_280,
     }
-    #: What the same files' passes gathering statistics said they billed, on
-    #: the same day's runs: either file's, both having a reach for every task.
-    GATHERING_STATED = {1: 2_359_296, 4: 429_205_409, 24: 3_319_682_729}
+    #: What the same files' passes gathering statistics said they billed, in
+    #: `bills-first.txt` too: either file's, both having a reach for every task.
+    GATHERING_STATED = {1: 2_359_296, 4: 430_253_985, 24: 3_320_731_305}
     #: `control_gz`'s stored size on those runs, which decides it has reaches
     #: past its first.
     GZ_SIZE = 791_308_108
     #: What the indexed leg's strict parse said it billed, in its `resolved the
-    #: arrangement` line, read off trial runs on 2026-12-20
-    #: (`runs/measure-20261220T165101/raw.json`), and the largest parcel every
-    #: one of them solves to.
-    INDEXED_BILLS = {1: 103_291_644, 4: 185_700_153, 24: 1_240_571_153}
+    #: arrangement` line, read off trial runs on 2026-12-29
+    #: (`runs/51.10.1-piece-past-the-width/bills-parcel.txt`), and the largest
+    #: parcel every one of them solves to.
+    INDEXED_BILLS = {1: 103_291_644, 4: 186_748_729, 24: 1_241_619_729}
     INDEXED_PARCEL = 25_274_047
     #: Each first `parse` leg's stored size on those runs, and the plaintext the
     #: limit leg was generated from, `control`'s.

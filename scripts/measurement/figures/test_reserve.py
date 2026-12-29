@@ -1202,7 +1202,7 @@ class ChargeModelSection(unittest.TestCase):
         pooled = next(r for r in rows if "128 MiB blocks, `-m 512m`" in r)
         # `(POOL_DEPTH - 1) x 128 MiB`, named rather than left in the remainder.
         self.assertIn(formatting._fmt_budget_bytes(3 * (128 << 20)), pooled)
-        self.assertIn(formatting._fmt_budget_bytes(142.0 * config.MIB)[:5], pooled)
+        self.assertIn(formatting._fmt_budget_bytes(141.0 * config.MIB)[:5], pooled)
 
     def test_the_pool_term_is_billed_at_every_cell_of_each_block_size(self):
         # The column exists to keep the pool out of the remainder, and a table

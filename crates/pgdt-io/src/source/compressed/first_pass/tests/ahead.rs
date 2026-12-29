@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use crate::partition::Placed;
 use crate::source::RegisteredRun;
-use crate::source::compressed::parcels::{Claim, DecodedParcel};
+use crate::source::compressed::parcels::{Claim, DecodedParcel, ParcelKey};
 use crate::source::compressed::{Codec, CompressedFileSource};
 use crate::source::holdings::Scanning;
 use crate::test_support::{bare_holdings, xz_compress, xz_test_payload};
@@ -374,6 +374,59 @@ async fn a_pass_keeps_what_a_fold_stands_in() {
                 let kept = stream.read.load(Ordering::Relaxed) == before;
                 assert_eq!(kept, hinted, "{what}");
             }
+        }
+    }
+}
+
+/// **Text its parcels are gone from is read again by the pass's one decode behind its
+/// frontier**, whichever readers come for it at once, into the read alone: no parcel
+/// is filed of it, the pass is billed that decode beside the frontier's ("D344"), and
+/// an open stream's advice leaves a piece none to draw for ("D348").
+#[tokio::test(flavor = "multi_thread")]
+async fn text_no_parcel_holds_is_decoded_inside_the_pass_s_bill() {
+    let payload = lz4_test_payload();
+    for passes in Passes::all(&payload) {
+        let stream = passes.counted();
+        let pass = passes.over(&stream);
+        let (_registered, scanning) = gathering(&pass, 8);
+        pass.read_range(0, SLOT as usize).await.unwrap();
+        let advice = pass.partitions(0..u64::MAX, 30_000, 1 << 30);
+        assert!(advice.placing().is_some() && advice.decoded().is_none(), "{}", passes.codec);
+        let bill = advice.worker_memory();
+        assert!(bill.at(1) >= 2 * bill.decoder(), "{}: two decodes", passes.codec);
+        assert_eq!(advice.mapping_memory(30_000), bill, "{}: its line in it", passes.codec);
+        // Its rows gathered, the frontier goes no further.
+        drop(scanning);
+
+        let cache = &pass.holdings().decoding().parcels;
+        let other = another();
+        for parcel in 0..6 {
+            let Claim::Decode(decoding) = cache.claim(&other, parcel) else { panic!("a miss") };
+            let slot = cache.slot_among(SLOT as usize, 2);
+            drop(decoding.land(DecodedParcel { slot, len: 1 }));
+        }
+        // The parcel of the text read again below.
+        let filed = || {
+            let retention = cache.retention.lock().unwrap();
+            let others = |key: &ParcelKey| {
+                key.is(&ParcelKey { stream: (&other).into(), parcel: key.parcel })
+            };
+            retention.parcels.iter().any(|held| held.key.parcel == 0 && !others(&held.key))
+        };
+        assert!(!filed(), "{}: not dropped", passes.codec);
+        for again in 0..2 {
+            let decoded = stream.read.load(Ordering::Relaxed);
+            let read = |at: usize| {
+                let pass = pass.clone();
+                tokio::spawn(async move { (at, pass.read_range(at as u64, 900).await.unwrap()) })
+            };
+            for read in (0..8).map(|reader| read(1000 * reader)).collect::<Vec<_>>() {
+                let (at, read) = read.await.unwrap();
+                assert!(read[..] == payload[at..at + 900], "{} at {at}", passes.codec);
+            }
+            let what = format!("{}, again: {again}", passes.codec);
+            assert!(stream.read.load(Ordering::Relaxed) > decoded, "{what}: no decode");
+            assert!(!filed(), "{what}: filed");
         }
     }
 }

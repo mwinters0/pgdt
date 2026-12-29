@@ -6,8 +6,8 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use crate::parallelism::WorkerMemory;
-use crate::partition::{PartitionRead, Partitioning, RetainedUnit};
+use crate::parallelism::{RowWork, WorkerMemory};
+use crate::partition::{AtHand, Decoded, Decodes, PartitionRead, Partitioning, RetainedUnit};
 use crate::source::SCAN_CHUNK_DEFAULT_SIZE_BYTES;
 use crate::source::pool::POOL_DEPTH;
 
@@ -91,12 +91,18 @@ impl StreamCost {
     }
 
     /// [`StreamCharge::worker_memory`]'s answer, the decode no floor shrinks
-    /// stated (`docs/design/decisions.md`, "D288"): `None` where the stream has
-    /// no parcel.
-    pub(in crate::source) fn worker_memory(self, chunk_bytes: u64) -> Option<WorkerMemory> {
+    /// stated (`docs/design/decisions.md`, "D288"), and the line a mapping pass's
+    /// piece past its width carries, where its readers do such `work`: `None`
+    /// where the stream has no parcel.
+    pub(in crate::source) fn worker_memory(
+        self,
+        chunk_bytes: u64,
+        work: RowWork,
+    ) -> Option<WorkerMemory> {
         let parcel = self.parcel?;
         let reader = StreamCharge::reader_bytes(parcel, chunk_bytes, self.decode_bytes);
         let memory = WorkerMemory::per_worker(reader).pooling(parcel as u64, POOL_DEPTH);
+        let memory = if work.maps() { memory.carrying(chunk_bytes) } else { memory };
         Some(memory.decoding(self.decoder_bytes))
     }
 }
@@ -147,7 +153,7 @@ impl StreamCharge {
     /// *Rejected:* charging `2 × workers` plus a decaying floor
     /// (`docs/design/decisions.md`, "D4"; `parallel-peak-rss`).
     fn worker_memory(&self, chunk_bytes: u64) -> Option<WorkerMemory> {
-        self.cost.worker_memory(chunk_bytes)
+        self.cost.worker_memory(chunk_bytes, RowWork::Replayed)
     }
 
     /// Whether `budget` admits one such reader — the line that decides between
@@ -202,7 +208,7 @@ impl StreamCharge {
     // since the depth is a constant, and linear in whatever chunk the caller
     // announced. It is never *above* the stated budget unless one chunk is.
     // **(c) unowned**; closing it means a term held once whatever the count,
-    // which [`WorkerMemory`] has for a first pass alone.
+    // which [`WorkerMemory`] has for a first pass, and for a line past one reader.
     fn charged_chunk_bytes(&self) -> u64 {
         match self.budget.pool.announced_bytes() {
             Some(len) => len as u64,
@@ -215,7 +221,8 @@ impl StreamCharge {
     /// [`StreamCharge::worker_memory`] over that chunk and this source's decoder
     /// charge — the per-reader charge and the retention list shared beside
     /// it, as one shape, the decoder's own footprint stated as the decode no
-    /// floor shrinks (`docs/design/decisions.md`, "D288").
+    /// floor shrinks (`docs/design/decisions.md`, "D288") — and, of a mapping
+    /// pass, the line a piece out past its width carries ("D340").
     ///
     /// It composes the recommendation's shape
     /// ([`ByteRangeSource::default_worker_memory`](crate::ByteRangeSource::default_worker_memory));
@@ -224,9 +231,10 @@ impl StreamCharge {
     /// ([`partition_advice`]) builds the same shape from
     /// [`StreamCharge::reader_bytes`], which
     /// `the_recommendation_an_allowance_is_solved_against_is_the_scans_own_charge`
-    /// holds alike.
-    pub(super) fn parcel_worker_memory(&self, chunk: usize) -> Option<WorkerMemory> {
-        self.worker_memory(chunk as u64)
+    /// holds alike, a leader adding that line to its advice
+    /// ([`Partitioning::mapping_memory`]).
+    pub(super) fn parcel_worker_memory(&self, chunk: usize, work: RowWork) -> Option<WorkerMemory> {
+        self.cost.worker_memory(chunk as u64, work)
     }
 
     /// The parcel path, or `None` where a read goes through the
@@ -245,11 +253,11 @@ impl StreamCharge {
         self.affordable(self.charged_chunk_bytes(), largest).then_some(&self.budget.parcels)
     }
 
-    /// [`StreamCharge::parcel_worker_memory`] evaluated at one reader: one
+    /// [`StreamCharge::worker_memory`] evaluated at one reader: one
     /// statement of what the parcel path costs
     /// ([`ByteRangeSource::parcel_decode_bytes`](crate::ByteRangeSource::parcel_decode_bytes)).
     pub(super) fn parcel_decode_bytes(&self, chunk: usize) -> Option<u64> {
-        Some(self.parcel_worker_memory(chunk)?.at(1))
+        Some(self.worker_memory(chunk as u64)?.at(1))
     }
 
     /// How a range over `codec`'s file may be cut, read off the arm a read
@@ -261,21 +269,39 @@ impl StreamCharge {
     /// decides is which arm they are priced for.
     pub(super) fn partitions(
         &self,
-        codec: &dyn Codec,
+        codec: &Arc<dyn Codec>,
         range: Range<u64>,
         chunk: usize,
         budget: u64,
     ) -> Partitioning {
         let chunk_bytes = chunk as u64;
-        partition_advice(
+        let parcel = self.cost.parcel.filter(|_| self.affordable(chunk_bytes, budget));
+        let advice = partition_advice(
             || Starts {
                 parcels: codec.parcels().starts_inside(&range).to_vec(),
-                pallets: pallet_starts_inside(codec, range),
+                pallets: pallet_starts_inside(&**codec, range),
             },
-            self.cost.parcel.filter(|_| self.affordable(chunk_bytes, budget)),
+            parcel,
             chunk_bytes,
             self.cost.decode_bytes,
-        )
+        );
+        let Some(parcel) = parcel else { return advice };
+        let (codec, parcels) = (Arc::clone(codec), Arc::clone(&self.budget.parcels));
+        // A reader's charge but for the chunk it reads into.
+        let bytes = Self::reader_bytes(parcel, 0, self.cost.decode_bytes);
+        advice.decoding(Decoded::of(Arc::new(InMemory { codec, parcels }), bytes))
+    }
+}
+
+/// Which of one file's parcels the dump's cache holds ([`Decoded`]).
+struct InMemory {
+    codec: Arc<dyn Codec>,
+    parcels: Arc<ParcelCache>,
+}
+
+impl Decodes for InMemory {
+    fn at_hand(&self, range: Range<u64>) -> Option<AtHand> {
+        self.parcels.at_hand(&self.codec, self.codec.parcels().within(range))
     }
 }
 

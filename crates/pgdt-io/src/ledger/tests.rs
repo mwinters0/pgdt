@@ -101,6 +101,45 @@ fn a_draw_is_the_line_s_whole_charge_and_returned_on_release() {
     assert_eq!(ledger.drawn(), 0);
 }
 
+/// **What a reader holds beside its line is in each of its draws**, a line holding
+/// nothing past its chunk drawing for it alone, and is asked back and drawn again
+/// with the line; and none of it is what the floor refuses.
+#[test]
+fn what_is_held_beside_a_line_is_drawn_with_it() {
+    let floor = Floor { holds: 60, beside: 0, allowance: u64::MAX };
+    let ledger = Ledger::limited(100, floor, Terms::default(), Refusing::default());
+    let (mut a, mut b) = (ledger.holder(), ledger.holder());
+    assert!(b.begin_beside(at(10)).is_none(), "it holds nothing beside one");
+    b.hold_beside(50);
+    assert_eq!((b.beside(), b.held(), ledger.drawn()), (50, 0, 0), "nothing drawn yet");
+    assert_eq!(drawn_now(&mut b, 10, 40), Admission::Held);
+    assert_eq!((b.held(), ledger.drawn()), (90, 90));
+
+    // For a line of nothing: the earliest, admitted alone.
+    let woken = Woken::new();
+    let mut alone = b.begin_beside(at(20)).expect("it holds what is beside one");
+    let Poll::Ready(admission) = woken.poll(Pin::new(&mut alone)) else { panic!("it waited") };
+    b.settle(&alone, admission);
+    assert_eq!((admission, b.held(), ledger.drawn()), (Admission::Held, 50, 50));
+
+    // An earlier line's draw asks it back, and it waits for the two together.
+    assert_eq!(drawn_now(&mut b, 20, 30), Admission::Held);
+    let mut draw = a.begin(at(0), nonzero(60));
+    assert!(woken.poll(Pin::new(&mut draw)).is_pending());
+    assert_eq!(drawn_now(&mut b, 20, 30), Admission::GiveUp);
+    assert_eq!((b.held(), b.beside()), (0, 50));
+    let Poll::Ready(admission) = woken.poll(Pin::new(&mut draw)) else { panic!("it waits on") };
+    a.settle(&draw, admission);
+    let mut again = b.begin(at(20), nonzero(30));
+    assert!(woken.poll(Pin::new(&mut again)).is_pending(), "80 past 40 left");
+    drop(a);
+    let Poll::Ready(admission) = woken.poll(Pin::new(&mut again)) else { panic!("it waits on") };
+    b.settle(&again, admission);
+    assert_eq!(ledger.drawn(), 80);
+
+    assert!(matches!(drawn_now(&mut b, 20, 61), Admission::Refused(_)), "the line's alone");
+}
+
 /// **A draw past what is left waits**, and is woken and admitted once a line
 /// before it returns its draw.
 #[test]
@@ -455,7 +494,7 @@ fn parking(capacity: u64) -> Ledger {
 #[test]
 fn parking_leaves_a_pass_and_one_reader() {
     let filing = WorkerMemory::filing(50, 10, 1);
-    assert_eq!((filing.at(1), filing.at(2), filing.at(4)), (50, 92, 114));
+    assert_eq!((filing.at(1), filing.at(2), filing.at(4)), (50, 92, 115));
     let falls = |jobs, memory: WorkerMemory| {
         Terms::of(Parallelism::workers(jobs, memory.at(jobs)), Some(memory), 0).falls
     };
@@ -464,7 +503,7 @@ fn parking_leaves_a_pass_and_one_reader() {
     assert_eq!(falls(3, WorkerMemory::one_pass(50, 1)), [0, 1, 1]);
     // The tasks of a pass that runs them stay out, however many readers park.
     let tasks = filing.running(TasksAhead { taking: 7, each: 30, most: 9 });
-    assert_eq!((tasks.at(2), tasks.at(4)), (92, 114 + 7 + 60));
+    assert_eq!((tasks.at(2), tasks.at(4)), (92, 115 + 7 + 60));
     assert_eq!(falls(4, tasks), [0, 11, 22, 22]);
     assert_eq!(falls(3, tasks.plus_per_worker(5)), [0, 16, 16]);
     let passed = WorkerMemory::one_pass(50, 1).running(TasksAhead { taking: 7, each: 30, most: 9 });

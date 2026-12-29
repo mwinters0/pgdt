@@ -3,6 +3,7 @@
 //! zero-copy or copied into a read straddling it, and the one budget they are
 //! held under, its dump's owner's.
 
+use std::any::Any;
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Weak};
@@ -13,6 +14,7 @@ use tokio::sync::Notify;
 use pgdt_core::Result;
 
 use crate::parallelism::PARCELS_AHEAD;
+use crate::partition::AtHand;
 use crate::source::WaitPolicy;
 use crate::source::pool::{BufferPool, POOL_DEPTH, PooledBuffer};
 use crate::source::runs::Seats;
@@ -276,6 +278,19 @@ impl Retention {
         self.viewed.iter().find(|(dropped, _)| dropped.is(key)).and_then(|(_, at)| at.upgrade())
     }
 
+    /// What holds the parcel `key` names in memory, wherever a claim would find it
+    /// ([`ParcelCache::claim`]), and no read of it counted.
+    fn held(&self, key: &ParcelKey) -> Option<Arc<dyn Any + Send + Sync>> {
+        if let Some(held) = self.parcels.iter().find(|held| held.key.is(key)) {
+            return Some(Arc::clone(&held.what) as _);
+        }
+        if let Some((_, parcel)) = self.viewed.iter().find(|(dropped, _)| dropped.is(key)) {
+            return parcel.upgrade().map(|parcel| parcel as _);
+        }
+        let flight = self.decoding.iter().find(|held| held.key.is(key));
+        flight.map(|held| Arc::clone(&held.what) as _)
+    }
+
     /// **How many parcels of `stream` are still wanted**, those of them no read
     /// has come for first: of one a fold is reading, every one from where it
     /// stands on.
@@ -476,6 +491,16 @@ impl ParcelCache {
         let (taken, what) = (retention.stands_in(&key), Arc::clone(&flight));
         retention.decoding.push(Held { key: key.clone(), what, taken, unread: false });
         Claim::Decode(Decoding { cache: self, key, flight: Some(flight) })
+    }
+
+    /// What keeps in memory every one of `parcels` of the stream `index` is of, each
+    /// retained, still viewed or in flight, until it is dropped: `None` where a
+    /// [`claim`](Self::claim) of one would be its caller's to decode. **No read has
+    /// come for them by it**: what a drain drops first is as it was.
+    pub(super) fn at_hand(&self, index: &Arc<dyn Codec>, parcels: Range<usize>) -> Option<AtHand> {
+        let retention = self.retention();
+        let held = |parcel| retention.held(&ParcelKey { stream: index.into(), parcel });
+        parcels.map(held).collect::<Option<Vec<_>>>().map(AtHand::of)
     }
 
     /// **File `parcel`, decoded ahead of its readers**, as the one of `open`

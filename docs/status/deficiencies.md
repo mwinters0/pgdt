@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD268 -->
+rather than being deleted. <!-- deficiency-watermark: KD269 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -805,17 +805,6 @@ than reading as a phase nobody has sliced.
   `KD220`), by P58 attributing the query of 32 entries, or by a figure pricing
   the parse's. Detail: `crates/pgdt-io/src/source/compressed/parcels.rs`.
 
-- **KD262** — a block's piece out past the width over a compressed file, its
-  reader freed while it waits for its last line, holds that line, up to a read
-  chunk, and no charge bills it. **(b) owned by P51**, slice 51.10.1. Detail:
-  `crates/pgdt-mapping/src/interior.rs`.
-
-- **KD263** — where that last line runs past its neighbour's first parcel, or
-  that parcel was dropped before the line was read ("D342"), the piece out past
-  the width can decode one itself, one decode more than the readers billed, so a
-  dump can hold a parcel and a decoder past its bill. **(b) owned by P51**,
-  slice 51.10.1. Detail: `crates/pgdt-mapping/src/interior.rs`.
-
 - **KD264** — a `COPY` block read again is read a whole chunk at a time past the
   end its map states, so a back-fill of a dump of blocks far shorter than a read
   chunk reads it tens of times over, at one job as at several; over a fetched
@@ -842,3 +831,9 @@ than reading as a phase nobody has sliced.
   an `--inserts` dump takes as long as at one job. **(c) unowned**; promoted by a
   user's back-fill of a large `--inserts` dump. Detail:
   `crates/pgdt-mapping/src/backfill/run.rs`.
+
+- **KD269** — an `INSERT` run's last piece out can hold a decode past the run's
+  allowance, one at most, where a piece cut by a guess is read again at the front
+  meanwhile and the ledger's room is less than a decode. **(c) unowned**;
+  promoted by a reading that meets it, or a change to whom a line alone past the
+  room waits on ("D163"). Detail: `crates/pgdt-mapping/src/interior/run.rs`.

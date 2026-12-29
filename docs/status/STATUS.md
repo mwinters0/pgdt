@@ -160,9 +160,10 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
   a file of one reach among them, which is shared under a stated count as a longer one is; and the allowances at which
   each codec's bill seats fewer than three readers three parcels ahead, and more at one, worked out, 1 GiB among gzip's
   ("D344", "D295", [notes](roadmap-P51.10-gzip-bill-notes.md)).
-- [ ] **51.10.1** A block's or a run's piece out past the width billed what it holds: its line once a pass, and a decode
+- [x] **51.10.1** A block's or a run's piece out past the width billed what it holds: its line once a pass, and a decode
   of its own inside the run's allowance when it makes one, a run that makes none billed none. A test makes that decode
-  happen, over an indexed stream, and another that an open one's is billed already (`KD262`, `KD263`).
+  happen, over an indexed stream, and another that an open one's is billed already ("D340", "D348",
+  [notes](roadmap-P51.10.1-past-the-width-notes.md)).
 - [ ] **51.10.2** An open stream's unstated count, a dump's or an archive's entry's, a ceiling at the CPU quota where rows
   are gathered or checked, a reader seated as a parcel is ready for it. By default a directory of short `.gz` files, and a
   custom archive of short tables, are no slower than before it, past their reps' ranges. What a default parse keeps of

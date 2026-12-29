@@ -38,39 +38,36 @@ class ZstdResident(unittest.TestCase):
     #: `pgdt parse` built at `c1dd5634` on 2026-12-10
     #: (`runs/p18.7.4-probe/trial.sh`, its output beside it): a first pass's
     #: `scan started` and a strict parse's `resolved the arrangement`, every
-    #: run resolving its row's count; the lz4 file's parcel cells are theirs,
-    #: every parcel solving to its spacing exactly. The resumed pass's is
+    #: run resolving its row's count. The resumed pass's is
     #: `runs/p54.4-resume-probe/out-2.txt`'s, over the generated input,
     #: resumed at checkpoint 2. The cold query's are `runs/p18.7.6-probe/`'s
     #: `trial-control_zst_long_tail.txt`, its settle's `scan started` and its
     #: replay's `resolved the arrangement`, over `COLD_INPUT` as its generator
-    #: writes it. The zstd files' parcel cells, the binding share's (`share`)
-    #: among them, are `runs/p55.6-probe/out.txt`'s, built at `27daa3ec` over
-    #: the generated inputs, the `long` frame's parcel 24 MiB exactly, and the
-    #: binding share's `runs/p55.6-probe-2pct/out.txt`'s, of the same build:
-    #: every bill at 2% the default's. The passes gathering statistics are
-    #: `runs/51.7.1-one-pass/c.sql.{zst,lz4}.data.log`'s, over files of the same
-    #: windows, an lz4 pass being charged one decode whatever its blocks.
+    #: writes it. The parcel cells and the passes gathering statistics are of
+    #: 2026-12-29, over the generated inputs, in
+    #: `runs/51.10.1-piece-past-the-width/`: `bills-parcel.txt`, every parcel
+    #: solving to its spacing exactly, `bills-share.txt` for the binding share
+    #: (`share`), every bill at 2% the default's, and `bills-first.txt`.
     STATED_BILLS: dict[tuple[str, str, int], int] = {
         ("control_zst", "pass", 1): 20_780_530,
-        ("control_zst", "data", 4): 201_135_602,
-        ("control_zst", "data", 24): 809_309_682,
+        ("control_zst", "data", 4): 202_184_178,
+        ("control_zst", "data", 24): 810_358_258,
         ("control_zst", "parcel", 1): 112_069_369,
-        ("control_zst", "parcel", 4): 221_785_060,
-        ("control_zst", "parcel", 24): 1_456_539_480,
+        ("control_zst", "parcel", 4): 222_833_636,
+        ("control_zst", "parcel", 24): 1_457_588_056,
         ("control_zst", "share", 1): 112_069_369,
-        ("control_zst", "share", 4): 221_785_060,
-        ("control_zst", "share", 24): 1_456_539_480,
+        ("control_zst", "share", 4): 222_833_636,
+        ("control_zst", "share", 24): 1_457_588_056,
         ("control_zst_long", "pass", 1): 1_077_745_138,
         ("control_zst_long", "resumed", 1): 1_077_745_138,
         ("control_zst_long", "parcel", 1): 640_551_673,
-        ("control_zst_long", "parcel", 3): 1_770_660_075,
+        ("control_zst_long", "parcel", 3): 1_771_708_651,
         ("control_lz4_cli", "pass", 1): 36_176_168,
-        ("control_lz4_cli", "data", 4): 216_531_240,
-        ("control_lz4_cli", "data", 24): 824_705_320,
+        ("control_lz4_cli", "data", 4): 217_579_816,
+        ("control_lz4_cli", "data", 24): 825_753_896,
         ("control_lz4_cli", "parcel", 1): 111_280_132,
-        ("control_lz4_cli", "parcel", 4): 218_628_112,
-        ("control_lz4_cli", "parcel", 24): 1_437_597_792,
+        ("control_lz4_cli", "parcel", 4): 219_676_688,
+        ("control_lz4_cli", "parcel", 24): 1_438_646_368,
         ("control_zst_long_tail", "settle", 1): 1_077_745_138,
         ("control_zst_long_tail", "cold", 1): 1_144_854_002,
     }
@@ -383,7 +380,7 @@ class ZstdResident(unittest.TestCase):
         for gathers in (False, True):
             self.assertEqual(charge(1, 20 * mib, gathers), 20 * mib)
         self.assertEqual([charge(j, 20 * mib) // mib for j in (4, 24)], [23, 43])
-        self.assertEqual([charge(j, 20 * mib, True) // mib for j in (2, 4, 24)], [134, 192, 772])
+        self.assertEqual([charge(j, 20 * mib, True) // mib for j in (2, 4, 24)], [134, 193, 773])
 
     def test_a_resumed_pass_is_the_first_pass_over_the_cache_its_stopped_builders_left(self):
         script = shapes._script(shapes.ZRSS_RESUMED)

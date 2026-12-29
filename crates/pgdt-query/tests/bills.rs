@@ -280,7 +280,7 @@ async fn an_xz_file_holds_a_chunk_and_a_parcel_pool() {
     let sized = alike(&["1 chunk 1048576x4+0", "1 parcel 4096x2+2"]);
     let expected = Bills {
         opened: alike(&[UNREAD, UNDECODED]),
-        parse: (2, Some(18965920)),
+        parse: (2, Some(20014496)),
         parsed: sized.clone(),
         query: (2, Some(18965920)),
         reading: sized.clone(),

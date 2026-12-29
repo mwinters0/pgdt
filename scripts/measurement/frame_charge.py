@@ -231,10 +231,12 @@ def frame_parcel_reader_bytes(parcel: int, decode: int) -> int:
 
 
 def frame_parcel_charge(parcel: int, decode: int, jobs: int) -> int:
-    """What the budget rule charges `jobs` parcel-decoding readers of a file of
-    `parcel`-sized parcels whose decode is charged `decode`: the per-reader term
-    times the count, and the retention list they share (`pool_bytes`)."""
-    return jobs * frame_parcel_reader_bytes(parcel, decode) + memory_model.pool_bytes(parcel, jobs)
+    """What the budget rule charges a parse's `jobs` parcel-decoding readers of a
+    file of `parcel`-sized parcels whose decode is charged `decode`: the
+    per-reader term times the count, the retention list they share (`pool_bytes`)
+    and the line one carries past the width (`line_bytes`)."""
+    shared = memory_model.pool_bytes(parcel, jobs) + memory_model.line_bytes(jobs)
+    return jobs * frame_parcel_reader_bytes(parcel, decode) + shared
 
 
 def solved_parcel(budget: int, jobs: int, decode: int) -> float:
@@ -252,7 +254,7 @@ def solved_parcel(budget: int, jobs: int, decode: int) -> float:
     which differs between any two counts the figure reads."""
     shares = jobs + max(memory_model.LIBRARY_POOL_DEPTH, jobs) - 1
     fixed = jobs * (memory_model.LIBRARY_CHUNK_BYTES + decode + gzip_charge.GZIP_INPUT_CHUNK)
-    return (budget - fixed) / shares
+    return (budget - fixed - memory_model.line_bytes(jobs)) / shares
 
 
 #: How far past its spacing a parcel may run before `parcel_problem` reads its

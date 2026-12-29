@@ -199,16 +199,27 @@ def pool_bytes(parcel: int, jobs: int) -> int:
     return max(LIBRARY_POOL_DEPTH, jobs, 1) * parcel - parcel
 
 
+def line_bytes(jobs: int) -> int:
+    """What the budget rule charges a parse of `jobs` parcel-decoding readers for
+    the last line of a piece out past its width: a read chunk once, whatever the
+    count, and nothing at one reader (`docs/design/decisions.md`, "D340").
+
+    `WorkerMemory::carrying`, mirrored. A query's replay has no such piece and is
+    charged none; no figure bills one at two readers or more."""
+    return LIBRARY_CHUNK_BYTES if jobs > 1 else 0
+
+
 def charge_bytes(parcel: int, jobs: int) -> int:
-    """What the budget rule charges `jobs` concurrent parcel-decoding readers of
-    a file with `parcel`-sized parcels, in bytes: the per-reader term times the
-    count, plus the retention list those readers share.
+    """What the budget rule charges a parse's `jobs` concurrent parcel-decoding
+    readers of a file with `parcel`-sized parcels, in bytes: the per-reader term
+    times the count, plus the retention list those readers share and the line one
+    of them carries past the width (`line_bytes`).
 
     `WorkerMemory::at`, mirrored — what `Parallelism::fit` solves a cap against
     and what `pgdt_io`'s `worker_count` solves a budget against, so under discovery
     it is also the budget a run reports for itself.
     """
-    return jobs * reader_bytes(parcel) + pool_bytes(parcel, jobs)
+    return jobs * reader_bytes(parcel) + pool_bytes(parcel, jobs) + line_bytes(jobs)
 
 
 def discovered_budget(limit: int) -> int:

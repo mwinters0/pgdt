@@ -73,6 +73,28 @@ fn a_read_of_a_pieces_own_rows_ends_where_its_parcel_does() {
     assert_eq!(counted.partition_read(), &PartitionRead::Whole { starts: [20, 40].into() });
 }
 
+/// **What is in memory is asked of the stream where it lies there**, however far
+/// into it what reads it begins, and one decode costs the same from anywhere
+/// (`docs/design/decisions.md`, "D348").
+#[test]
+fn what_is_in_memory_is_asked_where_a_stretch_begins() {
+    /// A stream whose first 200 bytes alone are in memory.
+    struct Begun;
+    impl Decodes for Begun {
+        fn at_hand(&self, range: Range<u64>) -> Option<AtHand> {
+            (range.end <= 200).then(|| AtHand::of(Vec::new()))
+        }
+    }
+    let advice = Partitioning::single(0).decoding(Decoded::of(Arc::new(Begun), 7));
+    let at_hand = |advice: &Partitioning, range| advice.decoded().unwrap().at_hand(range).is_some();
+    assert!(at_hand(&advice, 100..200) && !at_hand(&advice, 101..201));
+    let member = advice.counted_from(150);
+    assert!(at_hand(&member, 0..50) && !at_hand(&member, 1..51));
+    let within = member.counted_from(30);
+    assert!(at_hand(&within, 0..20) && !at_hand(&within, 1..21));
+    assert_eq!(within.decoded().unwrap().bytes(), 7);
+}
+
 /// The two properties every cut has to have, whatever the source advised:
 /// the pieces **tile** the range exactly, in ascending order, and there
 /// are never more of them than the caller asked for.

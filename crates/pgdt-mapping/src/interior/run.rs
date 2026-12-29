@@ -26,11 +26,11 @@ use std::sync::Arc;
 
 use pgdt_core::{Error, Position, Result};
 use pgdt_dump::internal::{
-    ChunkedRunPiece, Drawing, PieceEnd, RunChunk, RunEntry, RunExit, RunFold,
+    ChunkedRunPiece, Drawing, PastOwn, PieceEnd, Reading, RunChunk, RunEntry, RunExit, RunFold,
 };
 use pgdt_dump::{Event, RunEnd, RunStart};
 use pgdt_io::internal::ReaderThread;
-use pgdt_io::{BlockingRead, Holder, OwnedSource, PartitionRead, Scanning};
+use pgdt_io::{BlockingRead, Decoded, Holder, OwnedSource, PartitionRead, Scanning};
 use pgdt_model::{BlockRecord, FileLine};
 
 use super::width::Shape;
@@ -132,6 +132,8 @@ struct Statements<'a> {
     /// Whether a piece's own reads end where its range does, a later one
     /// waiting on its neighbour's decode ("D340").
     whole: bool,
+    /// Which of the source's parcels are in memory, where it says.
+    decoded: Option<Decoded>,
     /// The run's end, once a piece read it.
     ended: Option<Box<RunEnd>>,
 }
@@ -140,6 +142,9 @@ struct Statements<'a> {
 struct Ask<'a> {
     range: Range<u64>,
     whole: bool,
+    /// What a read past its own is drawn for by: of none read alone, which its
+    /// one reader's charge holds.
+    past: Option<PastOwn>,
     entered: Entered<'a>,
 }
 
@@ -196,8 +201,14 @@ impl<'a> Statements<'a> {
             exit: None,
             base: None,
             whole: matches!(arrangement.advice.partition_read(), PartitionRead::Whole { .. }),
+            decoded: arrangement.advice.decoded().cloned(),
             ended: None,
         }
+    }
+
+    /// What a read past the piece of `range`'s own is drawn for by.
+    fn past(&self, range: &Range<u64>) -> Option<PastOwn> {
+        self.decoded.clone().map(|decoded| PastOwn { decoded, from: range.end })
     }
 
     /// The piece of `range` entered exactly where the pieces folded leave the
@@ -206,16 +217,16 @@ impl<'a> Statements<'a> {
         let (entry, (at, line)) = (self.exact.clone(), self.at);
         let at = (self.data.at(at), line);
         let (run, _) = self.run.as_ref().expect("the run's, no piece read alone being out");
-        let entered = match run.piece(line) {
-            Some(recorder) => Entered::Exactly { entry, at, recorder },
+        let (past, entered) = match run.piece(line) {
+            Some(recorder) => (self.past(&range), Entered::Exactly { entry, at, recorder }),
             None => {
                 let (run, mut fold) = self.run.take().expect("held just now");
                 fold.enter(line);
                 let read = Box::new(Alone { run, fold, opening: Arc::clone(&self.opening) });
-                Entered::Alone { entry, at, read, thread: self.thread }
+                (None, Entered::Alone { entry, at, read, thread: self.thread })
             }
         };
-        Ask { range, whole: self.whole, entered }
+        Ask { range, whole: self.whole, past, entered }
     }
 
     /// **Fold `end`, the next piece's answers in file order**, its fold entered
@@ -283,12 +294,23 @@ impl<'a> Pieces<'a> for Statements<'a> {
         let (run, _) = self.run.as_ref().expect("the run's, no piece read alone being out");
         let recorder = run.piece(FileLine::FIRST).expect("an opened run");
         let from = self.data.at(range.start);
-        Ask { range, whole: self.whole, entered: Entered::Guessed { base, from, recorder } }
+        let (past, entered) = (self.past(&range), Entered::Guessed { base, from, recorder });
+        Ask { range, whole: self.whole, past, entered }
     }
 
     async fn read(ctx: ReadContext<'a>, ask: Ask<'a>, own: OwnRead) -> Read {
-        let Ask { range, whole, entered } = ask;
+        let Ask { range, whole, past, entered } = ask;
         let limit = range.end;
+        // Standing before its first read, so one asked to park has decoded nothing.
+        let mut holder = ctx.ledger.holder();
+        let at = match &entered {
+            Entered::Exactly { at: (at, _), .. } | Entered::Alone { at: (at, _), .. } => at,
+            Entered::Guessed { from, .. } => from,
+        };
+        if holder.stand(at.clone()) {
+            holder.park(ctx.source, 0).await;
+        }
+        let drawn = (holder, past);
         // The first cut line past its range's last byte ends it, and is what
         // the piece after it is entered at.
         let to = limit + 1;
@@ -301,12 +323,12 @@ impl<'a> Pieces<'a> for Statements<'a> {
             Entered::Exactly { entry, at, recorder } => {
                 let piece = ChunkedRunPiece::cut(&entry, at, to, ctx.extent, ctx.options);
                 let (recorder, end) =
-                    read_piece(&ctx, &thread(), own_reads(piece), recorder, own).await;
+                    read_piece(&thread(), own_reads(piece), recorder, drawn, own).await;
                 Folds::Exact(recorder, end)
             }
             Entered::Alone { entry, at, read, thread } => {
                 let piece = ChunkedRunPiece::cut(&entry, at, to, ctx.extent, ctx.options);
-                let (read, end) = read_piece(&ctx, thread, own_reads(piece), read, own).await;
+                let (read, end) = read_piece(thread, own_reads(piece), read, drawn, own).await;
                 Folds::Alone(read, end)
             }
             Entered::Guessed { base, from, recorder } => {
@@ -318,7 +340,7 @@ impl<'a> Pieces<'a> for Statements<'a> {
                     Ok(Some((guess, piece))) => {
                         let cut = piece.at();
                         let (recorder, end) =
-                            read_piece(&ctx, &thread, own_reads(piece), recorder, own).await;
+                            read_piece(&thread, own_reads(piece), recorder, drawn, own).await;
                         Folds::Guessed(cut, Box::new(guess), recorder, end)
                     }
                 }
@@ -346,6 +368,11 @@ impl<'a> Pieces<'a> for Statements<'a> {
                 let settled = self.exit.as_ref().is_some_and(|exit| exit.settles(&guess));
                 if self.at.0 != cut || !settled {
                     // Refuted: what it read and met is not the run's.
+                    //
+                    // Deficiency register: `deficiency: KD269` — read again, it takes
+                    // the reader the latest piece out freed, and that piece's decode
+                    // ("D348"), alone past the room with no reader later in the file,
+                    // is admitted beside every reader's ("D163"). **(c) unowned**.
                     let from = self.at.0.min(limit);
                     return Ok(On::Again(self.exactly(from..limit)));
                 }
@@ -428,32 +455,34 @@ impl Records for Box<Alone> {
 /// statement of it met being what the serial read raises.
 ///
 /// `own` is told once its reads come to the end of its own, its thread letting
-/// go of the parcel it holds before the read that waits on its neighbour's.
+/// go of the parcel it holds before the read that waits on its neighbour's. Past
+/// there a read that would decode a parcel is drawn for by `past` first, as a
+/// `COPY` piece's is ("D348"), `holder` drawing for its reader.
 pub(super) async fn read_piece<R: Records>(
-    ctx: &ReadContext<'_>,
     thread: &ReaderThread<'_>,
     piece: ChunkedRunPiece,
-    records: R,
+    mut records: R,
+    (mut holder, past): (Holder, Option<PastOwn>),
     mut own: OwnRead,
 ) -> (Option<R>, Result<PieceEnd>) {
-    let (mut piece, mut records) = (Box::new(piece), records);
-    let mut holder = ctx.ledger.holder();
+    let mut piece = Box::new(piece);
     while !piece.done() {
         if own.untold() && piece.own_read() {
             thread.let_go_of_parcel();
             own.read();
         }
-        let drawing = Drawing::held(&mut holder).parking();
+        let drawing = Drawing::held(&mut holder).parking().past_own(past.as_ref());
         let (mut read, chunk) = match piece.read_chunk_on(thread, Some(drawing)).await {
             Ok(read) => read,
             Err(failure) => return (Some(records), Err(failure)),
         };
-        let telling = own.untold();
+        let (telling, past) = (own.untold(), past.clone());
         // The piece, what records it and its draws go to its thread with the
         // chunk and come back with its scan.
         let scanned = thread
             .run_reading(move |next| {
-                let scanned = scan_on(&mut read, chunk, &mut holder, next, telling, &mut records);
+                let drawn = (&mut holder, past.as_ref());
+                let scanned = scan_on(&mut read, chunk, drawn, next, telling, &mut records);
                 (read, records, holder, scanned)
             })
             .await;
@@ -478,13 +507,14 @@ pub(super) async fn read_piece<R: Records>(
 /// ([`ChunkedRunPiece::read_here`]), and drawn for here
 /// ([`ChunkedRunPiece::draw_here`]) — one job until the piece is done, its
 /// source declines the read, a draw would wait, park or give up
-/// (`docs/design/decisions.md`, "D281"), or its own reads end where the leader
-/// is `telling` ([`OwnRead`]). What a job ending on a read or a
+/// (`docs/design/decisions.md`, "D281"), its own reads end where the leader
+/// is `telling` ([`OwnRead`]), or the next, `past` them, is a decode to draw for.
+/// What a job ending on a read or a
 /// draw leaves, the next [`ChunkedRunPiece::read_chunk_on`] takes up.
 fn scan_on(
     piece: &mut Box<ChunkedRunPiece>,
     mut chunk: RunChunk,
-    holder: &mut Holder,
+    (holder, past): (&mut Holder, Option<&PastOwn>),
     read: Option<&dyn BlockingRead>,
     telling: bool,
     records: &mut impl Records,
@@ -492,6 +522,10 @@ fn scan_on(
     loop {
         records.chunk(piece, chunk)?;
         if telling && piece.own_read() {
+            return Ok(());
+        }
+        let reading = past.map(|past| piece.reading(past, holder));
+        if matches!(reading, Some(Reading::Decodes)) {
             return Ok(());
         }
         ChunkedRunPiece::read_here(piece, read, true);

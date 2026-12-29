@@ -720,7 +720,7 @@ impl ByteRangeSource for FetchedCompressedSource {
     /// the transport, and reading them off the arm a run would take is what
     /// keeps `pgdt_query`'s `compressed_parcel_path_declined` honest here.
     fn partitions(&self, range: Range<u64>, chunk: usize, budget: u64) -> Partitioning {
-        self.charge.partitions(&*self.codec, range, chunk, budget)
+        self.charge.partitions(&self.codec, range, chunk, budget)
     }
 
     fn parcel_decode_bytes(&self, chunk: usize) -> Option<u64> {
@@ -752,8 +752,8 @@ impl ByteRangeSource for FetchedCompressedSource {
     /// rather than about concurrency, so D2's one worker for a fetched source
     /// does not reach it, nor the plain remote source's silence, which has no
     /// pallet structure to charge for.
-    fn default_worker_memory(&self, chunk: usize, _work: RowWork) -> Option<WorkerMemory> {
-        self.charge.parcel_worker_memory(chunk)
+    fn default_worker_memory(&self, chunk: usize, work: RowWork) -> Option<WorkerMemory> {
+        self.charge.parcel_worker_memory(chunk, work)
     }
 
     /// Told the parcels its reads draw from, as the local source's are.

@@ -57,10 +57,10 @@ pub mod internal {
     // is here for another crate's code (`docs/design/decisions.md`, "D106").
     pub use crate::scan::{
         Absorbing, At, Begun, BegunStatement, BlockEndings, ChunkCarry, ChunkedRunPiece, Drawing,
-        EnteredStatement, FieldFold, GivenUp, Here, LineMapping, Met, Passes, PieceEnd, PieceEntry,
-        PieceScan, RUN_ROW_FACTOR, ReadScan, ReadsChunks, RunChunk, RunEntry, RunExit, RunFold,
-        RunPiece, RunPieceEvents, announce_read_loop, draw_absorbed, draw_here, folding,
-        held_charge, line_rows, merge, scan_read,
+        EnteredStatement, FieldFold, GivenUp, Here, LineMapping, Met, Passes, PastOwn, PieceEnd,
+        PieceEntry, PieceScan, RUN_ROW_FACTOR, ReadScan, Reading, ReadsChunks, RunChunk, RunEntry,
+        RunExit, RunFold, RunPiece, RunPieceEvents, announce_read_loop, draw_absorbed, draw_here,
+        draw_past_own, folding, held_charge, line_rows, merge, scan_read,
     };
     /// [`ReadOptions`](crate::ReadOptions) at a line bound, or a run's
     /// checkpoints at a spacing, a test states.

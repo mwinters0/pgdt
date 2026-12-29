@@ -149,7 +149,8 @@ fn a_park_gives_back_the_pass_it_is_credited() {
             assert_eq!(replayed.at(jobs), 31 * jobs as u64, "a task or a pass a worker");
             assert_eq!(passed.at(jobs), once + 1 + beside + held(run[0]), "at {jobs}");
             let ahead = once + 31 + 11 * beside + held(run[1]);
-            assert_eq!(recorded.at(jobs), ahead, "at {jobs}");
+            // The line a piece out past the width carries, where two read ahead.
+            assert_eq!(recorded.at(jobs), ahead + u64::from(jobs > 2), "at {jobs}");
             let credit = recorded.at(jobs) - recorded.past_parks(jobs, 1);
             assert_eq!(credit, if jobs > 2 { parcel + 1 } else { 0 }, "at {jobs}");
         }

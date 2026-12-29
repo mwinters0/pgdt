@@ -168,13 +168,14 @@ cut
   `cores.rs`, `kept/`, `partition.rs`: a source says what a worker holds, so
   sizing sits beside it (D68), and the one resolution every embedder calls with
   it, carrying where the allowance came from beside the `Parallelism` that never
-  does (D64), and carving the ledger a run's held lines draw from (D157) and the
+  does (D64), and carving the ledger a run's held lines draw from (D157), with the
+  decode a piece past its own rows makes (D348), and the
   readers its lines and statistics past the room park (D163); the one blocking
   thread a reader keeps its jobs on across reads, and the read its source
   makes there (D281), a local first pass's frontier its first (D126),
   here as the lowest crate every reader shares; the
-  partition advice and the cut read a worker's cost, and nothing in sizing reads
-  them.
+  partition advice, which says what of a stream is in memory too, and the cut read
+  a worker's cost, and nothing in sizing reads them.
 - **pgdt-core** — `amount.rs`: a byte amount as a user writes and reads one,
   the one parser every byte amount typed to `pgdt` shares and the units a
   refusal prints, in the crate below both front ends and the provider (D211).
@@ -326,10 +327,12 @@ through ([`decisions.md`](decisions.md), "The scanner").
   line, or what a run holds at a line's end, as the scanner measures it, a
   block's longest kept in its record (D140); `scan/chunked.rs`: the read loop, its carried line,
   unit or streamed row held to the line bound (D164), what the carry holds
-  past its chunk drawn on the run's ledger and given up to it (D158), a
+  past its chunk drawn on the run's ledger and given up to it (D158), with a
+  decode past a piece's own rows (D348), a
   chunk read on its reader's thread and its events resumed across jobs
   (D281), and the preamble scan over it; the carry is also a `COPY` piece's
-  over its reads; `scan/chunked/streamed.rs`: a row the carry reads through
+  over its reads; `scan/chunked/options.rs`: the chunk and the bound a read loop
+  reads by, told to its dump's owner; `scan/chunked/streamed.rs`: a row the carry reads through
   without holding, its fields handed to its reader's fold (`FieldFold`,
   D138); `scan/chunked/line.rs`: the carried line, in a mapping of its own grown in
   huge-page steps once it outgrows its chunk (D139); `scan/chunked/piece.rs`:

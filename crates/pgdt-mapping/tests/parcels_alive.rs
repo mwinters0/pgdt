@@ -3,9 +3,9 @@
 //! (`WorkerMemory`), the leader letting go of the chunk it read the header in
 //! once the split is arranged (`ChunkedScanner::let_go`).
 //!
-//! Every line is far shorter than a parcel, so no piece's last one runs past
-//! its neighbour's first, where it would decode one no reader is billed
-//! (`KD263`).
+//! Every line but one test's is far shorter than a parcel, so no piece's last one
+//! runs past its neighbour's first, where it would decode one beside them, drawn
+//! for on the run's ledger (`docs/design/decisions.md`, "D348").
 //!
 //! **And what it decodes again of blocks a few parcels long**, the pieces out
 //! past each one's end reading what the next is read out of
@@ -19,6 +19,7 @@ use std::path::Path;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
+use std::time::Duration;
 
 use bytes::Bytes;
 use pgdt_dump::ReadOptions;
@@ -109,20 +110,34 @@ async fn read_in_pieces(
     request: &StatisticsRequest,
     what: &str,
 ) -> DumpIndex {
+    let arrangement = afforded(&opened, (jobs, chunk), 0);
+    read_under(opened, (&arrangement, chunk), request, what).await
+}
+
+/// `jobs` readers of what `opened`'s source bills them, under an allowance
+/// affording them all, other scans having `drawn` some of it.
+fn afforded(opened: &Opened, (jobs, chunk): (usize, usize), drawn: u64) -> Arrangement {
+    let recorded = pgdt_io::RowWork::Recorded;
+    let asked = ArrangementRequest::of(opened.source.as_ref(), chunk, recorded, Some(jobs));
+    let asked = ArrangementRequest { drawn, ..asked };
+    let arrangement = Arrangement::resolve(&Allowance::Stated(1 << 30), asked).unwrap();
+    assert_eq!(arrangement.parallelism().jobs(), jobs);
+    arrangement
+}
+
+/// [`read_in_pieces`] under `arrangement`.
+async fn read_under(
+    opened: Opened,
+    (arrangement, chunk): (&Arrangement, usize),
+    request: &StatisticsRequest,
+    what: &str,
+) -> DumpIndex {
     let split = Split::default();
     let subscriber = tracing_subscriber::registry().with(split.clone());
     let _default = tracing::subscriber::set_default(subscriber);
     let read = ReadOptions::default().with_chunk_size(chunk);
-    let asked = ArrangementRequest::of(
-        opened.source.as_ref(),
-        chunk,
-        pgdt_io::RowWork::Recorded,
-        Some(jobs),
-    );
-    let arrangement = Arrangement::resolve(&Allowance::Stated(1 << 30), asked).unwrap();
-    assert_eq!(arrangement.parallelism().jobs(), jobs, "{what}");
     let (invalid, token) = (PostgresInvalidValues::Default, CancellationToken::new());
-    let run = map_file(opened, read, &arrangement, invalid, request, &token).await.unwrap();
+    let run = map_file(opened, read, arrangement, invalid, request, &token).await.unwrap();
     assert!(split.0.load(Ordering::Relaxed) > 0, "{what}: read by the serial loop");
     run.index
 }
@@ -218,7 +233,7 @@ async fn a_parcel_in_the_middle_of_a_pallet_is_not_decoded_again() {
         let opened = CacheMode::DISABLED.open_source(source.clone()).await.unwrap();
         let memory = source.partitions(0..text.len() as u64, CHUNK, u64::MAX).worker_memory();
         // From four readers up, and the one a last line's piece decodes past the
-        // count (`KD263`), where the first it reads was dropped.
+        // count, drawn for on the ledger, where the first it reads was dropped.
         let past = u64::from(jobs > 2);
         let most = memory.pool_bytes(jobs) / parcel + jobs as u64 + past;
         let at = format!("{jobs} readers");
@@ -229,6 +244,51 @@ async fn a_parcel_in_the_middle_of_a_pallet_is_not_decoded_again() {
         // The parcel the block ends in, and four firsts.
         let most = parcels + 5;
         assert!(decoded <= most, "{at}: {decoded} decodes of {parcels} parcels, {most} at most");
+    }
+}
+
+/// **Lines longer than a parcel, read by readers whose ledger has no room, map as
+/// one reader maps them**: a piece's last line runs through parcels its neighbour
+/// has dropped or not come to, and it waits for the decode it makes of one, gives it
+/// up to an earlier line and parks later readers for it, none of them for good
+/// (`docs/design/decisions.md`, "D348").
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn last_lines_longer_than_a_parcel_wait_for_no_one_for_good() {
+    let _census = CENSUS.lock().await;
+    let dir = tempfile::tempdir().unwrap();
+    let ddl = "SET standard_conforming_strings = on;\n\n\
+               CREATE TABLE public.t (\n    a integer,\n    b text\n);\n\n";
+    let row = |i: usize| "z".repeat([20, 11_000, 300, 5_000, 18_000][i % 5] + i);
+    let rows = 0..400;
+    let copy: String = rows.clone().map(|i| format!("{i}\t{}\n", row(i))).collect();
+    let inserts = |i| format!("INSERT INTO public.t VALUES ({i}, '{}');\n", row(i));
+    let run: String = rows.clone().map(inserts).collect();
+    let block = format!("{ddl}COPY public.t (a, b) FROM stdin;\n{copy}\\.\n\n");
+    for (what, text) in [("block", block), ("run", format!("{ddl}{run}\n\n"))] {
+        let path = dir.path().join(format!("{what}.sql.xz"));
+        xz(&text, &path);
+        let opened = async || CacheMode::DISABLED.open(&Origin::local(&path)).await.unwrap();
+        for request in [StatisticsRequest::METADATA, StatisticsRequest::DATA] {
+            let mut maps = Vec::new();
+            for jobs in [2, 4, 6] {
+                let at = format!("{what}, {jobs} readers");
+                let opened = opened().await;
+                let room = afforded(&opened, (jobs, CHUNK), 0).ledger().capacity().unwrap();
+                let tight = afforded(&opened, (jobs, CHUNK), room);
+                assert_eq!(tight.ledger().capacity(), Some(0), "{at}");
+                let read = read_under(opened, (&tight, CHUNK), &request, &at);
+                let read = tokio::time::timeout(Duration::from_secs(60), read).await;
+                let index = read.unwrap_or_else(|_| panic!("{at}: a reader waits for good"));
+                assert_eq!((tight.ledger().drawn(), tight.ledger().parked()), (0, 0), "{at}");
+                let of = |block: &pgdt_model::Block| {
+                    let record = &block.record;
+                    (record.row_count, record.longest_line, record.census.clone())
+                };
+                maps.push(index.blocks().map(of).collect::<Vec<_>>());
+                assert_eq!(maps[0][0].0, rows.len() as u64, "{at}");
+            }
+            assert!(maps.iter().all(|map| *map == maps[0]), "{what}");
+        }
     }
 }
 

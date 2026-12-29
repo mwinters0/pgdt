@@ -171,14 +171,16 @@ def one_pass_charge(jobs: int, pass_bytes: int, gathers: bool = False) -> int:
     read of each beside it. Where its rows are gathered, which has it decode
     ahead from two workers, the parcels it keeps ahead and a read's own buffer
     once besides, and a parcel for each worker beside it
-    (`docs/design/decisions.md`, "D344"). **No pool**: a first pass retains no
-    parcel, its index being the by-product.
+    (`docs/design/decisions.md`, "D344"); and past two workers the line a piece
+    out past the width carries, once ("D340"). **No pool**: a first pass retains
+    no parcel, its index being the by-product.
 
     `FirstPass::default_worker_memory`, mirrored, over a local file."""
     beside = jobs - 1
     if not gathers or beside == 0:
         return pass_bytes + beside * memory_model.LIBRARY_CHUNK_BYTES
-    once = pass_bytes + memory_model.LIBRARY_CHUNK_BYTES + PARCELS_AHEAD * FIRST_PASS_PARCEL_SLOT
+    line = memory_model.LIBRARY_CHUNK_BYTES if jobs > 2 else 0
+    once = pass_bytes + memory_model.LIBRARY_CHUNK_BYTES + PARCELS_AHEAD * FIRST_PASS_PARCEL_SLOT + line
     return once + beside * (FIRST_PASS_PARCEL_SLOT + memory_model.LIBRARY_CHUNK_BYTES)
 
 
@@ -218,11 +220,12 @@ def gzip_parcel_reader_bytes(parcel: int) -> int:
 
 
 def gzip_parcel_charge(parcel: int, jobs: int) -> int:
-    """What the budget rule charges `jobs` parcel-decoding readers of a gzip
-    file with `parcel`-sized parcels: the per-reader term times the count, plus
-    the retention list they share (`pool_bytes`), as `charge_bytes` is for
-    `.xz`."""
-    return jobs * gzip_parcel_reader_bytes(parcel) + memory_model.pool_bytes(parcel, jobs)
+    """What the budget rule charges a parse's `jobs` parcel-decoding readers of a
+    gzip file with `parcel`-sized parcels: the per-reader term times the count,
+    plus the retention list they share (`pool_bytes`) and the line one carries
+    past the width (`line_bytes`), as `charge_bytes` is for `.xz`."""
+    shared = memory_model.pool_bytes(parcel, jobs) + memory_model.line_bytes(jobs)
+    return jobs * gzip_parcel_reader_bytes(parcel) + shared
 
 
 def bgzf_pallet() -> int:

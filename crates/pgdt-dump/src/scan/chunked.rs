@@ -5,6 +5,7 @@
 //! forward pass and statistics back-fill, and `pgdt_query`'s replay.
 
 mod line;
+mod options;
 mod piece;
 mod streamed;
 
@@ -17,18 +18,18 @@ use bytes::Bytes;
 
 use self::line::CarriedLine;
 pub use self::line::LineMapping;
+pub use self::options::{ReadOptions, ScanOptions, announce_read_loop};
+#[cfg(any(test, feature = "test-support"))]
+pub use self::options::{with_checkpoint_spacing, with_line_bound};
 pub use self::piece::{ChunkedRunPiece, RunChunk, RunPieceEvents};
 pub use self::streamed::{FieldFold, StreamedLine};
 use super::run::{INSERT_INTO, opened_table};
-use super::{
-    Event, Excess, RUN_CHECKPOINT_SPACING, RUN_ROW_FACTOR, RunLine, RunRow, Scanner, Unwritten,
-};
+use super::{Event, Excess, RUN_ROW_FACTOR, RunLine, RunRow, Scanner, Unwritten};
 use crate::insert::DeclaredColumn;
 use pgdt_core::internal::delimiters;
-use pgdt_core::{Error, Holding, LINE_BOUND, Position, Result};
+use pgdt_core::{Error, Holding, Position, Result};
 use pgdt_io::{
-    Admission, BlockingRead, Draw, Extent, Holder, OwnedSource, Parallelism, ReadingRun,
-    RegisteredRun, SCAN_CHUNK_DEFAULT_SIZE_BYTES, WaitPolicy,
+    Admission, AtHand, BlockingRead, Decoded, Draw, Extent, Holder, OwnedSource, ReadingRun,
     internal::{ReaderThread, memory_budget_display},
 };
 use pgdt_model::{FileLine, StandardStrings};
@@ -272,17 +273,53 @@ pub struct Drawing<'a> {
     /// The draw its reader's job began and did not meet ([`draw_here`]),
     /// which [`draw_absorbed`] takes up.
     begun: Option<Begun>,
+    /// Where its reader has read its own rows ([`past_own`](Self::past_own)).
+    past: Option<&'a PastOwn>,
+}
+
+/// **Where a piece's own rows end, its reader another's from there on**, over a
+/// source saying which of its parcels are in memory: a read past there finds its
+/// parcels in memory, decoded or being decoded by the piece they are, or is a decode
+/// no reader is billed, which its reader draws for before it begins it
+/// ([`Holder::hold_beside`]; `docs/design/decisions.md`, "D348").
+#[derive(Debug, Clone)]
+pub struct PastOwn {
+    /// Which parcels are in memory, and what decoding one more holds.
+    pub decoded: Decoded,
+    /// Where its own rows end.
+    pub from: u64,
+}
+
+/// What a read of a piece's is to be, asked before it is made
+/// ([`PastOwn::reading`]).
+pub enum Reading {
+    /// Within its reader's term, or what its holder drew beside its line.
+    Billed,
+    /// Out of parcels in memory, which stay there until this drops.
+    AtHand(AtHand),
+    /// A decode of its own, to be drawn for first ([`draw_past_own`]).
+    Decodes,
+}
+
+impl PastOwn {
+    /// What a read of `range` is to be, `holder` drawing for its reader.
+    pub fn reading(&self, holder: &Holder, range: std::ops::Range<u64>) -> Reading {
+        if range.start < self.from || range.is_empty() || holder.beside() > 0 {
+            return Reading::Billed;
+        }
+        self.decoded.at_hand(range).map_or(Reading::Decodes, Reading::AtHand)
+    }
 }
 
 impl<'a> Drawing<'a> {
     /// `holder`'s draws, charged the bytes held alone.
     pub fn held(holder: &'a mut Holder) -> Self {
-        Self { holder, charge: &held_alone, parks: false, kept: 0, begun: None }
+        Self { holder, charge: &held_alone, parks: false, kept: 0, begun: None, past: None }
     }
 
     /// `holder`'s draws, charged `charge` of the bytes held.
     pub fn charged(holder: &'a mut Holder, charge: &'a (dyn Fn(u64) -> u64 + Sync)) -> Self {
-        Self { holder, charge, parks: false, kept: 0, begun: None }
+        Self { holder, charge, parks: false, kept: 0, begun: None, past: None }
     }
 
     /// These draws, taking up `begun`, the draw [`draw_here`] began in its
@@ -305,6 +342,19 @@ impl<'a> Drawing<'a> {
     /// `docs/design/decisions.md`, "D163").
     pub fn keeping(self, kept: u64) -> Self {
         Self { parks: true, kept, ..self }
+    }
+
+    /// These draws, a piece's whose reader is another's `past` its own rows, where
+    /// its source says which of its parcels are in memory: what it reads there by a
+    /// decode of its own is drawn for beside its line.
+    pub fn past_own(self, past: Option<&'a PastOwn>) -> Self {
+        Self { past, ..self }
+    }
+
+    /// These draws, for one before the one they are for.
+    fn before(&mut self) -> Drawing<'_> {
+        let Self { holder, charge, parks, kept, past, .. } = self;
+        Drawing { holder, charge: *charge, parks: *parks, kept: *kept, begun: None, past: *past }
     }
 }
 
@@ -370,6 +420,12 @@ pub fn held_charge(held: u64, rows: bool, charged: impl Fn(u64) -> u64) -> u64 {
 /// for each reader ("D190"), released by the first chunk absorbed outside a
 /// run, whose scanner stops at a run's opening line to draw it ("D191").
 ///
+/// **What it dropped it reads again by a decode it drew for**, where its reader is
+/// another's by then ([`Drawing::past_own`]): of `chunk`, unless its parcels are in
+/// memory; of a line given up, whichever are, more of them than it could keep there.
+/// Reading nothing then, it draws for that beside what it holds, and may be told to
+/// give up again (`docs/design/decisions.md`, "D348").
+///
 /// **A draw its reader's job began is taken up where the job left it**
 /// ([`Drawing::begun`]): its reader stood there already, and a draw found
 /// pending there is the one awaited here, its line waiting under its key
@@ -383,38 +439,42 @@ pub async fn draw_absorbed(
     absorbing: Absorbing,
     excess: Option<Excess>,
 ) -> Result<()> {
-    let Drawing { holder, charge: charged, parks, kept, begun } = drawing;
+    let Drawing { holder, charge: charged, parks, kept, mut begun, past } = drawing;
+    let len = chunk.len();
     if begun.is_none() && parks && holder.stand(within.at(read_pos)) {
-        let len = chunk.len();
         reads.let_go(chunk);
         holder.park(reads.source(), kept).await;
-        if len > 0 {
-            *chunk = reads.read_range(read_pos, len).await?;
-        }
     }
     let Absorbing { held, start, rows } = absorbing;
-    let Some(drawn) = absorbing_charge(held, rows, excess, charged) else {
-        debug_assert!(begun.is_none(), "a draw begun for nothing");
-        holder.release();
-        return Ok(());
-    };
+    let drawn = absorbing_charge(held, rows, excess, charged);
     debug_assert!(excess.is_none_or(|excess| excess.offset == start), "a row's excess at its `(`");
-    let charge = drawn.at(within.at(start), carry);
-    let len = chunk.len();
-    if admitted(holder, &charge, (reads, chunk), begun).await? == Admission::GiveUp {
-        // Holding nothing past its chunk, it has nothing to give up.
-        if held == 0 {
-            while admitted(holder, &charge, (reads, chunk), None).await? == Admission::GiveUp {}
-            if chunk.len() < len {
-                *chunk = reads.read_range(read_pos, len).await?;
+    let charge = Charge::of(drawn, within.at(start), carry);
+    let mut given: Option<GivenUp> = None;
+    // What keeps the parcels it reads again in memory while it does.
+    let _at_hand = loop {
+        while admitted(holder, &charge, (reads, chunk), begun.take()).await? == Admission::GiveUp {
+            // Holding nothing past its chunk, or given up already, it has nothing
+            // to give up. Dropped whether or not the draw anew waits: one admitted
+            // at once would hold it beside each read restoring the line ("D5").
+            if held > 0 && given.is_none() {
+                given = Some(carry.give_up());
+                reads.let_go(chunk);
             }
-            return Ok(());
         }
-        // Dropped whether or not the draw anew waits: one admitted at once
-        // would hold it beside each read restoring the line ("D5").
-        let given = carry.give_up();
-        reads.let_go(chunk);
-        while admitted(holder, &charge, (reads, chunk), None).await? == Admission::GiveUp {}
+        let missing = if chunk.len() < len { len as u64 } else { 0 };
+        let reading = match past {
+            Some(past) if given.is_some() && read_pos >= past.from && holder.beside() == 0 => {
+                Reading::Decodes
+            }
+            Some(past) => past.reading(holder, read_pos..read_pos + missing),
+            None => Reading::Billed,
+        };
+        match (reading, past) {
+            (Reading::Decodes, Some(past)) => holder.hold_beside(past.decoded.bytes()),
+            (reading, _) => break reading,
+        }
+    };
+    if let Some(given) = given {
         let range = given.range(read_pos);
         let step = carry.line.outgrows().max(1) as u64;
         let mut at = range.start;
@@ -428,6 +488,38 @@ pub async fn draw_absorbed(
         *chunk = reads.read_range(read_pos, len).await?;
     }
     Ok(())
+}
+
+/// **Draw for the decode a piece's next read would make past its own rows**, `len`
+/// bytes at `read_pos`, before it is made and with nothing read in hand
+/// ([`Drawing::past_own`]): beside what `carry` holds of its line, which it may be
+/// told to give up as any draw may ([`draw_absorbed`]), `fold` what a streamed row's
+/// fields go to. What it answers is held while the read is made, so that one drawn
+/// for nothing decodes nothing.
+pub fn draw_past_own<'a>(
+    carry: &'a mut ChunkCarry,
+    drawing: Drawing<'a>,
+    reads: &'a ReaderThread<'_>,
+    (within, read_pos): (&'a Position, u64),
+    len: usize,
+    fold: Option<&dyn FieldFold>,
+) -> impl Future<Output = Result<Reading>> + Send + use<'a> {
+    let next = read_pos..read_pos + len as u64;
+    let reading = drawing.past.map_or(Reading::Billed, |past| past.reading(drawing.holder, next));
+    // Measured here: a fold is its reader's thread's, and crosses no wait.
+    let draws = match (&reading, drawing.past) {
+        (Reading::Decodes, Some(past)) => {
+            drawing.holder.hold_beside(past.decoded.bytes());
+            Some((drawing, carry.absorbing(read_pos, &[], false, fold)))
+        }
+        _ => None,
+    };
+    async move {
+        let Some((drawing, absorbing)) = draws else { return Ok(reading) };
+        let (at, nothing) = ((within, read_pos), &mut Bytes::new());
+        draw_absorbed(carry, drawing, reads, at, nothing, absorbing, None).await?;
+        Ok(Reading::Billed)
+    }
 }
 
 /// **What a carry will hold past its chunk once it absorbs one**, measured
@@ -475,24 +567,44 @@ struct Drawn {
 }
 
 impl Drawn {
-    /// This charge, drawn for what `carry` holds from `start` on: a run's
+    /// What this charge is for, of what `carry` holds: a run's
     /// statements named by the table its opening line names, where the
     /// carry holds that line, and by the scanner's run otherwise
     /// ([`Error::in_run_of`]).
-    fn at(self, start: Position, carry: &ChunkCarry) -> Charge {
-        let holding = match self.rows {
+    fn holding(self, carry: &ChunkCarry) -> Holding {
+        match self.rows {
             false => Holding::Line,
             true => Holding::Rows { table: carry.opened_table() },
-        };
-        Charge { start, charge: self.charge, holding }
+        }
     }
 }
 
-/// What a holder draws for: the line or run at `start`, and what it holds.
+/// What a holder draws for: the line or run at `start`, and what it holds, `None`
+/// where that is nothing past its chunk.
 struct Charge {
     start: Position,
-    charge: NonZeroU64,
-    holding: Holding,
+    charge: Option<(NonZeroU64, Holding)>,
+}
+
+impl Charge {
+    /// `drawn`, for what `carry` holds from `start` on ([`Drawn::holding`]).
+    fn of(drawn: Option<Drawn>, start: Position, carry: &ChunkCarry) -> Self {
+        Self { start, charge: drawn.map(|drawn| (drawn.charge, drawn.holding(carry))) }
+    }
+
+    /// `holder`'s draw of it, with what it holds beside its line: `None` where it
+    /// holds neither, which returns its last draw.
+    fn begin(&self, holder: &mut Holder) -> Option<Draw> {
+        let start = self.start.clone();
+        let draw = match &self.charge {
+            Some((charge, _)) => Some(holder.begin(start, *charge)),
+            None => holder.begin_beside(start),
+        };
+        if draw.is_none() {
+            holder.release();
+        }
+        draw
+    }
 }
 
 /// **The rows a line within a `chunk` writes of an `INSERT` run**, at most
@@ -513,14 +625,14 @@ async fn admitted(
     (reads, chunk): (&ReaderThread<'_>, &mut Bytes),
     begun: Option<Begun>,
 ) -> Result<Admission> {
-    let Charge { start, charge, holding } = charge;
     let admission = match begun {
         Some(Begun::Answered(admission)) => admission,
         begun => {
-            let mut draw = match begun {
-                Some(Begun::Waits(draw)) => draw,
-                _ => holder.begin(start.clone(), *charge),
+            let draw = match begun {
+                Some(Begun::Waits(draw)) => Some(draw),
+                _ => charge.begin(holder),
             };
+            let Some(mut draw) = draw else { return Ok(Admission::Held) };
             let admission = match futures::poll!(&mut draw) {
                 Poll::Ready(admission) => admission,
                 Poll::Pending => {
@@ -532,11 +644,11 @@ async fn admitted(
             admission
         }
     };
-    match admission {
-        Admission::Refused(floor) => {
-            Err(holder.refusal(floor, start.clone(), charge.get(), holding.clone()))
+    match (admission, &charge.charge) {
+        (Admission::Refused(floor), Some((bytes, holding))) => {
+            Err(holder.refusal(floor, charge.start.clone(), bytes.get(), holding.clone()))
         }
-        admission => Ok(admission),
+        (admission, _) => Ok(admission),
     }
 }
 
@@ -583,12 +695,11 @@ pub fn draw_here(
         return Here::Ends(None);
     }
     let Absorbing { held, start, rows } = absorbing;
-    let Some(drawn) = absorbing_charge(held, rows, excess, charged) else {
-        holder.release();
-        return Here::Met;
-    };
     debug_assert!(excess.is_none_or(|excess| excess.offset == start), "a row's excess at its `(`");
-    let mut draw = holder.begin(within.at(start), drawn.charge);
+    // What it is for is named by the runtime, where it is refused.
+    let charge = absorbing_charge(held, rows, excess, charged).map(|drawn| drawn.charge);
+    let charge = Charge { start: within.at(start), charge: charge.map(|c| (c, Holding::Line)) };
+    let Some(mut draw) = charge.begin(holder) else { return Here::Met };
     // Polled where it was measured: pending, it is registered under its key,
     // and the runtime's poll, which follows, is the one that waits.
     match std::pin::Pin::new(&mut draw).poll(&mut Context::from_waker(Waker::noop())) {
@@ -1459,21 +1570,15 @@ impl ChunkedScanner {
     /// and a park gives back its whole share (`docs/design/decisions.md`,
     /// "D5", "D162").
     fn next_read(&mut self) -> NextRead {
-        #[cfg(feature = "introspect")]
-        {
-            self.scanning = None;
-        }
-        self.chunk = Bytes::new();
+        self.let_go_of_read();
         if !self.kept.is_empty() {
             return NextRead::Kept(std::mem::take(&mut self.kept));
         }
-        let at = self.read_pos;
-        let own = self.own_end.filter(|own| *own > at);
-        let len = own.map_or(self.chunk_size, |own| self.chunk_size.min((own - at) as usize));
-        match self.end.map(|end| len.min((end - at) as usize)) {
-            Some(0) => NextRead::Kept(Bytes::new()),
-            Some(len) => NextRead::Exact { at, len },
-            None => NextRead::AtMost { at, len },
+        let (at, len) = (self.read_pos, self.next_len());
+        match (self.end, len) {
+            (Some(_), 0) => NextRead::Kept(Bytes::new()),
+            (Some(_), len) => NextRead::Exact { at, len },
+            (None, len) => NextRead::AtMost { at, len },
         }
     }
 
@@ -1523,6 +1628,47 @@ impl ChunkedScanner {
             });
         }
         Ok(())
+    }
+
+    /// **Draw through `drawing` for the decode its next read would make past a
+    /// piece's own rows** ([`draw_past_own`]), `None` of a next chunk in hand
+    /// already. The read before, whose events have run out, is let go first
+    /// ([`next_read`](Self::next_read)).
+    async fn draw_past(
+        &mut self,
+        drawing: Drawing<'_>,
+        thread: &ReaderThread<'_>,
+    ) -> Result<Option<Reading>> {
+        let Some(next) = self.reads_next() else { return Ok(None) };
+        self.let_go_of_read();
+        let (at, len) = ((self.scanner.within(), next.start), (next.end - next.start) as usize);
+        let reading = draw_past_own(&mut self.carry, drawing, thread, at, len, None).await;
+        reading.map(Some).map_err(|e| e.in_run_of(|| self.scanner.run_table()))
+    }
+
+    /// The bytes its next chunk is read from its source at, `None` where that is in
+    /// hand already or nothing is left.
+    fn reads_next(&self) -> Option<std::ops::Range<u64>> {
+        let in_hand = self.next.is_some() || !self.kept.is_empty();
+        let len = self.next_len() as u64;
+        (!in_hand && len > 0).then(|| self.read_pos..self.read_pos + len)
+    }
+
+    /// Let go of its last read, whose events have run out.
+    fn let_go_of_read(&mut self) {
+        #[cfg(feature = "introspect")]
+        {
+            self.scanning = None;
+        }
+        self.chunk = Bytes::new();
+    }
+
+    /// How long a read of its source from where it stands is.
+    fn next_len(&self) -> usize {
+        let at = self.read_pos;
+        let own = self.own_end.filter(|own| *own > at);
+        let len = own.map_or(self.chunk_size, |own| self.chunk_size.min((own - at) as usize));
+        self.end.map_or(len, |end| len.min((end - at) as usize))
     }
 
     /// Hand out the events of `bytes`, the source's bytes from where the last
@@ -1633,11 +1779,7 @@ impl ChunkedScanner {
     /// scanned from here but past [`skip_to`](Self::skip_to).
     pub fn let_go(&mut self) {
         debug_assert!(self.next.is_none(), "a chunk read ahead of one whose events are left");
-        #[cfg(feature = "introspect")]
-        {
-            self.scanning = None;
-        }
-        self.chunk = Bytes::new();
+        self.let_go_of_read();
         self.kept = Bytes::new();
     }
 
@@ -1965,135 +2107,6 @@ enum PassEnd<'a> {
     Streamed(Event<'a>),
     /// Both passes have run out.
     Done,
-}
-
-/// **How a chunked read loop reads**: the chunk it asks of the source — all
-/// [`ChunkedScanner`] reads, and with a [`Parallelism`] a [`ScanOptions`].
-/// The line it carries across a chunk boundary is held to
-/// [`LINE_BOUND`], which no caller states (`docs/design/decisions.md`,
-/// "D164").
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ReadOptions {
-    /// Bytes requested per read from the source, at most [`LINE_BOUND`]
-    /// ([`chunk`](Self::chunk)). Defaults to
-    /// [`SCAN_CHUNK_DEFAULT_SIZE_BYTES`].
-    pub chunk_size_bytes: usize,
-    /// The bound a line is held to: [`LINE_BOUND`] from [`Default`], and
-    /// another only from a test, through [`with_line_bound`]. Private, so a
-    /// caller outside this crate states a chunk by
-    /// [`with_chunk_size`](Self::with_chunk_size) and never a struct literal.
-    line_bound: usize,
-    /// The widest window a run's checkpoints are placed in:
-    /// [`RUN_CHECKPOINT_SPACING`] from [`Default`], and another only from a
-    /// test, through [`with_checkpoint_spacing`].
-    checkpoint_spacing: u64,
-}
-
-/// `read`, its lines held to `line_bound` in place of [`LINE_BOUND`], so a
-/// test reads at a small bound what every read loop reads at the real one.
-/// Reached outside this crate only through `internal`, as no caller states a
-/// bound (`docs/design/decisions.md`, "D164").
-#[cfg(any(test, feature = "test-support"))]
-pub fn with_line_bound(read: ReadOptions, line_bound: usize) -> ReadOptions {
-    ReadOptions { line_bound, ..read }
-}
-
-/// `read`, a run's checkpoints placed in windows no wider than `spacing` in
-/// place of [`RUN_CHECKPOINT_SPACING`], so a test places them in a small
-/// file as every pass places them in a large one
-/// (`docs/design/decisions.md`, "D181").
-#[cfg(any(test, feature = "test-support"))]
-pub fn with_checkpoint_spacing(read: ReadOptions, spacing: u64) -> ReadOptions {
-    ReadOptions { checkpoint_spacing: spacing, ..read }
-}
-
-impl ReadOptions {
-    /// The widest window a run's checkpoints are placed in:
-    /// [`RUN_CHECKPOINT_SPACING`].
-    pub fn checkpoint_spacing(&self) -> u64 {
-        self.checkpoint_spacing
-    }
-
-    /// The longest line a read loop reads, its terminator included, and
-    /// refuses one longer as [`Error::LineTooLong`]: [`LINE_BOUND`]
-    /// (`docs/design/postgres-invariants.md`, "I71").
-    pub fn line_bound(&self) -> usize {
-        self.line_bound
-    }
-
-    /// These options, reading `chunk_size_bytes` a read: how a caller outside
-    /// this crate states a chunk.
-    pub fn with_chunk_size(mut self, chunk_size_bytes: usize) -> Self {
-        self.chunk_size_bytes = chunk_size_bytes;
-        self
-    }
-
-    /// The chunk a read loop asks for: the one stated, but never longer than
-    /// [`line_bound`](Self::line_bound), so a line a read holds whole is
-    /// within the bound and only a line a read ends inside is measured.
-    pub fn chunk(&self) -> usize {
-        self.chunk_size_bytes.min(self.line_bound())
-    }
-}
-
-impl Default for ReadOptions {
-    fn default() -> Self {
-        Self {
-            chunk_size_bytes: SCAN_CHUNK_DEFAULT_SIZE_BYTES,
-            line_bound: LINE_BOUND,
-            checkpoint_spacing: RUN_CHECKPOINT_SPACING,
-        }
-    }
-}
-
-/// What a pass that gathers nothing reads with: its [`ReadOptions`] and the
-/// concurrency it may use. Configuration only, reused across runs: the
-/// caller's ask that a pass stop is `pgdt_mapping::map_file`'s own argument,
-/// never a field here (`docs/design/decisions.md`, "D26"), and a gathering
-/// pass takes an arrangement in its place, whose parallelism and statistics
-/// allowance are one carve (`docs/design/decisions.md`, "D83").
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct ScanOptions {
-    /// The chunk every read loop of the pass reads with.
-    pub read: ReadOptions,
-    /// How much concurrency this scan may use, and what it may hold while it
-    /// does — [`Parallelism::Serial`] by default, which is the serial code
-    /// path this build has rather than a pool of one
-    /// (`docs/design/decisions.md`, "D1").
-    ///
-    /// The pass registers it with its dump's owner as one run
-    /// ([`pgdt_io::ReadingRun`]), which sizes its pools
-    /// from the byte half and — for a compressed source — decides from it
-    /// whether a whole block can be decoded at all. The `jobs` half is that
-    /// source's retention depth, one decoded block per concurrent reader, and
-    /// the ceiling on the workers `pgdt_mapping`'s `scan_region` and
-    /// `scan_run` run over an open `COPY` block's interior and an `INSERT`
-    /// run, which are what a `parse` splits by.
-    pub parallelism: Parallelism,
-}
-
-/// **What every top-level read loop tells the owner of `source`'s dump
-/// before its first read**: the chunk length it repeats until it
-/// stops, so a buffer-recycling pool can keep one of that size whatever it is
-/// ([`Holdings::set_read_size`](pgdt_io::Holdings::set_read_size)); that a
-/// reader of `run` reads it, until what this answers is dropped, which the
-/// loop holds past its last read ([`ReadingRun::register`]); and that the
-/// loop grants no wait ([`Holdings::set_policy`](pgdt_io::Holdings::set_policy)):
-/// the leader's fused worker is the
-/// holder that needs the bound and is where one is granted (`pgdt_mapping`'s
-/// `scan_region` and `scan_run`, and `docs/design/decisions.md`, "D5"). `run`
-/// is the mapping pass the loop is one of, or a query's replay, apart from its
-/// mapping pass.
-pub fn announce_read_loop<'a>(
-    source: &'a OwnedSource,
-    read: ReadOptions,
-    run: &ReadingRun,
-) -> RegisteredRun<'a> {
-    let holdings = source.holdings();
-    holdings.set_read_size(read.chunk());
-    let registered = run.register(source);
-    holdings.set_policy(WaitPolicy::NeverWait);
-    registered
 }
 
 /// Where [`scan`] stopped.

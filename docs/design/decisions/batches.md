@@ -181,13 +181,24 @@ partitions the first refusal wins, each true; rejected: ordering them.
 ### D340 A piece counts against the width until its own rows are read, over a source cut at its pallets
 Its last line ends in a parcel its neighbour decodes, so with only that line left it frees its reader for another, one
 at most past the width. Its reads end at its limit, none waiting there with rows of its own unscanned. Waiting, it holds
-no parcel or decoder, so no reader's charge: its line (`KD262`), and a decode where that outruns the parcel (`KD263`).
-The ledger, its terms the width's, told, credits the first park nothing and asks one more, or a line alone would be
-admitted beside a reader (D163). Why: one reader always waited, two decoding as one. Rejected: one piece more out
+no parcel or decoder, so no reader's charge: its line, billed once a pass (`WorkerMemory::carrying`), a decode drawn for
+(D348). The ledger, its terms the width's, told, credits the first park nothing and asks one more, or a line alone would
+be admitted beside a reader (D163). Why: one reader always waited, two decoding as one. Rejected: one piece more out
 always, a worker past the count; every piece so freed, a slow one stopping no cut; a reader fewer than stated, for a
 billed parcel; that line finished by the fold, a second path; the source saying which reader waits, a method on it. A
 plain piece waits for no tail, a framed entry's reads rows there (`KD252`). Code: `run_region`, `OwnReads`,
 `Ledger::past_the_count`. Evidence: `interior/tests.rs`, `ledger/tests.rs`.
+
+### D348 A piece past its own rows draws on the run's ledger for a decode it makes there, with its line
+The piece past the width (D340) has no reader's charge, so a parcel it finds neither in memory nor being decoded is a
+decode none bills. It asks before each read (`Partitioning::decoded`), keeping what it finds, and otherwise draws for a
+parcel and its decoder until it ends: one charge with its line, under that line's key (`Holder::hold_beside`), so an
+earlier line has both given up (D157) and parks the readers after it (D163). The floor bounds the line alone, being past
+a reader's term, which holds a decode (D161). A line given up is read again under that draw too. Rejected: the decode
+billed in every run, most making none; a draw keyed apart, the two lines' readers waiting on each other; a reader's
+seat, which a fold waiting on this piece may hold; waiting for a neighbour to decode it, which may have gone by. An open
+stream's is its pass's one decode behind (D344), so its advice has none. Code: `PastOwn`, `draw_past_own`. Evidence:
+`interior/tests/past_own.rs`, `parcels_alive.rs`, `first_pass/tests/ahead.rs`.
 
 ### D341 A block is widened by one piece a fold, entered at the width where its end is stated, or left to its reader
 A block or run whose end nothing states is entered one piece wide, each folded letting out one more, to the pass's width

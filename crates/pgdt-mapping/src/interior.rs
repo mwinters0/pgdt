@@ -32,13 +32,13 @@ use std::task::Poll;
 use bytes::Bytes;
 use pgdt_core::{Error, Position, Result};
 use pgdt_dump::internal::{
-    Absorbing, Begun, BlockEndings, ChunkCarry, Drawing, Here, PieceEntry, PieceScan,
-    draw_absorbed, draw_here, folding, merge, scan_read,
+    Absorbing, Begun, BlockEndings, ChunkCarry, Drawing, Here, PastOwn, PieceEntry, PieceScan,
+    Reading, draw_absorbed, draw_here, draw_past_own, folding, merge, scan_read,
 };
 use pgdt_dump::{CopyEnd, ScannedLine};
 use pgdt_io::{
-    BlockingRead, Extent, FoldThreads, Holder, OwnedSource, PartitionRead, Partitioning, Placed,
-    Scanning, WaitPolicy,
+    BlockingRead, Decoded, Extent, FoldThreads, Holder, OwnedSource, PartitionRead, Partitioning,
+    Placed, Scanning, WaitPolicy,
     internal::{ReaderThread, worker_count},
 };
 use pgdt_model::internal::{Recorder, RowObserver};
@@ -379,7 +379,8 @@ fn arranged(ctx: &ReadContext<'_>, data_offset: u64) -> (Option<Arrangement>, Op
     let size = ctx.extent.exact();
     let advice = source.partitions(data_offset..size.unwrap_or(u64::MAX), chunk, budget);
     let partition_bytes = advice.partition_bytes();
-    let afforded = worker_count(parallelism, advice.worker_memory());
+    let memory = advice.mapping_memory(chunk);
+    let afforded = worker_count(parallelism, memory);
     // Whether this region could hold one of the source's own partitions — the
     // floor above, and with a region the source advises one partition of,
     // the refusals about *this* block rather than about the arrangement. A source stating no cost fails it always, and is never
@@ -454,7 +455,7 @@ fn shortfall(ctx: &ReadContext<'_>, advice: &Partitioning, workers: usize) -> Op
         asked,
         delivered: workers.max(1),
         bound_by: BoundBy::Budget,
-        would_hold_bytes: Some(advice.worker_memory().at(asked)),
+        would_hold_bytes: Some(advice.mapping_memory(chunk).at(asked)),
     })
 }
 
@@ -559,14 +560,10 @@ enum On<Ask> {
 /// a decoder while it waits, its read being dropped before the next one, and
 /// the ledger is told of it, its parking giving nothing back
 /// ([`pgdt_io::Ledger::past_the_count`]).
-/// Deficiency register: `deficiency: KD262` — it holds the line it carries,
-/// up to a chunk, which no charge bills. **(b) owned by P51**, whose bill
-/// counts it once a pass.
-/// Deficiency register: `deficiency: KD263` — a line running past its
-/// neighbour's first parcel is read on by the piece itself, so where it
-/// reaches a parcel its neighbours have not, or that first one was dropped
-/// before it was read ("D342"), it decodes one beside the `workers` they
-/// are, a decode no charge bills. **(b) owned by P51**, with the line.
+/// The line it carries is billed once a pass (`Partitioning::mapping_memory`),
+/// and a parcel it finds in no memory, its line running past its neighbour's
+/// first or that one dropped ("D342"), it draws for on the ledger before it
+/// decodes it (`docs/design/decisions.md`, "D348").
 ///
 /// **How many are out is the region's probe's** ([`Laps`]): `workers` where
 /// the pass's count is fixed, the probe measuring and never steering, and the
@@ -812,6 +809,8 @@ struct Rows<'a> {
     header: Position,
     recorder: &'a mut Recorder,
     how: PartitionRead,
+    /// Which of the source's parcels are in memory, where it says.
+    decoded: Option<Decoded>,
     extent: Extent,
     /// How the next piece is entered: at a row's start, for the first alone.
     entry: PieceEntry,
@@ -831,6 +830,7 @@ impl<'a> Rows<'a> {
             header,
             recorder,
             how: arrangement.advice.partition_read().clone(),
+            decoded: arrangement.advice.decoded().cloned(),
             extent: arrangement.extent,
             entry: PieceEntry::RowStart,
             endings: BlockEndings::default(),
@@ -846,6 +846,7 @@ impl<'a> Rows<'a> {
 /// rows.
 struct RowsPiece {
     how: PartitionRead,
+    past: Option<PastOwn>,
     entry: PieceEntry,
     header: Position,
     range: Range<u64>,
@@ -874,6 +875,7 @@ impl<'a> Pieces<'a> for Rows<'a> {
     fn cut(&mut self, range: Range<u64>, _: usize) -> RowsPiece {
         RowsPiece {
             how: self.how.clone(),
+            past: self.decoded.clone().map(|decoded| PastOwn { decoded, from: range.end }),
             entry: std::mem::replace(&mut self.entry, PieceEntry::Resync),
             header: self.header.clone(),
             range,
@@ -883,9 +885,10 @@ impl<'a> Pieces<'a> for Rows<'a> {
     }
 
     async fn read(ctx: ReadContext<'a>, ask: RowsPiece, own: OwnRead) -> Self::Read {
-        let RowsPiece { how, entry, header, range, extent, recorder } = ask;
+        let RowsPiece { how, past, entry, header, range, extent, recorder } = ask;
         let limit = range.end;
-        (limit, scan_partition(&ctx, how, entry, (&header, range), extent, recorder, own).await)
+        let (at, how) = ((&header, range), (how, past));
+        (limit, scan_partition(&ctx, how, entry, at, extent, recorder, own).await)
     }
 
     fn fold(&mut self, (limit, (scans, read)): Self::Read) -> Result<On<RowsPiece>> {
@@ -981,12 +984,18 @@ impl Drop for Folded<'_> {
 /// with rows of the piece's own unscanned, and the job reading there ends, so
 /// the leader hears of it before the next read.
 ///
+/// **A read past its own rows that would decode a parcel is drawn for first**
+/// (`pgdt_dump`'s `draw_past_own`), over a source saying which of them are in
+/// memory: its reader is another's by then, so no charge holds that decode ("D348").
+/// It stands on its run's ledger before its first read too, so one cut after a piece
+/// drawing so parks with nothing decoded.
+///
 /// **A piece that fails answers what it scanned before it did**, beside the
 /// failure, a refusal among those rows being the earlier: what recorded them
 /// goes with a piece that read to its end alone.
 async fn scan_partition(
     ctx: &ReadContext<'_>,
-    how: PartitionRead,
+    (how, past): (PartitionRead, Option<PastOwn>),
     entry: PieceEntry,
     (header, range): (&Position, Range<u64>),
     extent: Extent,
@@ -994,7 +1003,8 @@ async fn scan_partition(
     own: OwnRead,
 ) -> RowsRead {
     let (chunk, bound) = (ctx.options.chunk(), ctx.options.line_bound());
-    let reads = Reads { limit: range.end, extent, chunk: (chunk as u64).max(1), bound, how };
+    let chunk = (chunk as u64).max(1);
+    let reads = Reads { limit: range.end, extent, chunk, bound, how, past };
     let (at, mut scans) = ((header, range.start), Vec::new());
     let read = read_partition(ctx, reads, entry, at, recorder, own, &mut scans).await;
     (scans, read)
@@ -1015,7 +1025,10 @@ async fn read_partition(
     let source = ctx.source;
     let Reads { limit, extent, bound, .. } = reads;
     let carry = ChunkCarry::new(ctx.options.chunk());
-    let holder = ctx.ledger.holder();
+    let mut holder = ctx.ledger.holder();
+    if holder.stand(header.at(at)) {
+        holder.park(source, 0).await;
+    }
     let header = header.clone();
     let mut piece = Box::new(Piece {
         carry,
@@ -1054,6 +1067,13 @@ async fn read_partition(
             Some(read) => read?,
             None => {
                 let len = piece.reads.len(at);
+                let Piece { carry, recorder, holder, header, reads, .. } = &mut *piece;
+                let drawing = Drawing::held(holder).parking().past_own(reads.past.as_ref());
+                let drawn = {
+                    let (place, fold) = ((&*header, at), folding(recorder));
+                    draw_past_own(carry, drawing, &thread, place, len, fold.as_deref())
+                };
+                let _reading = drawn.await?;
                 let took = move |bytes: Bytes| {
                     let Piece { carry, recorder, header, .. } = &mut *piece;
                     let eof = ends(extent, at, len, &bytes);
@@ -1070,8 +1090,9 @@ async fn read_partition(
         // Drawn here, which can wait — the draw the job before began taken up
         // where it was left: what it drops is read again on the piece's
         // thread, and the scan absorbs it.
-        let Piece { carry, holder, header, .. } = &mut *piece;
-        let drawing = Drawing::held(holder).parking().begun(begun.take());
+        let Piece { carry, holder, header, reads, .. } = &mut *piece;
+        let past = reads.past.as_ref();
+        let drawing = Drawing::held(holder).parking().past_own(past).begun(begun.take());
         // A `COPY` block's rows: no run's row excess to draw.
         draw_absorbed(carry, drawing, &thread, (header, at), &mut bytes, absorbing, None).await?;
         // The piece goes to its thread with the bytes and comes back with the
@@ -1123,6 +1144,8 @@ struct Reads {
     chunk: u64,
     bound: usize,
     how: PartitionRead,
+    /// What a read past its own rows is drawn for by, where its source says.
+    past: Option<PastOwn>,
 }
 
 impl Reads {
@@ -1171,8 +1194,9 @@ impl Piece {
     /// through `read`, its source's read on this thread, where the piece goes
     /// on, and drawn for here ([`draw_here`]) — one job until the piece is
     /// done, its source declines the read, a draw would wait, park or give up
-    /// (`docs/design/decisions.md`, "D281"), or its own rows are read where a
-    /// read ends there ([`Reads`]). What it leaves: the chunk it read and the
+    /// (`docs/design/decisions.md`, "D281"), its own rows are read where a
+    /// read ends there ([`Reads`]), or past them the next is a decode to draw for
+    /// ("D348"). What it leaves: the chunk it read and the
     /// draw it began, which the loop takes up on the runtime.
     fn scan_on(
         &mut self,
@@ -1204,6 +1228,11 @@ impl Piece {
             }
             let len = self.reads.len(end);
             let Piece { carry, recorder, holder, header, reads, .. } = self;
+            let next = end..end + len as u64;
+            let reading = reads.past.as_ref().map(|past| past.reading(holder, next));
+            if matches!(reading, Some(Reading::Decodes)) {
+                return Ok((None, None));
+            }
             let (extent, read_at) = (reads.extent, (&*header, end));
             let taken = match extent {
                 Extent::Exact(_) => read.read_range(end, len),

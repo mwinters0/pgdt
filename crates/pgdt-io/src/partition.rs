@@ -3,6 +3,7 @@
 //! what a retained batch pins, how a worker reads its piece, where a leader's
 //! piece ends, and how a query cuts a block.
 
+use std::any::Any;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -225,6 +226,76 @@ impl std::fmt::Debug for Placing {
     }
 }
 
+/// **Which of a source's parcels a read finds in memory, and what decoding one more
+/// costs**: beside the advice of a source read by whole parcels, for the piece whose
+/// reader is another's by then ([`PartitionRead::Whole`]). It asks before each read
+/// past its own rows, and draws on its run's ledger for a decode that read would
+/// make, no reader's charge holding it (`docs/design/decisions.md`, "D348").
+#[derive(Clone)]
+pub struct Decoded {
+    stream: Arc<dyn Decodes>,
+    /// Where what reads the stream begins in it ([`Partitioning::counted_from`]).
+    origin: u64,
+    /// What one decode holds: a parcel and its decoder.
+    bytes: u64,
+}
+
+/// What a source answers of its parcels in memory ([`Decoded`]).
+pub(crate) trait Decodes: Send + Sync {
+    /// What keeps in memory every parcel a read of `range` comes to, each decoded
+    /// or another reader's to decode now: `None` where the read would decode one.
+    fn at_hand(&self, range: Range<u64>) -> Option<AtHand>;
+}
+
+/// **The parcels a read comes to, kept in memory until this drops**, so that the
+/// read made meanwhile decodes none ([`Decoded::at_hand`]).
+pub struct AtHand(
+    #[expect(dead_code, reason = "held for its count")] Vec<Arc<dyn Any + Send + Sync>>,
+);
+
+impl AtHand {
+    pub(crate) fn of(parcels: Vec<Arc<dyn Any + Send + Sync>>) -> Self {
+        Self(parcels)
+    }
+}
+
+impl Decoded {
+    pub(crate) fn of(stream: Arc<dyn Decodes>, bytes: u64) -> Self {
+        Self { stream, origin: 0, bytes }
+    }
+
+    /// What keeps every parcel a read of `range` comes to in memory until it is
+    /// dropped, or `None` where that read would decode one.
+    pub fn at_hand(&self, range: Range<u64>) -> Option<AtHand> {
+        let at = |offset: u64| offset.saturating_add(self.origin);
+        self.stream.at_hand(at(range.start)..at(range.end))
+    }
+
+    /// What one decode of its own holds beside every reader's charge.
+    pub fn bytes(&self) -> u64 {
+        self.bytes
+    }
+}
+
+/// What it states, a source answering each question asked of it by another.
+impl PartialEq for Decoded {
+    fn eq(&self, other: &Self) -> bool {
+        (self.origin, self.bytes) == (other.origin, other.bytes)
+    }
+}
+
+impl Eq for Decoded {}
+
+impl std::fmt::Debug for Decoded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self { origin, bytes, .. } = self;
+        f.debug_struct("Decoded")
+            .field("origin", origin)
+            .field("bytes", bytes)
+            .finish_non_exhaustive()
+    }
+}
+
 /// A source's answer to [`ByteRangeSource::partitions`](crate::ByteRangeSource::partitions): where to split, what
 /// one partition holds resident while it reads, and what a batch held across
 /// reads pins.
@@ -248,6 +319,8 @@ pub struct Partitioning {
     /// Where a leader's pieces end, of a stream still being indexed
     /// ([`Partitioning::placing`]).
     placing: Option<Placing>,
+    /// Which of its parcels are in memory ([`Partitioning::decoded`]).
+    decoded: Option<Decoded>,
 }
 
 impl Partitioning {
@@ -263,6 +336,7 @@ impl Partitioning {
             read: PartitionRead::default(),
             one_reader: false,
             placing: None,
+            decoded: None,
         }
     }
 
@@ -280,6 +354,7 @@ impl Partitioning {
             read: PartitionRead::default(),
             one_reader: false,
             placing: None,
+            decoded: None,
         }
     }
 
@@ -301,7 +376,24 @@ impl Partitioning {
         if let Some(placing) = &mut self.placing {
             placing.origin += origin;
         }
+        if let Some(decoded) = &mut self.decoded {
+            decoded.origin += origin;
+        }
         self
+    }
+
+    /// State that `decoded` says which of its parcels are in memory.
+    pub(crate) fn decoding(mut self, decoded: Decoded) -> Self {
+        self.decoded = Some(decoded);
+        self
+    }
+
+    /// **Which of its parcels a read finds in memory**, of an indexed source read by
+    /// whole parcels ([`PartitionRead::Whole`]), and `None` of every other: one a
+    /// pass still indexes bills the decode behind its frontier itself, one reader
+    /// at a time making it (`docs/design/decisions.md`, "D344").
+    pub fn decoded(&self) -> Option<&Decoded> {
+        self.decoded.as_ref()
     }
 
     /// State that the stream is still being indexed, and `placing` where a
@@ -389,6 +481,19 @@ impl Partitioning {
     /// `pgdt_mapping::interior` reads it for the `scan arrangement` note.
     pub fn worker_memory(&self) -> WorkerMemory {
         self.memory
+    }
+
+    /// What a mapping pass's readers of this source cost, each reading `chunk`
+    /// bytes at a time: [`Partitioning::worker_memory`], and beside two of them or
+    /// more, where a piece frees its reader before its last line ends
+    /// ([`PartitionRead::Whole`]), a chunk of that line once
+    /// (`docs/design/decisions.md`, "D340"). A replay's have no such piece; a pass
+    /// still open bills its own.
+    pub fn mapping_memory(&self, chunk: usize) -> WorkerMemory {
+        match (&self.read, &self.placing) {
+            (PartitionRead::Whole { .. }, None) => self.memory.carrying(chunk as u64),
+            _ => self.memory,
+        }
     }
 
     /// Where this source is willing to be split. Any offsets are ascending

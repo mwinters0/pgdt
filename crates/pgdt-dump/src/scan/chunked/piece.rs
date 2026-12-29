@@ -19,13 +19,13 @@ use std::ops::Range;
 use bytes::Bytes;
 
 use super::{
-    ChunkCarry, ChunkEvents, ChunkedScanner, Drawing, FieldFold, Leftover, PassEnd, ReadOptions,
-    ReadsChunks, absorbing_charge, admitted, line_rows,
+    Charge, ChunkCarry, ChunkEvents, ChunkedScanner, Drawing, FieldFold, Leftover, PassEnd,
+    PastOwn, ReadOptions, Reading, ReadsChunks, absorbing_charge, admitted, line_rows,
 };
 use crate::scan::{Event, PieceEnd, RunEntry, RunRow, Scanner, Unwritten};
 use pgdt_core::{Position, Result};
 use pgdt_io::internal::ReaderThread;
-use pgdt_io::{Admission, BlockingRead, Extent};
+use pgdt_io::{Admission, BlockingRead, Extent, Holder};
 use pgdt_model::FileLine;
 
 /// **A piece of an `INSERT` run read a chunk at a time from a source**: a
@@ -142,6 +142,14 @@ impl ChunkedRunPiece {
         self.chunked.own_end.is_some_and(|end| self.chunked.read_pos >= end)
     }
 
+    /// **What its next read is to be** in the job that scanned its last chunk,
+    /// `holder` drawing for it: held while that read is made
+    /// ([`read_here`](Self::read_here)), and where it is a decode to be drawn for,
+    /// left to the next [`read_chunk_on`](Self::read_chunk_on).
+    pub fn reading(&self, past: &PastOwn, holder: &Holder) -> Reading {
+        self.chunked.reads_next().map_or(Reading::Billed, |next| past.reading(holder, next))
+    }
+
     /// Where it was entered: a line's start, its cut line where it was
     /// guessed.
     pub fn at(&self) -> u64 {
@@ -166,12 +174,19 @@ impl ChunkedRunPiece {
     /// one thread (`docs/design/decisions.md`, "D52", "D281"). The piece goes
     /// to the thread with the job and comes back with the chunk, its events
     /// handed out by [`events`](Self::events).
+    ///
+    /// **A read past its own rows its thread would decode for is drawn for first**
+    /// ([`draw_past_own`](super::draw_past_own)).
     pub async fn read_chunk_on(
         mut self: Box<Self>,
         thread: &ReaderThread<'_>,
         mut drawing: Option<Drawing<'_>>,
     ) -> Result<(Box<Self>, RunChunk)> {
         self.read_held(thread, drawing.as_mut()).await?;
+        let _reading = match &mut drawing {
+            Some(drawing) => self.chunked.draw_past(drawing.before(), thread).await?,
+            None => None,
+        };
         let (mut piece, mut bytes, absorbing) =
             ChunkedScanner::read_on(self, thread, drawing.is_some()).await?;
         if let (Some(drawing), Some(absorbing)) = (drawing, absorbing) {
@@ -323,7 +338,8 @@ async fn read_back(
         let rows = carry.writes_rows().then(|| line_rows(outgrows));
         if let Some(drawn) = absorbing_charge(past, rows, None, *charge) {
             // Holding nothing, it has nothing to give up.
-            let (mut no, charge) = (Bytes::new(), drawn.at(scanner.at(held.start), carry));
+            let charge = Charge::of(Some(drawn), scanner.at(held.start), carry);
+            let mut no = Bytes::new();
             while admitted(holder, &charge, (thread, &mut no), None).await? == Admission::GiveUp {}
         }
     }

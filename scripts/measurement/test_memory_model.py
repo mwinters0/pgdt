@@ -177,13 +177,19 @@ class CompressedAccount(unittest.TestCase):
                         (max(memory_model.LIBRARY_POOL_DEPTH, jobs) - 1) * parcel,
                     )
                     self.assertGreater(memory_model.pool_bytes(parcel, jobs), 0)
-                # And the charge is exactly one parcel under what the two-parcel
-                # per-reader term plus a decaying floor billed, at every count.
+                # And the charge, less its line, is exactly one parcel under what
+                # the two-parcel per-reader term plus a decaying floor billed, at
+                # every count.
                 for jobs in (1, 2, 3, 4, 9, 24):
                     was = jobs * (memory_model.reader_bytes(parcel) + parcel) + max(
                         0, memory_model.LIBRARY_POOL_DEPTH - jobs
                     ) * parcel
-                    self.assertEqual(memory_model.charge_bytes(parcel, jobs), was - parcel)
+                    line = memory_model.line_bytes(jobs)
+                    self.assertEqual(memory_model.charge_bytes(parcel, jobs), was - parcel + line)
+
+    def test_the_line_past_the_width_is_billed_once_from_two_readers(self):
+        chunk = memory_model.LIBRARY_CHUNK_BYTES
+        self.assertEqual([memory_model.line_bytes(jobs) for jobs in (1, 2, 3, 24)], [0, chunk, chunk, chunk])
 
     def test_the_registered_axis_can_reach_three_distinct_reader_counts(self):
         # Fit-ability is asked of the same registered limits, because an
@@ -556,16 +562,18 @@ class CompressedAccount(unittest.TestCase):
                 )
                 # The seed's budget column is what that build's rule resolved:
                 # two parcels a reader, with the pool unbilled. Today's charge
-                # bills the pool and one parcel a reader, so today's bill is that
-                # column plus the pool less one parcel — and the residual computed
-                # by hand rises by exactly that parcel, which is the double count
-                # seen from the readings rather than from the source.
+                # bills the pool, a line past the width and one parcel a reader, so
+                # today's bill is that column plus the pool and the line less one
+                # parcel — and the residual computed by hand rises by that parcel
+                # less the line, the double count seen from the readings rather than
+                # from the source.
+                line = memory_model.line_bytes(jobs)
                 self.assertAlmostEqual(
-                    (billed - pool + jobs * self.SEED_PARCEL) / config.MIB, budget, places=1
+                    (billed - pool - line + jobs * self.SEED_PARCEL) / config.MIB, budget, places=1
                 )
                 self.assertEqual(pool, memory_model.pool_bytes(self.SEED_PARCEL, jobs))
                 self.assertAlmostEqual(
-                    unnamed / config.MIB, residual + self.SEED_PARCEL / config.MIB, places=1
+                    unnamed / config.MIB, residual + (self.SEED_PARCEL - line) / config.MIB, places=1
                 )
                 self.assertIsNone(
                     memory_model.charge_model_problem(self.SEED_PARCEL, jobs, worst * config.MIB)
@@ -741,8 +749,8 @@ class CompressedAccount(unittest.TestCase):
         # site, which is what is pinned here.
         src = test_support.read_path_source()
         self.assertIn(
-            "fn default_worker_memory(&self, chunk: usize, _work: RowWork) -> Option<WorkerMemory> {\n"
-            "        self.charge.parcel_worker_memory(chunk)",
+            "fn default_worker_memory(&self, chunk: usize, work: RowWork) -> Option<WorkerMemory> {\n"
+            "        self.charge.parcel_worker_memory(chunk, work)",
             src,
         )
         self.assertIn(

@@ -238,7 +238,7 @@ impl OpenedDump {
             return None;
         }
         let read = charge.beside(chunk);
-        let indexed = self.known.streams.entries().worker_memory(read as u64);
+        let indexed = self.known.streams.entries().worker_memory(read as u64, work);
         Some(charge.memory(read, self.entry_parcel(), work).most(indexed.unwrap_or_default()))
     }
 

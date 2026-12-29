@@ -14,6 +14,9 @@
 ///   buffers a pool retains beside the one each worker is filling, which is
 ///   the parcel pool's retention list and nothing every other source has.
 ///
+/// A mapping pass of two or more holds **a line** besides, once whatever the
+/// count (`WorkerMemory::carrying`).
+///
 /// **The pool term is arithmetic from `BufferPool`, not a safety margin.**
 /// `BufferPool::slots` clamps the parcel pool at `POOL_DEPTH` or the readers still reading, whichever is more, and
 /// `ParcelCache::slot` drains the retention list to `slots − 1` *before*
@@ -40,6 +43,9 @@ pub struct WorkerMemory {
     decoder: u64,
     pool_unit: u64,
     pool_depth: usize,
+    /// What a piece out past the width carries, where there are two readers or
+    /// more ([`WorkerMemory::carrying`]).
+    line: u64,
     pass: OnePass,
     lends_pass: bool,
 }
@@ -87,6 +93,9 @@ struct OnePass {
     abreast: u64,
     /// What each worker past the first holds.
     reader: u64,
+    /// What a piece out past the width carries, once, where there are two readers
+    /// or more beside a pass filing parcels ahead of them.
+    line: u64,
     /// What each holds while the pass decodes in its reader's read, as it does
     /// between the rows it files parcels for.
     in_step: u64,
@@ -103,6 +112,7 @@ impl OnePass {
         alone: 0,
         abreast: 0,
         reader: 0,
+        line: 0,
         in_step: 0,
         decoder: 0,
         tasks: TasksAhead::NONE,
@@ -114,7 +124,8 @@ impl OnePass {
     }
 
     /// What `workers` hold, `parked` of them parked: **one reader at the least**,
-    /// and every task and parcel filed ahead, which no reader's park gives back
+    /// the line a piece past the width carries, and every task and parcel filed
+    /// ahead, which no reader's park gives back
     /// (`docs/design/decisions.md`, "D344"). A pass filing nothing for the text it
     /// is in has a task more in place of its parcels, the larger of the two at two
     /// workers.
@@ -128,7 +139,8 @@ impl OnePass {
                     let tasks = self.tasks.at(workers.saturating_sub(untasked));
                     once.saturating_add(reader.saturating_mul(readers)).saturating_add(tasks)
                 };
-                let ahead = held(self.abreast, self.reader, self.untasked);
+                let line = if workers > 2 { self.line } else { 0 };
+                let ahead = held(self.abreast, self.reader, self.untasked).saturating_add(line);
                 ahead.max(held(self.alone, self.in_step, 1))
             }
         }
@@ -173,6 +185,14 @@ pub enum RowWork {
     Replayed,
 }
 
+impl RowWork {
+    /// Whether a mapping pass does it, whose pieces free their readers before
+    /// their last line ends (`docs/design/decisions.md`, "D340").
+    pub(crate) const fn maps(self) -> bool {
+        !matches!(self, Self::Replayed)
+    }
+}
+
 impl Default for WorkerMemory {
     fn default() -> Self {
         Self::per_worker(0)
@@ -188,6 +208,7 @@ impl WorkerMemory {
             decoder: 0,
             pool_unit: 0,
             pool_depth: 0,
+            line: 0,
             pass: OnePass::NONE,
             lends_pass: false,
         }
@@ -213,8 +234,9 @@ impl WorkerMemory {
     /// the workers beside it**, each reading `read` bytes at a time: `pass`
     /// alone at one worker, which files none, and past one
     ///
-    /// - once, `pass`, the [`PARCELS_AHEAD`], and the buffer a read decodes
-    ///   into for itself, where it comes to text no parcel filed holds; and
+    /// - once, `pass`, the [`PARCELS_AHEAD`], the buffer a read decodes
+    ///   into for itself, where it comes to text no parcel filed holds, and past
+    ///   one reader the line a piece out past the width carries; and
     /// - for each worker past the pass's own, the parcel it scans and the
     ///   buffer a read crossing out of it is put together in, held outside the
     ///   chunk pool (`docs/design/decisions.md`, "D5").
@@ -228,11 +250,22 @@ impl WorkerMemory {
             alone: pass,
             abreast: pass.saturating_add(read).saturating_add(parcels),
             reader: parcel.saturating_add(read),
+            line: read,
             in_step: read,
             untasked: 2,
             ..OnePass::NONE
         };
         Self { pass, ..Self::per_worker(0) }
+    }
+
+    /// State that readers of two or more hold `line` bytes once besides: **what the
+    /// piece out past the width carries of its last line**, its own rows read and
+    /// its reader another's. A mapping pass's, of a source read by whole parcels; a
+    /// replay has no such piece, and a longer line is drawn on the run's ledger
+    /// (`docs/design/decisions.md`, "D340").
+    pub(crate) const fn carrying(mut self, line: u64) -> Self {
+        self.line = line;
+        self
     }
 
     /// State that a pass that is the only worker holds `read` bytes more, the
@@ -330,16 +363,21 @@ impl WorkerMemory {
 
     /// What `workers` readers each decoding for itself cost.
     fn each_at(self, workers: usize) -> u64 {
-        self.per_worker.saturating_mul(workers as u64).saturating_add(self.pool_bytes(workers))
+        let line = if workers > 1 { self.line } else { 0 };
+        let readers = self.per_worker.saturating_mul(workers as u64);
+        readers.saturating_add(self.pool_bytes(workers)).saturating_add(line)
     }
 
     /// What stays held of `workers` readers' cost once `parked` of them are:
     /// one pass and one reader at the least, **the parcels filed ahead staying
-    /// held however few read them**, as a pass's tasks are, and of readers of
-    /// either ([`Self::most`]) the larger.
+    /// held however few read them**, as a pass's tasks and the line a piece past
+    /// the width carries are, and of readers of either ([`Self::most`]) the
+    /// larger.
     pub(crate) fn past_parks(self, workers: usize, parked: usize) -> u64 {
         let fewest = if self.pass.is_none() { 0 } else { workers.min(2) };
-        let each = self.each_at(workers.saturating_sub(parked).max(fewest));
+        let left = workers.saturating_sub(parked).max(fewest);
+        let line = if workers > 1 && left < 2 { self.line } else { 0 };
+        let each = self.each_at(left).saturating_add(line);
         each.max(self.pass.past_parks(workers, parked))
     }
 
@@ -365,10 +403,12 @@ impl WorkerMemory {
             decoder: self.decoder.max(other.decoder),
             pool_unit: self.pool_unit.max(other.pool_unit),
             pool_depth: self.pool_depth.max(other.pool_depth),
+            line: self.line.max(other.line),
             pass: OnePass {
                 alone: self.pass.alone.max(other.pass.alone),
                 abreast: self.pass.abreast.max(other.pass.abreast),
                 reader: self.pass.reader.max(other.pass.reader),
+                line: self.pass.line.max(other.pass.line),
                 in_step: self.pass.in_step.max(other.pass.in_step),
                 decoder: self.pass.decoder.max(other.pass.decoder),
                 tasks: self.pass.tasks.larger(other.pass.tasks),
@@ -397,8 +437,8 @@ impl WorkerMemory {
     /// is what the floors inside the mechanism deliver there.
     ///
     /// **Two regimes, because the cost is piecewise linear.** At or above
-    /// `pool_depth` every reader adds its own term *and* a pool slot, so the
-    /// cost is `n × (per_worker + pool_unit) − pool_unit` and the largest
+    /// `pool_depth` every reader adds its own term *and* a pool slot, so past one
+    /// the cost is `n × (per_worker + pool_unit) − pool_unit + line` and the largest
     /// affordable count there is a single division. Below the depth the shared
     /// pool is a constant `(pool_depth − 1)` units, so the cost is linear again
     /// with a different intercept; those candidates are enumerated rather than
@@ -413,12 +453,13 @@ impl WorkerMemory {
         let most = self.pass.affords(cap, most.max(1));
         let above = match self.per_worker.saturating_add(self.pool_unit) {
             0 => most,
-            slope => usize::try_from(cap.saturating_add(self.pool_unit) / slope)
-                .unwrap_or(usize::MAX)
-                .min(most),
+            slope => {
+                let readers = cap.saturating_sub(self.line).saturating_add(self.pool_unit);
+                usize::try_from(readers / slope).unwrap_or(usize::MAX).min(most)
+            }
         };
-        if above >= self.pool_depth {
-            return above.max(1);
+        if above >= self.pool_depth.max(2) {
+            return above;
         }
         (1..=most.min(self.pool_depth))
             .rev()

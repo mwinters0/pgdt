@@ -91,7 +91,7 @@ fn a_wide_stream_beside_it_moves_no_answer_of_a_narrow_one() {
     let narrow = charge(4096);
     let answers = || {
         let chunk = SCAN_CHUNK_DEFAULT_SIZE_BYTES;
-        (narrow.parcel_path().is_some(), narrow.parcel_worker_memory(chunk))
+        (narrow.parcel_path().is_some(), narrow.parcel_worker_memory(chunk, RowWork::Replayed))
     };
     let alone = answers();
     assert!(alone.0, "4 KiB parcels fit the default budget");
