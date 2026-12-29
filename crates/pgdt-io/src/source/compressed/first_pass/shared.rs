@@ -57,6 +57,8 @@ pub(crate) struct Shared<C: PassCodec> {
     pub(super) abreast: Mutex<Option<PassUnderway>>,
     /// The indexed source, once the pass has reached the end.
     pub(super) done: OnceLock<Arc<dyn ByteRangeSource>>,
+    /// Where the stream ends, once the pass has reached it.
+    pub(super) ends: OnceLock<u64>,
     /// What the pass holds and how far it runs ahead.
     pub(super) sizing: Sizing,
     /// The started line, said by the first read [`Named::says`] allows, once
@@ -108,6 +110,15 @@ impl Feed {
         Ok(Feed::Pulled { stream: Arc::new(file), owner })
     }
 
+    /// The stream a pulled one reads, none of a fetched one.
+    pub(super) fn pulled(&self) -> Option<&Arc<dyn Positioned>> {
+        match self {
+            Feed::Pulled { stream, .. } => Some(stream),
+            #[cfg(any(feature = "http", test))]
+            Feed::Fetched(_) => None,
+        }
+    }
+
     /// The owner a pass over it is built over: the dump's, or the transport's,
     /// one dump having one.
     pub(super) fn owner(&self) -> Holdings {
@@ -142,6 +153,7 @@ impl<C: PassCodec> Shared<C> {
             return delegated_here(done, offset, len, strict);
         }
         let job = Job::Read { offset, len };
+        self.ahead.in_hand.let_go();
         // Taken before the lock: a wait for a slot holds no other read up.
         let out = job.obtain(&self.budget.pool);
         let mut pass = self.lock();
@@ -153,12 +165,25 @@ impl<C: PassCodec> Shared<C> {
             return delegated_here(done, offset, len, strict);
         }
         let tasks = runtime.map_or(0, |_| self.ahead_tasks());
+        let forward = offset >= pass.stands();
         let (out, filled, ended) = self.pull(&mut pass, stream, job, out, tasks, runtime)?;
         if ended {
             self.hand_over(&pass)?;
+            self.ahead.moves();
+        }
+        let read = answered(out.expect("a read is answered in a buffer"), filled, len, strict)?;
+        // Under the lock, so none is kept once the pass has handed over.
+        if forward && !ended && self.may_run_ahead() {
+            self.ahead.in_hand.keep(offset, read.clone());
         }
         drop(pass);
-        answered(out.expect("a read is answered in a buffer"), filled, len, strict)
+        Ok(read)
+    }
+
+    /// Whether the pass may come to run ahead of its readers: one decode of a
+    /// local stream, read by more than one worker.
+    fn may_run_ahead(&self) -> bool {
+        !self.sizing.runs_tasks() && !self.is_fetched() && self.holdings.together().jobs() > 1
     }
 
     /// `job` over the locked `pass`, its decode pulling its compressed bytes
@@ -192,7 +217,7 @@ impl<C: PassCodec> Shared<C> {
             #[cfg(feature = "introspect")]
             heard_filled(&mut out, filled, &served);
             match served {
-                Served::Full => match job.onward(leg) {
+                Served::Full => match job.onward(leg, pass)? {
                     Some(next) => leg = next,
                     None => return Ok((out, filled, false)),
                 },
@@ -304,8 +329,8 @@ impl<C: PassCodec> Shared<C> {
 
     /// Say the pass has started, once, at the first read, `to` where that ends,
     /// that is to say it ([`Named::says`]): the codec, where it resumes from if it does, and
-    /// whether its decode runs ahead on `tasks` more workers than the frontier
-    /// or serially (`docs/design/decisions.md`, "D64").
+    /// whether its decode takes `tasks` more workers than the frontier or is
+    /// serial, whoever scans it (`docs/design/decisions.md`, "D64").
     pub(super) fn announce(&self, tasks: impl FnOnce() -> usize, to: u64) {
         if !self.named.says(to) {
             return;
@@ -319,7 +344,7 @@ impl<C: PassCodec> Shared<C> {
             (Started::Fresh, 0) => tracing::info!(
                 %source,
                 %codec,
-                "first pass started, reading serially while it builds the index",
+                "first pass started, decoding serially while it builds the index",
             ),
             (Started::Fresh, _) => tracing::info!(
                 %source,
@@ -333,7 +358,7 @@ impl<C: PassCodec> Shared<C> {
                 %codec,
                 checkpoint,
                 plaintext,
-                "first pass started, resuming from a saved checkpoint and reading serially \
+                "first pass started, resuming from a saved checkpoint and decoding serially \
                  while it builds the index",
             ),
             (Started::Resumed { checkpoint, plaintext }, _) => tracing::info!(
@@ -435,7 +460,7 @@ impl<C: PassCodec> Shared<C> {
                 return Ok((None, 0, false));
             };
             match served {
-                Served::Full => match job.onward(leg) {
+                Served::Full => match job.onward(leg, &locked(&self.inner))? {
                     Some(next) => state = Some((out, filled, next)),
                     None => return Ok((out, filled, false)),
                 },
@@ -482,6 +507,7 @@ impl<C: PassCodec> Shared<C> {
             download.clear();
         }
         let (index, end) = pass.complete().expect("the frontier reached the end");
+        let ends = index.uncompressed_size();
         let done: Arc<dyn ByteRangeSource> = match &self.feed {
             Feed::Pulled { stream, .. } => {
                 stream.passed();
@@ -501,6 +527,9 @@ impl<C: PassCodec> Shared<C> {
         if self.started.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
             pass.say_complete(self.named.source());
         }
+        // The indexed source's reads wait on the pool its buffer is of.
+        self.ahead.in_hand.unpooled();
+        let _ = self.ends.set(ends);
         let _ = self.done.set(done);
         self.abreast.lock().unwrap_or_else(|e| e.into_inner()).take();
         Ok(())
@@ -575,7 +604,7 @@ impl Job {
                 let until = match route {
                     Route::Frontier => len,
                     Route::Behind => {
-                        let behind = pass.frontier_position()?.saturating_sub(offset);
+                        let behind = pass.stands().saturating_sub(offset);
                         len.min(usize::try_from(behind).unwrap_or(usize::MAX))
                     }
                 };
@@ -586,13 +615,15 @@ impl Job {
     }
 
     /// The leg serving the rest of a read once `leg` has filled its part:
-    /// the frontier's, where the decode behind it stopped where it stands.
-    fn onward(self, leg: Leg) -> Option<Leg> {
+    /// the frontier's, where the decode behind it stopped where it stands,
+    /// refused where it failed there.
+    fn onward<C: PassCodec>(self, leg: Leg, pass: &Pass<C>) -> Result<Option<Leg>> {
         match self {
             Job::Read { len, .. } if leg.until < len => {
-                Some(Leg { route: Route::Frontier, until: len })
+                pass.frontier_position()?;
+                Ok(Some(Leg { route: Route::Frontier, until: len }))
             }
-            _ => None,
+            _ => Ok(None),
         }
     }
 

@@ -4,6 +4,7 @@
 //! held under, its dump's owner's.
 
 use std::ops::Range;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Weak};
 
 use bytes::Bytes;
@@ -11,6 +12,7 @@ use tokio::sync::Notify;
 
 use pgdt_core::Result;
 
+use crate::parallelism::PARCELS_AHEAD;
 use crate::source::WaitPolicy;
 use crate::source::pool::{BufferPool, POOL_DEPTH, PooledBuffer};
 use crate::source::runs::Seats;
@@ -131,6 +133,9 @@ pub(crate) struct ParcelCache {
     pub(super) retention: Mutex<Retention>,
     /// The readers of the dump, none where no run is reading it.
     seats: Arc<Seats>,
+    /// Whether a first pass files parcels ahead of its readers, whose parcels
+    /// the pool is then as many slots deeper by ([`ParcelCache::depth`]).
+    filing: AtomicBool,
 }
 
 /// **Which parcel of the dump**: its stream, by the index its source decodes
@@ -168,6 +173,10 @@ pub(super) struct Retention {
     /// The parcel a fold has come to, while one reads
     /// ([`ParcelCache::folded`]): the last to say so, where two do.
     folded: Option<ParcelKey>,
+    /// **Whether that fold's pieces begin in every parcel**, and not in a
+    /// pallet's first alone: one begun over a stream still open, wherever its
+    /// index then cuts it.
+    finely: bool,
     /// The parcels a drain dropped while a reader still viewed them, which a
     /// claim finds for as long as one does: a parcel in memory is not decoded
     /// into a second slot beside the first, past what its readers are billed.
@@ -225,6 +234,11 @@ impl Retention {
     /// viewed or not. A block ending inside it is read on from
     /// there by the next, and a block entered one piece wide reads it for a last
     /// line before the piece it begins is cut ("D341").
+    ///
+    /// **Of a stream cut at every parcel**, one still open or indexed under the
+    /// fold ([`Retention::finely`]), each is what a pallet's only one is, and the one
+    /// the fold stands in is kept until it goes past, an `INSERT` run's piece
+    /// viewing none between two of its reads.
     fn first_dropped(&self) -> usize {
         let order = |(at, held): &(usize, &Held<Arc<DecodedParcel>>)| {
             let Held { key: ParcelKey { stream, parcel }, what, taken, unread } = held;
@@ -235,6 +249,9 @@ impl Retention {
                 return last;
             }
             let Some(folded) = folded.filter(|_| !behind) else { return (0, *at) };
+            if self.finely {
+                return last;
+            }
             let stood_in = *parcel == folded.parcel;
             let (nth, in_pallet) = stream.place(*parcel);
             let done = *taken && (stood_in || in_pallet > 1 && Arc::strong_count(what) == 1);
@@ -257,6 +274,30 @@ impl Retention {
             return Some(parcel);
         }
         self.viewed.iter().find(|(dropped, _)| dropped.is(key)).and_then(|(_, at)| at.upgrade())
+    }
+
+    /// **How many parcels of `stream` are still wanted**, those of them no read
+    /// has come for first: of one a fold is reading, every one from where it
+    /// stands on.
+    fn wanted(&self, stream: &Stream) -> (usize, usize) {
+        let folded = self.folded.as_ref().filter(|folded| folded.stream.is(stream));
+        let of_stream = self.parcels.iter().filter(|held| held.key.stream.is(stream));
+        let ahead = of_stream.filter(|held| folded.is_none_or(|at| held.key.parcel >= at.parcel));
+        ahead.fold((0, 0), |(unread, wanted), held| {
+            let wants = held.unread || folded.is_some();
+            (unread + usize::from(held.unread), wanted + usize::from(wants))
+        })
+    }
+
+    /// **How many parcels lie behind a fold whose pieces begin in every one**
+    /// ([`Retention::finely`]), which no read comes back for: dropped as the next
+    /// takes a slot, however many the count affords, so what is retained follows
+    /// what the readers are in.
+    fn behind(&self) -> usize {
+        let Some(at) = self.folded.as_ref().filter(|_| self.finely) else { return 0 };
+        let behind =
+            |held: &&Held<_>| held.key.stream.is(&at.stream) && held.key.parcel < at.parcel;
+        self.parcels.iter().filter(behind).count()
     }
 
     /// Whether the fold stands in the parcel `key` names.
@@ -414,7 +455,8 @@ impl Drop for Decoding<'_> {
 impl ParcelCache {
     /// None retained and none in flight, over the readers `seats` counts.
     fn over(seats: Arc<Seats>) -> Self {
-        Self { pool: BufferPool::parcels(), retention: Mutex::default(), seats }
+        let filing = AtomicBool::new(false);
+        Self { pool: BufferPool::parcels(), retention: Mutex::default(), seats, filing }
     }
 
     /// Parcel `parcel` of the stream `index` is of, retained, in flight, or this
@@ -447,6 +489,7 @@ impl ParcelCache {
         opens: bool,
         parcel: DecodedParcel,
     ) {
+        self.files(true);
         let mut retention = self.retention();
         // Under the lock, so no drain meets a parcel its stream does not number
         // and no read finds one named and not kept.
@@ -467,11 +510,39 @@ impl ParcelCache {
         self.retention().found(&ParcelKey { stream: open.into(), parcel })
     }
 
+    /// How deep the parcel pool is under the readers seated: one retained parcel
+    /// a reader, and never fewer than the pool's own depth, or, while a first pass
+    /// files ahead of them, one for each but the pass's own thread and the
+    /// [`PARCELS_AHEAD`], as they are billed (`docs/design/decisions.md`,
+    /// "D344").
+    fn depth(&self) -> usize {
+        let seated = self.seats.depth();
+        match self.filing.load(Ordering::Relaxed) {
+            true => seated.max(self.seats.reading().saturating_sub(1) + PARCELS_AHEAD),
+            false => seated,
+        }
+    }
+
+    /// A first pass begins to file ahead of its readers, or files no more.
+    fn files(&self, filing: bool) {
+        if self.filing.swap(filing, Ordering::Relaxed) != filing {
+            self.pool.set_depth(self.depth());
+        }
+    }
+
     /// How many parcels filed of `open` are retained and no read has come for.
+    #[cfg(test)]
     pub(super) fn unread(&self, open: &Arc<OpenParcels>) -> usize {
-        let (retention, open) = (self.retention(), open.into());
-        let unread = |held: &&Held<_>| held.unread && held.key.stream.is(&open);
-        retention.parcels.iter().filter(unread).count()
+        self.retention().wanted(&open.into()).0
+    }
+
+    /// **Whether a parcel more may be filed of `open` ahead of its readers**:
+    /// fewer than [`PARCELS_AHEAD`] being unread, and one of the `most` slots its
+    /// pass keeps holding none still wanted, so that filing it drops nothing a
+    /// reader is to come back for.
+    pub(super) fn has_room_for(&self, open: &Arc<OpenParcels>, most: usize) -> bool {
+        let (unread, wanted) = self.retention().wanted(&open.into());
+        unread < PARCELS_AHEAD && wanted < most.min(self.pool.slots())
     }
 
     /// No read is coming for any parcel filed of `open` that none has come for.
@@ -501,6 +572,7 @@ impl ParcelCache {
         };
         let mut retention = self.retention();
         let Retention { parcels, folded, viewed, .. } = &mut *retention;
+        self.files(false);
         parcels.retain_mut(|held| rename(&mut held.key));
         viewed.retain_mut(|(key, _)| rename(key));
         if let Some(at) = folded.as_mut().filter(|at| at.stream.is(&stream)) {
@@ -515,6 +587,7 @@ impl ParcelCache {
     pub(super) fn forget(&self, open: &Arc<OpenParcels>) {
         let (mut retention, open) = (self.retention(), Stream::from(open));
         retention.parcels.retain(|held| !held.key.stream.is(&open));
+        self.files(false);
         self.pool.reserve(retention.parcels.len());
     }
 
@@ -522,13 +595,27 @@ impl ParcelCache {
     /// or has ended ([`ByteRangeSource::hint_folded`](crate::ByteRangeSource::hint_folded)):
     /// what a drain drops first is read off it ([`Retention::first_dropped`]).
     /// One ending leaves another stream's as it was.
+    ///
+    /// **One ending over a stream cut at every parcel leaves those from where it
+    /// ended on unread**, whatever its pieces read of them: what follows the block
+    /// reads them again, and the pass files no more until it has.
     pub(super) fn folded(&self, stream: impl Into<Stream>, through: Option<u64>) {
         let stream = stream.into();
         let mut retention = self.retention();
         let Some(through) = through else {
-            retention.folded = retention.folded.take().filter(|at| !at.stream.is(&stream));
+            let Retention { parcels, folded, finely, .. } = &mut *retention;
+            let Some(at) = folded.take_if(|at| at.stream.is(&stream)) else { return };
+            if std::mem::take(finely) {
+                let left = parcels.iter_mut().filter(|held| held.key.stream.is(&stream));
+                left.filter(|held| held.key.parcel >= at.parcel)
+                    .for_each(|held| held.unread = true);
+            }
             return;
         };
+        let begun = retention.folded.as_ref().is_some_and(|at| at.stream.is(&stream));
+        if !begun {
+            retention.finely = matches!(stream, Stream::Open(_));
+        }
         let (parcel, inside) = stream.holding(through);
         let key = ParcelKey { stream, parcel };
         if inside {
@@ -616,14 +703,15 @@ impl ParcelCache {
         self.drain(self.pool.slots().saturating_sub(1));
     }
 
-    /// Drop parcels until `keep` are retained. Where no run is left reading, none
+    /// Drop parcels until `keep` are retained, and those behind a fold
+    /// ([`Retention::behind`]) whatever is left. Where no run is left reading, none
     /// is wanted, and those a first pass filed go by use as any other does.
     fn drain(&self, keep: usize) {
         let mut retention = self.retention();
         if self.seats.reading() == 0 {
             retention.parcels.iter_mut().for_each(|held| held.unread = false);
         }
-        let over = retention.parcels.len().saturating_sub(keep);
+        let over = retention.parcels.len().saturating_sub(keep).max(retention.behind());
         let mut evicted = Vec::with_capacity(over);
         for _ in 0..over {
             let at = retention.first_dropped();
@@ -731,7 +819,7 @@ impl DecodeBudget {
         // fall (`Terms`), nothing until the readers left reading are
         // fewer than it affords.
         let left = budget.saturating_sub(self.pool.held_bytes());
-        self.parcels.pool.set_limits(left, self.seats.depth());
+        self.parcels.pool.set_limits(left, self.parcels.depth());
     }
 
     /// **What the runs reading may hold, divided between two pools**, as one

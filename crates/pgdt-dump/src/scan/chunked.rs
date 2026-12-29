@@ -1365,17 +1365,19 @@ impl ChunkedScanner {
             debug_assert_eq!(absorbing.is_some(), draws, "read where it ran out as it reads here");
             return Ok((reader, bytes, absorbing));
         }
-        let took = move |mut reader: R, bytes: Bytes, at_most: bool| {
+        let took = move |mut reader: R, bytes: Bytes, at_most: Option<usize>| {
             let absorbing = took_read(&mut reader, &bytes, at_most, draws)?;
             Ok::<_, Error>((reader, bytes, absorbing))
         };
         match reader.chunked().0.next_read() {
-            NextRead::Kept(bytes) => thread.run(move || took(reader, bytes, false)).await?,
+            NextRead::Kept(bytes) => thread.run(move || took(reader, bytes, None)).await?,
             NextRead::Exact { at, len } => {
-                thread.read_then(at, len, move |bytes| took(reader, bytes, false)).await?
+                thread.read_then(at, len, move |bytes| took(reader, bytes, None)).await?
             }
             NextRead::AtMost { at, len } => {
-                thread.read_at_most_then(at, len, move |bytes| took(reader, bytes, true)).await?
+                thread
+                    .read_at_most_then(at, len, move |bytes| took(reader, bytes, Some(len)))
+                    .await?
             }
         }
     }
@@ -1397,9 +1399,9 @@ impl ChunkedScanner {
         debug_assert!(chunked.pass.is_none(), "a chunk read before its last one's events ran out");
         debug_assert!(chunked.next.is_none(), "a chunk read here twice");
         let (bytes, at_most) = match (chunked.next_read(), read) {
-            (NextRead::Kept(bytes), _) => (Ok(bytes), false),
-            (NextRead::Exact { at, len }, Some(read)) => (read.read_range(at, len), false),
-            (NextRead::AtMost { at, len }, Some(read)) => (read.read_at_most(at, len), true),
+            (NextRead::Kept(bytes), _) => (Ok(bytes), None),
+            (NextRead::Exact { at, len }, Some(read)) => (read.read_range(at, len), None),
+            (NextRead::AtMost { at, len }, Some(read)) => (read.read_at_most(at, len), Some(len)),
             (NextRead::Exact { .. } | NextRead::AtMost { .. }, None) => return,
         };
         let next = bytes.and_then(|bytes| Ok((took_read(reader, &bytes, at_most, draws)?, bytes)));
@@ -1466,27 +1468,24 @@ impl ChunkedScanner {
             return NextRead::Kept(std::mem::take(&mut self.kept));
         }
         let at = self.read_pos;
-        match self.end {
-            Some(end) => {
-                let end = self.own_end.filter(|own| *own > at).map_or(end, |own| own.min(end));
-                match self.chunk_size.min((end - at) as usize) {
-                    0 => NextRead::Kept(Bytes::new()),
-                    len => NextRead::Exact { at, len },
-                }
-            }
-            None => NextRead::AtMost { at, len: self.chunk_size },
+        let own = self.own_end.filter(|own| *own > at);
+        let len = own.map_or(self.chunk_size, |own| self.chunk_size.min((own - at) as usize));
+        match self.end.map(|end| len.min((end - at) as usize)) {
+            Some(0) => NextRead::Kept(Bytes::new()),
+            Some(len) => NextRead::Exact { at, len },
+            None => NextRead::AtMost { at, len },
         }
     }
 
     /// **`bytes`, its [`next_read`](Self::next_read)'s, taken before they
     /// are drawn for**: an open read come back short ends the scan there
-    /// (`at_most`), the line they end or grow is held to the bound, and its
+    /// (`at_most`, the bytes it asked for), the line they end or grow is held to the bound, and its
     /// scanner told whether its reader `draws` — whether they end the scan,
     /// as `feed` reads its end, but before `read_pos` moves past them. What
     /// a reader on a thread of its own does with a chunk where it was read
     /// (`docs/design/decisions.md`, "D281").
-    fn took(&mut self, bytes: &[u8], at_most: bool, draws: bool) -> Result<bool> {
-        if at_most && bytes.len() < self.chunk_size {
+    fn took(&mut self, bytes: &[u8], at_most: Option<usize>, draws: bool) -> Result<bool> {
+        if at_most.is_some_and(|asked| bytes.len() < asked) {
             self.end = Some(self.read_pos + bytes.len() as u64);
         }
         self.hold_to_bound(bytes)?;
@@ -1708,7 +1707,7 @@ impl ChunkedScanner {
 fn took_read<R: ReadsChunks>(
     reader: &mut R,
     bytes: &Bytes,
-    at_most: bool,
+    at_most: Option<usize>,
     draws: bool,
 ) -> Result<Option<Absorbing>> {
     let (chunked, fold) = reader.chunked();

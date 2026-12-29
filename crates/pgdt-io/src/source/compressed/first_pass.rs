@@ -156,6 +156,7 @@ impl<C: PassCodec> FirstPass<C> {
             abreast: Mutex::new(Some(holdings.pass_begun())),
             holdings,
             done: OnceLock::new(),
+            ends: OnceLock::new(),
             sizing,
             started: Mutex::new(Some(started)),
             #[cfg(any(feature = "http", test))]
@@ -360,8 +361,11 @@ impl<C: PassCodec> ByteRangeSource for FirstPass<C> {
     /// stands.
     fn hint_folded(&self, through: Option<u64>) {
         match self.done.get() {
-            Some(done) => done.hint_folded(through),
-            None => self.budget.parcels.folded(&self.ahead.parcels, through),
+            Some(done) => {
+                self.shared.ahead.in_hand.folded(through);
+                done.hint_folded(through)
+            }
+            None => self.shared.folded(through),
         }
     }
 
@@ -369,8 +373,11 @@ impl<C: PassCodec> ByteRangeSource for FirstPass<C> {
     /// partition where it does not ([`Shared::open_partitions`]).
     fn partitions(&self, range: Range<u64>, chunk: usize, budget: u64) -> Partitioning {
         match self.done.get() {
-            Some(done) => done.partitions(range, chunk, budget),
-            None => self.open_partitions(range, chunk),
+            Some(done) => {
+                self.shared.ahead.in_hand.begins(range.start);
+                done.partitions(range, chunk, budget)
+            }
+            None => self.shared.open_partitions(range, chunk),
         }
     }
 

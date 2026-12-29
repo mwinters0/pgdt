@@ -5,6 +5,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use crate::partition::Placed;
 use crate::source::RegisteredRun;
 use crate::source::compressed::parcels::{Claim, DecodedParcel};
 use crate::source::compressed::{Codec, CompressedFileSource};
@@ -382,5 +383,70 @@ async fn a_pass_keeps_what_a_fold_stands_in() {
                 assert_eq!(kept, hinted, "{what}");
             }
         }
+    }
+}
+
+/// **A pass running ahead places a leader's pieces**, each a parcel it filed, a
+/// piece's end waited for where it is not decoded yet: from inside the read the
+/// leader made in step with it, whose text the first piece reads back, to the
+/// stream's end, **every compressed byte decoded once**. A gzip file's places
+/// none.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pass_places_a_leader_s_pieces_and_decodes_nothing_twice() {
+    let payload = lz4_test_payload();
+    for passes in Passes::all(&payload) {
+        let stream = passes.counted();
+        let pass = passes.over(&stream);
+        let run = ReadingRun::new(Parallelism::workers(8, 4 << 30));
+        let _registered = run.register(&pass);
+        pass.holdings().set_read_size(30_000);
+        // A preamble's read, and its scan's, from where the preamble ended.
+        pass.read_range(0, 30_000).await.unwrap();
+        pass.read_range(500, 30_000).await.unwrap();
+        let scanning = pass.holdings().scanning();
+        let _beside = scanning.beside(3);
+        let from = 1000;
+        let advice = pass.partitions(from..u64::MAX, 30_000, 1 << 30);
+        let Some(placing) = advice.placing().cloned() else {
+            assert_eq!(passes.codec, "gzip");
+            continue;
+        };
+        // An entry's, or a tar's member's, is counted from its own first byte.
+        let shifted = advice.clone().counted_from(100);
+        let ends = (placing.piece_end(from), shifted.placing().unwrap().piece_end(from - 100));
+        if let (Placed::At(end), shifted) = ends {
+            assert_eq!(shifted, Placed::At(end - 100), "{}", passes.codec);
+        }
+        pass.hint_folded(Some(from));
+        let (mut at, mut out, mut pieces) = (from, std::collections::VecDeque::new(), 0);
+        let mut read = payload[..from as usize].to_vec();
+        loop {
+            let moved = placing.moved();
+            match placing.piece_end(at) {
+                Placed::At(end) if out.len() < 4 => {
+                    assert!(end > at && end - at <= SLOT, "{}: {at}..{end}", passes.codec);
+                    let source = pass.clone();
+                    let len = (end - at) as usize;
+                    out.push_back(tokio::spawn(async move { source.read_range(at, len).await }));
+                    (at, pieces) = (end, pieces + 1);
+                    continue;
+                }
+                Placed::Over if out.is_empty() => break,
+                Placed::At(_) | Placed::Over => {}
+                Placed::Coming | Placed::Resting if out.is_empty() => {
+                    tokio::time::timeout(Duration::from_secs(20), moved).await.unwrap();
+                    continue;
+                }
+                Placed::Coming | Placed::Resting => {}
+            }
+            let folded = out.pop_front().expect("one is out").await.unwrap().unwrap();
+            read.extend_from_slice(&folded);
+            pass.hint_folded(Some(read.len() as u64));
+        }
+        pass.hint_folded(None);
+        assert!(read == payload, "{}", passes.codec);
+        assert!(pieces > 5, "{}: {pieces}", passes.codec);
+        let again = stream.read.load(Ordering::Relaxed) - passes.stored();
+        assert!(again < passes.stored() / 100, "{}: {again} bytes read again", passes.codec);
     }
 }

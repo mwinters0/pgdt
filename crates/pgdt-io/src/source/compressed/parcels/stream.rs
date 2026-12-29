@@ -43,15 +43,16 @@ impl Stream {
         }
     }
 
-    /// Which of its pallet's parcels `parcel` is, and how many that pallet has,
-    /// an open one's as far as they are filed.
+    /// Which of its pallet's parcels `parcel` is, and how many that pallet has.
+    /// **An open stream's is each a pallet's only one**, a leader's piece of it
+    /// beginning in every parcel filed ([`Placing`](crate::Placing)).
     pub(super) fn place(&self, parcel: usize) -> (usize, usize) {
         match self {
             Self::Indexed(index) => {
                 let (pallet, nth) = index.parcels().place(parcel);
                 (nth, index.parcels().in_pallet(pallet))
             }
-            Self::Open(open) => open.place(parcel),
+            Self::Open(_) => (0, 1),
         }
     }
 
@@ -81,9 +82,8 @@ pub(super) fn same_index(one: &Arc<dyn Codec>, other: &Arc<dyn Codec>) -> bool {
 }
 
 /// **The parcels a first pass has filed of its stream**, ascending, numbered in
-/// the order they were filed: what its readers find one by, and what a drain
-/// reads a parcel's place in its pallet off, there being no index of the stream
-/// yet.
+/// the order they were filed: what its readers find one by and a leader's pieces
+/// end where they do, there being no index of the stream yet.
 ///
 /// **Between two there may be a gap**, bytes the pass answered a read with
 /// itself, and a parcel need not begin where a pallet or a parcel of the index
@@ -97,9 +97,8 @@ pub(in crate::source::compressed) struct OpenParcels {
 #[derive(Clone)]
 struct Filed {
     plaintext: Range<u64>,
-    /// How many of its pallet's parcels were filed before it: none for one that
-    /// begins where its pallet does.
-    nth: usize,
+    /// Whether it begins where a pallet does.
+    opens: bool,
 }
 
 impl OpenParcels {
@@ -108,9 +107,7 @@ impl OpenParcels {
     pub(super) fn file(&self, plaintext: Range<u64>, opens: bool) -> usize {
         let mut filed = self.filed();
         debug_assert!(filed.last().is_none_or(|last| last.plaintext.end <= plaintext.start));
-        // One beginning inside a pallet with none of it filed is never its first.
-        let nth = if opens { 0 } else { filed.last().map_or(1, |last| last.nth + 1) };
-        filed.push(Filed { plaintext, nth });
+        filed.push(Filed { plaintext, opens });
         filed.len() - 1
     }
 
@@ -139,16 +136,17 @@ impl OpenParcels {
         range: &Range<u64>,
     ) -> Vec<(u64, bool)> {
         let filed = self.filed();
-        let starts = filed.iter().map(|filed| (filed.plaintext.start, filed.nth == 0));
+        let starts = filed.iter().map(|filed| (filed.plaintext.start, filed.opens));
         starts.filter(|(start, _)| *start > range.start && *start < range.end).collect()
     }
 
-    /// [`Stream::place`]'s answer.
-    fn place(&self, parcel: usize) -> (usize, usize) {
+    /// Where the piece beginning at `start` ends: where the parcel holding it
+    /// does, or, of a byte none holds, where the next one filed begins. `None`
+    /// past every one.
+    pub(in crate::source::compressed) fn piece_end(&self, start: u64) -> Option<u64> {
         let filed = self.filed();
-        let nth = filed[parcel].nth;
-        let next = filed[parcel + 1..].iter().position(|filed| filed.nth == 0);
-        (nth, nth + 1 + next.unwrap_or(filed.len() - parcel - 1))
+        let next = filed.get(filed.partition_point(|filed| filed.plaintext.end <= start))?;
+        Some(if next.plaintext.start <= start { next.plaintext.end } else { next.plaintext.start })
     }
 
     fn filed(&self) -> MutexGuard<'_, Vec<Filed>> {

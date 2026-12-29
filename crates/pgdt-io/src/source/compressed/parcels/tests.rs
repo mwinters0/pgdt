@@ -680,9 +680,9 @@ fn a_parcel_filed_where_nobody_is_coming_goes_by_use() {
     file(&cache, &open, 4, 4);
     cache.folded(&open, Some(2 * PARCEL as u64 + 1));
     read(&cache, &other, &[0]);
-    assert_eq!(kept(&cache, &open), [1, 2, 3], "behind the fold, the first");
+    assert_eq!(kept(&cache, &open), [2, 3], "both behind the fold, at the next decode");
     read(&cache, &other, &[1, 2, 3]);
-    assert_eq!(kept(&cache, &open), [2, 3], "and the other");
+    assert_eq!(kept(&cache, &open), [2, 3], "and neither past it");
 
     cache.folded(&open, None);
     cache.gone_by(&open);
@@ -741,5 +741,32 @@ fn a_pass_s_parcels_are_its_index_s_once_that_is_built() {
     file(&cache, &open, 1, 2);
     cache.forget(&open);
     assert_eq!(kept(&cache, &open), [0; 0]);
-    assert_eq!(retained(&cache, &index), [4, 6], "another stream's stay");
+    assert_eq!(retained(&cache, &index), [6], "another stream's stay, but behind its fold");
+}
+
+/// **Of a stream cut at every parcel each from where the fold stands on is
+/// wanted, read or not**, and the pass files on only while its slots hold one that
+/// is not (`docs/design/decisions.md`, "D342"): a block's pieces begin in each of
+/// them, and what follows the block reads those left of it again.
+#[test]
+fn a_fold_over_an_open_stream_wants_every_parcel_it_has_not_passed() {
+    let (cache, open) = (deep(), Arc::<OpenParcels>::default());
+    file(&cache, &open, 4, 3);
+    assert!(!cache.has_room_for(&open, 8), "three unread");
+    cache.folded(&open, Some(0));
+    for parcel in 0..3 {
+        assert!(cache.filed(&open, parcel).is_some());
+    }
+    assert_eq!(cache.unread(&open), 0);
+    assert!(cache.has_room_for(&open, 4));
+    assert!(!cache.has_room_for(&open, 3), "three read, and none folded");
+
+    cache.folded(&open, Some(PARCEL as u64 + 1));
+    assert!(cache.has_room_for(&open, 3), "one of them behind the fold");
+    file(&cache, &open, 4, 1);
+    assert_eq!(kept(&cache, &open), [1, 2, 3], "which goes first");
+
+    cache.folded(&open, None);
+    assert_eq!(cache.unread(&open), 3, "the block's end is in the first left");
+    assert!(!cache.has_room_for(&open, 8));
 }

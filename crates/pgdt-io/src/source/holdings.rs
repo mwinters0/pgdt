@@ -186,8 +186,7 @@ impl Holdings {
     pub fn scanning(&self) -> Scanning {
         #[cfg(any(test, feature = "test-support"))]
         self.told(Told::Scanning);
-        self.owned.scanning.fetch_add(1, Ordering::Relaxed);
-        Scanning(Arc::clone(&self.owned.scanning))
+        Scanning::by(&self.owned.scanning, 1)
     }
 
     /// How many readers scan rows so now.
@@ -357,13 +356,31 @@ impl Drop for PassUnderway {
     }
 }
 
-/// A reader scanning rows it gathers or checks ([`Holdings::scanning`]).
+/// **Readers scanning rows they gather or check**, one of them
+/// ([`Holdings::scanning`]) or a fold's ([`Scanning::beside`]).
 #[must_use]
-pub struct Scanning(Arc<AtomicUsize>);
+pub struct Scanning {
+    scanning: Arc<AtomicUsize>,
+    readers: usize,
+}
+
+impl Scanning {
+    fn by(scanning: &Arc<AtomicUsize>, readers: usize) -> Self {
+        scanning.fetch_add(readers, Ordering::Relaxed);
+        Self { scanning: Arc::clone(scanning), readers }
+    }
+
+    /// **`more` scan beside this one**, until what it is answered is dropped: a
+    /// leader's fold, whose readers are counted for as long as it lasts, however
+    /// many it has out at each moment.
+    pub fn beside(&self, more: usize) -> Scanning {
+        Self::by(&self.scanning, more)
+    }
+}
 
 impl Drop for Scanning {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::Relaxed);
+        self.scanning.fetch_sub(self.readers, Ordering::Relaxed);
     }
 }
 

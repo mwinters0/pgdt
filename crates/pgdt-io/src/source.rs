@@ -61,8 +61,6 @@ mod tests;
 
 #[cfg(feature = "serde")]
 pub use self::compressed::IndexTail;
-#[cfg(feature = "test-support")]
-pub use self::compressed::index_withdrawing;
 #[cfg(test)]
 pub(crate) use self::compressed::zlib_indexed_in_memory;
 pub use self::compressed::{
@@ -72,6 +70,8 @@ pub use self::compressed::{
 };
 #[cfg(any(test, feature = "test-support"))]
 pub use self::compressed::{gzip_indexed_in_memory, lz4_indexed_in_memory, zstd_indexed_in_memory};
+#[cfg(feature = "test-support")]
+pub use self::compressed::{index_withdrawing, zstd_first_pass_spaced};
 pub use self::directory::{
     CONTENTS_FILE, DirectoryFiles, DirectorySource, EntryFileSource, FoundFile,
 };
@@ -84,7 +84,7 @@ pub(crate) use self::holdings::Sealed;
 pub use self::holdings::Told;
 pub use self::holdings::{
     BuiltOver, EntryCharge, EntryStored, Holdings, OpenedDump, OwnedSource, Ownerless,
-    ParkedReader, RegisteredRun,
+    ParkedReader, RegisteredRun, Scanning,
 };
 pub use self::identity::{Identity, RemoteIdentity, is_weak_tag};
 pub use self::local::LocalFileSource;

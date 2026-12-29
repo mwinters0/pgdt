@@ -94,7 +94,7 @@ async fn a_first_pass_reads_the_stream_and_builds_its_index() {
 
 /// **A pass fails where the stream does**: at a trailer that does not match,
 /// at bytes after it and at a cut inside it, the last alone the stream ending
-/// inside itself, and any read after names the earlier failure.
+/// inside itself, and any read past there names the earlier failure.
 #[tokio::test]
 async fn a_pass_fails_where_the_stream_does() {
     let payload = lz4_test_payload();
@@ -114,7 +114,9 @@ async fn a_pass_fails_where_the_stream_does() {
             let error = pass.read_at_most(0, payload.len() + 1).await.expect_err(what);
             assert!(error.codec_cause::<pgdt_gzip_seek::Error>().is_some(), "{what}: {error}");
             assert_eq!(super::super::super::ends_inside(&error), inside, "{what}: {error}");
-            let after = pass.read_at_most(0, 10).await.expect_err(what).to_string();
+            assert_eq!(pass.read_at_most(0, 10).await.unwrap()[..], payload[..10], "{what}");
+            let end = payload.len() as u64;
+            let after = pass.read_at_most(end, 10).await.expect_err(what).to_string();
             assert!(after.contains("does not continue past a failure"), "{what}: {after}");
         }
     }

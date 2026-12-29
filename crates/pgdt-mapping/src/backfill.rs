@@ -506,6 +506,8 @@ async fn read_copy(
     let at = (start.data(), start.line);
     let OpenBlock { mut recorder, streams, offers_interior } =
         open(header, at, metadata, database, policy);
+    // Told for as long as the block is read, by whichever reads it.
+    let scanning = recorder.observes().then(|| ctx.source.holdings().scanning());
     let mut scan = RegionScan::Declined;
     if offers_interior {
         let region = Region {
@@ -514,6 +516,7 @@ async fn read_copy(
             data_offset: start.data_offset,
             end,
             recorder: &mut recorder,
+            scanning: scanning.as_ref(),
         };
         // Nothing of the block is read yet, so no chunk is in hand.
         let outcome = match scan_region(ctx, region, || false).await {
@@ -571,7 +574,6 @@ async fn record_rows(
         .holding_endings(block.header.qualified_name());
     let chunked = ChunkedScanner::to_source_end(scanner, ctx.extent, ctx.options);
     let holder = ctx.ledger.holder();
-    let _scanning = recorder.observes().then(|| ctx.source.holdings().scanning());
     let mut rows = Box::new(Rows { chunked, recorder, streams, holder });
     #[cfg(feature = "introspect")]
     rows.chunked.place(pgdt_core::internal::Reader::Backfill);

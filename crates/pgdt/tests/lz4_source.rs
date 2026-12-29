@@ -105,7 +105,7 @@ fn an_lz4_first_pass_is_announced_once_started_and_complete() {
         let (started, complete) = first_pass_lines(&stderr);
         assert_eq!((started.len(), complete.len()), (1, 1), "{jobs}: {stderr}");
         assert!(started[0].contains("codec=lz4"), "{jobs}: {stderr}");
-        assert!(started[0].contains("reading serially while it builds the index"), "{stderr}");
+        assert!(started[0].contains("decoding serially while it builds the index"), "{stderr}");
         assert!(!started[0].contains("resum"), "a fresh pass resumes nothing: {stderr}");
         assert!(complete[0].contains("pallets=1 frames=1"), "{jobs}: {stderr}");
         assert!(stderr.find("first pass started") < stderr.find("first pass complete"));

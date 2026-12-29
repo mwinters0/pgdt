@@ -90,16 +90,28 @@ struct Chunked<'t> {
     read: ReadOptions,
     ledger: Option<Ledger>,
     drawn: Vec<Excess>,
+    /// Whether its file's end is not known, as a stream's still being indexed is
+    /// not, each piece's own reads then ending where its range does.
+    open: bool,
 }
 
 impl<'t> Chunked<'t> {
     fn new(text: &'t [u8], chunk: usize, ledger: Option<Ledger>) -> Self {
         let source = Arc::new(InMemory::of(text));
-        Self { text, source, read: options(chunk), ledger, drawn: Vec::new() }
+        Self { text, source, read: options(chunk), ledger, drawn: Vec::new(), open: false }
     }
 
     fn extent(&self) -> Extent {
-        Extent::Exact(self.text.len() as u64)
+        match self.open {
+            true => Extent::Open { at_least: 0 },
+            false => Extent::Exact(self.text.len() as u64),
+        }
+    }
+
+    /// `piece`, whose range ends before `limit`, its last byte the line's that
+    /// ends it.
+    fn owning(&self, piece: ChunkedRunPiece, limit: u64) -> ChunkedRunPiece {
+        if self.open { piece.own_reads_to(limit - 1) } else { piece }
     }
 
     /// `piece` read to its end and held to `buffered`, the same piece's
@@ -146,7 +158,7 @@ impl Pieces for Chunked<'_> {
     fn read(&mut self, entry: &RunEntry, at: (u64, FileLine), limit: u64) -> (Vec<Raw>, PieceEnd) {
         let piece = ChunkedRunPiece::cut(entry, in_file(at), limit, self.extent(), self.read);
         let buffered = Buffer(self.text).read(entry, at, limit);
-        self.held(piece, buffered)
+        self.held(self.owning(piece, limit), buffered)
     }
 
     fn guessed(
@@ -180,7 +192,7 @@ impl Pieces for Chunked<'_> {
             (None, None) => None,
             (Some((guess, piece)), Some((cut, _, buffered))) => {
                 assert_eq!(piece.at(), cut, "chunk {chunk}: the cut line from {from}");
-                Some((cut, guess, self.held(piece, buffered)))
+                Some((cut, guess, self.held(self.owning(piece, limit), buffered)))
             }
             (found, buffered) => panic!(
                 "chunk {chunk}: from {from} to {to}, {:?} read a chunk at a time, {:?} whole",
@@ -193,11 +205,12 @@ impl Pieces for Chunked<'_> {
 
 /// **Each run of `text` cut anywhere reads a chunk at a time as out of one
 /// buffer**, under each of [`CUT_READS`], at each of `chunks` bytes a read,
-/// its pieces' strides among `strides` where given: the cuts it held.
+/// its pieces' strides among `strides` where given, its file's end not known
+/// where `open`: the cuts it held.
 fn hold_chunked_runs(
     shown: &str,
     text: &[u8],
-    chunks: &[usize],
+    (chunks, open): (&[usize], bool),
     strides: Option<&[u64]>,
     met: &mut Settled,
 ) -> usize {
@@ -207,10 +220,10 @@ fn hold_chunked_runs(
             for &stride in strides.unwrap_or(read_strides) {
                 let cuts = byte_cuts(&serial, stride);
                 for (&chunk, &window) in chunks.iter().zip(windows.iter().cycle()) {
-                    let mut chunked = Chunked::new(text, chunk, None);
+                    let mut chunked = Chunked { open, ..Chunked::new(text, chunk, None) };
                     let (outs, end) = cut_pieces(&mut chunked, &serial, &cuts, window, met);
                     let at = format!(
-                        "{shown}: {} every {stride} bytes, {chunk} a read, {read:?}",
+                        "{shown}: {} every {stride} bytes, {chunk} a read, open: {open}, {read:?}",
                         serial.start.offset
                     );
                     assert_eq!(outs, serial.outs, "{at}");
@@ -226,15 +239,17 @@ fn hold_chunked_runs(
 /// **A hand-written run cut anywhere reads a chunk at a time as out of one
 /// buffer**, under either setting, a read as short as a byte: a cut line's
 /// head and a literal's lines across reads, guesses settled and refuted,
-/// and pieces that are empty.
+/// and pieces that are empty; where the file ends known, and not.
 #[test]
 fn a_hand_written_run_cut_anywhere_reads_a_chunk_at_a_time_as_whole() {
     for setting in ["", "SET standard_conforming_strings = off;\n"] {
         let text = format!("{setting}{RUN}-- end\n");
-        let mut met = Settled::default();
-        let chunks = [1, 3, 16, 4096];
-        assert!(hold_chunked_runs("RUN", text.as_bytes(), &chunks, None, &mut met) > 0);
-        assert!(met.settled > 0 && met.refuted > 0 && met.empty > 0, "{setting}: {met:?}");
+        for open in [false, true] {
+            let (mut met, chunks) = (Settled::default(), [1, 3, 16, 4096]);
+            let held = hold_chunked_runs("RUN", text.as_bytes(), (&chunks, open), None, &mut met);
+            assert!(held > 0);
+            assert!(met.settled > 0 && met.refuted > 0 && met.empty > 0, "{setting}: {met:?}");
+        }
     }
 }
 
@@ -246,7 +261,8 @@ fn every_fixture_run_cut_anywhere_reads_a_chunk_at_a_time_as_whole() {
     let checked = per_fixture_sync(insert_dumps(), |dump| {
         let (text, mut met) = (std::fs::read(&dump).unwrap(), Settled::default());
         let shown = dump.display().to_string();
-        let held = hold_chunked_runs(&shown, &text, &[64, 4096], Some(&[251, 4099]), &mut met);
+        let held =
+            hold_chunked_runs(&shown, &text, (&[64, 4096], false), Some(&[251, 4099]), &mut met);
         (held, met)
     });
     let (held, met) = Settled::summed(checked);

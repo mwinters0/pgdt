@@ -27,7 +27,9 @@ pub use arrangement::{Allowance, Arrangement, ArrangementRequest, Jobs};
 pub use ledger::{Admission, Draw, Floor, Holder, Ledger, RunFloor};
 pub use memory::{DEFAULT_MEMORY_BUDGET, MemoryLimit, available_memory, discover_memory_limit};
 pub use parallelism::{BatchSpan, Parallelism, RowWork, WorkerMemory};
-pub use partition::{PartitionBoundaries, PartitionRead, Partitioning, RetainedUnit};
+pub use partition::{
+    PartitionBoundaries, PartitionRead, Partitioning, Placed, Placing, RetainedUnit,
+};
 pub use source::{
     BlockingRead, BuiltOver, ByteRangeSource, CONTENTS_FILE, CheckpointBudget, CompressedEntry,
     CompressedFileSource, CompressionIndex, DirectoryFiles, DirectorySource, EntryCharge,
@@ -35,9 +37,9 @@ pub use source::{
     FewPlaces, FoundFile, GzipIndex, Holdings, Identity, KeptWindow, KnownCompression,
     LocalFileSource, Lz4Index, MemberSource, OpenedDump, Origin, OriginProbe, OwnedSource,
     Ownerless, ParcelHold, ParkedReader, PlacedWindow, ReadingRun, Recognized, Recommendation,
-    RegisteredRun, RemoteIdentity, SCAN_CHUNK_DEFAULT_SIZE_BYTES, SeekTable, TAR_BLOCK, TarBlock,
-    WaitPolicy, WindowFile, WindowKeeper, WindowPlace, WindowProvider, WindowSpend, WindowStore,
-    ZstdIndex, entry_end, large_objects_end, member_end, open, tar_ends_whole,
+    RegisteredRun, RemoteIdentity, SCAN_CHUNK_DEFAULT_SIZE_BYTES, Scanning, SeekTable, TAR_BLOCK,
+    TarBlock, WaitPolicy, WindowFile, WindowKeeper, WindowPlace, WindowProvider, WindowSpend,
+    WindowStore, ZstdIndex, entry_end, large_objects_end, member_end, open, tar_ends_whole,
 };
 #[cfg(feature = "http")]
 pub use source::{REMOTE_READ_TIMEOUT, RemoteSource};
@@ -106,6 +108,10 @@ pub mod internal {
     pub use crate::source::pool::census::{
         PoolKind, PoolReading, most_parcels_alive, parcels_decoded, pool_census,
     };
+    /// A first pass over a zstd file at a spacing the test states: what a test
+    /// above this crate reads a fixture in many parcels through.
+    #[cfg(feature = "test-support")]
+    pub use crate::source::zstd_first_pass_spaced;
     /// A zstd file's complete index, built by a forward pass over the file
     /// held in memory at the two spacings the test states, its windows held
     /// beside it: what a test above this crate builds an index through.

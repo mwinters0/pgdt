@@ -154,10 +154,33 @@ fn parse_said(dump: &Path, out: &Path, statistics: &[&str], extra: &[&str]) -> (
 /// one `first pass started` line the leg writes says it reads serially,
 /// however many workers it states (`docs/design/decisions.md`, "D295").
 fn serial_frame_cache_of(dump: &Path, out: &Path, extra: &[&str]) -> Vec<u8> {
-    let (bytes, stderr) = parse_said(dump, out, &["--statistics-level", "metadata"], extra);
+    frame_cache_of(dump, out, "metadata", extra)
+}
+
+/// **A zstd or lz4 dump's rows gathered over its first pass by several readers
+/// write one reader's cache**, byte for byte, from its start and from a pass
+/// interrupted after its first checkpoint, before `after` bytes: each block
+/// shared as the pass files it (`docs/design/decisions.md`, "D345").
+async fn assert_a_shared_first_pass_writes_the_serial_cache(dump: &Path, out: &Path, after: u64) {
+    let named = |leg: &str| out.join(format!("data-{leg}.pgdt"));
+    let reference = frame_cache_of(dump, &named("serial"), "data", &["--jobs", "1"]);
+    for jobs in ["2", "3", "8"] {
+        let got = frame_cache_of(dump, &named(jobs), "data", &["--jobs", jobs]);
+        assert_same_cache(&got, &reference, dump, &["data", "--jobs", jobs]);
+    }
+    for jobs in ["1", "8"] {
+        let cache = named(&format!("resumed-{jobs}"));
+        assert!(!interrupted_at(dump, &cache, after).await.is_complete());
+        let got = frame_cache_of(dump, &cache, "data", &["--jobs", jobs]);
+        assert_same_cache(&got, &reference, dump, &["data", "resumed", "--jobs", jobs]);
+    }
+}
+
+fn frame_cache_of(dump: &Path, out: &Path, level: &str, extra: &[&str]) -> Vec<u8> {
+    let (bytes, stderr) = parse_said(dump, out, &["--statistics-level", level], extra);
     let started: Vec<_> = stderr.lines().filter(|l| l.contains("first pass started")).collect();
     assert!(
-        started.len() == 1 && started[0].contains("reading serially"),
+        started.len() == 1 && started[0].contains("decoding serially"),
         "{}: {extra:?} ran its first pass other than serially: {stderr}",
         dump.display()
     );
@@ -606,7 +629,7 @@ async fn a_gzip_dump_writes_one_cache_however_its_first_pass_ran() {
 
 /// **An lz4 dump writes one cache however its first pass ran**, byte for
 /// byte, as a gzip member does: serially under the one worker it
-/// recommends and under a stated `--jobs`, its pass serial — every leg's
+/// recommends and under a stated `--jobs`, its decode serial — every leg's
 /// started line says so — and its scan one partition either way, at a chunk
 /// that ends nowhere in particular, and resumed by `pgdt parse` from a pass
 /// interrupted after its first checkpoint past the start — before the
@@ -649,11 +672,12 @@ async fn an_lz4_dump_writes_one_cache_however_its_first_pass_ran() {
             assert_same_cache(&got, &reference, &dump, &leg);
         }
     }
+    assert_a_shared_first_pass_writes_the_serial_cache(&dump, dir.path(), 25 << 20).await;
 }
 
 /// **A zstd dump writes one cache however its first pass ran**, byte for
 /// byte, as an lz4 frame does: serially under the one worker it
-/// recommends and under a stated `--jobs`, its pass serial — every leg's
+/// recommends and under a stated `--jobs`, its decode serial — every leg's
 /// started line says so — and its scan one partition either way, at a chunk
 /// that ends nowhere in particular, and resumed by `pgdt parse` from a pass
 /// interrupted after its first checkpoint past the start — before the
@@ -696,6 +720,7 @@ async fn a_zstd_dump_writes_one_cache_however_its_first_pass_ran() {
             assert_same_cache(&got, &reference, &dump, &leg);
         }
     }
+    assert_a_shared_first_pass_writes_the_serial_cache(&dump, dir.path(), 25 << 20).await;
 }
 
 /// **`--checkpoint-budget none` leaves out every place that takes any of the

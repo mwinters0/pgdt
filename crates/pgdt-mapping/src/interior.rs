@@ -36,7 +36,8 @@ use pgdt_dump::internal::{
 };
 use pgdt_dump::{CopyEnd, ScannedLine};
 use pgdt_io::{
-    BlockingRead, Holder, OwnedSource, PartitionRead, Partitioning, WaitPolicy,
+    BlockingRead, Extent, Holder, OwnedSource, PartitionRead, Partitioning, Placed, Scanning,
+    WaitPolicy,
     internal::{ReaderThread, worker_count},
 };
 use pgdt_model::internal::{Recorder, RowObserver};
@@ -63,6 +64,10 @@ pub(crate) struct Region<'a> {
     /// The block's recorder, which a closed region has handed every row
     /// ([`scan_region`]).
     pub recorder: &'a mut Recorder,
+    /// The caller's, counted among the readers scanning rows they gather or
+    /// check, where the block's are: what a stream still being indexed is
+    /// decoded ahead of ([`arrange`]).
+    pub scanning: Option<&'a Scanning>,
 }
 
 /// What the leader made of one open `COPY` region.
@@ -76,9 +81,9 @@ pub(crate) enum RegionScan {
     Closed { end: CopyEnd, lines: u64 },
     /// The region was not cut at all, and the serial scanner still owns it:
     /// the caller allows one worker or the budget affords one, the source
-    /// declines to be split here or does not know its end yet, what is left
-    /// of the file is smaller than one partition, or the caller holds the
-    /// block's end already.
+    /// declines to be split here or, its end not known yet, says nothing of
+    /// where it is cut, what is left of the file is smaller than one partition,
+    /// or the caller holds the block's end already.
     Declined,
     /// The pass's cancellation fired and no piece out held the region's end:
     /// nothing about the region is known, and the caller banks what it had
@@ -127,7 +132,8 @@ pub(crate) enum BoundBy {
     /// declines to be split at all — the shape a compressed source whose
     /// largest block the budget cannot hold reaches
     /// ([`pgdt_io::ByteRangeSource::parcel_decode_bytes`]) — or cannot be cut
-    /// at all, its end not being known yet ([`scan_region`]).
+    /// at all, its end not known yet and no pass placing its pieces
+    /// ([`Partitioning::placing`]).
     Source,
     /// The source would be split, and the caller's memory budget affords fewer
     /// readers of it than were asked for (`pgdt_io::internal::worker_count`).
@@ -152,7 +158,7 @@ impl BoundBy {
 /// answers for a block.** Both are read off the source's advice over *the rest
 /// of the file* — the source's over the whole file too — and the caller's
 /// budget, so one line stands for the whole scan; a file whose extent is not
-/// known reports the source bound, reading no advice. [`scan_region`]'s floor,
+/// known reports the source bound where no pass places its pieces. [`scan_region`]'s floor,
 /// a region the source advises one partition of where the file advises
 /// more, and a block or run ending in the chunk its caller holds are the other
 /// ways to be left serial and are deliberately not reported: the first two are
@@ -232,10 +238,11 @@ pub(crate) fn report_arrangement(flag: &mut bool, report: ArrangementReport) {
 /// licence for handing them out to workers that never parse structure
 /// (`docs/design/decisions.md`, "D52").
 ///
-/// **Where the file ends is `ctx`'s extent.** A source
-/// whose end is not known yet is never cut: what is left of the file is
-/// unknown, and every cut is a range up to it — so it is left to the serial
-/// scanner as a source declining to be split is.
+/// **Where the file ends is the source's to say as the region is offered**
+/// ([`arrange`]). One whose end is not known yet is cut only as the pass
+/// indexing it decodes it ([`pgdt_io::Placing`]), which it does ahead of readers
+/// gathering or checking rows alone, and is left to the serial scanner
+/// elsewhere, as a source declining to be split is.
 /// [`Error::UnterminatedCopyBlock`] is this function's to raise: a
 /// `scan_piece` never claims end of file, and the leader is the only party
 /// that knows there is none left. A line that end closes is told to the leader
@@ -264,8 +271,7 @@ pub(crate) fn report_arrangement(flag: &mut bool, report: ArrangementReport) {
 /// split probes (`ByteRangeSource::default_workers`), rather than in a branch
 /// (`docs/design/decisions.md`, "D2", "D25", "D201").
 ///
-/// **Past a region of open extent, which it never cuts, and a block whose end
-/// its caller holds, the one rule of its
+/// **Past a block whose end its caller holds, the one rule of its
 /// own it applies is a floor**, and it is derived rather than chosen: cutting
 /// spends a whole reader's worth of the caller's budget on
 /// each piece and charges the scheduling besides, so what is cut must be worth
@@ -274,7 +280,8 @@ pub(crate) fn report_arrangement(flag: &mut bool, report: ArrangementReport) {
 /// file, which the region cannot exceed: the floor leaves a file's tail
 /// shorter than one reader's charge to the serial scanner, and a small region
 /// earlier in the file is cut, its one piece and the leader after it each
-/// reading a chunk past its end at most. A stated end ([`Region::end`]) moves
+/// reading a chunk past its end at most. A file whose end is not known has no
+/// tail to leave. A stated end ([`Region::end`]) moves
 /// neither: it says where cutting stops and how wide the block is entered.
 ///
 /// **That floor is a memory charge and not a span**, which is visible on a
@@ -293,12 +300,13 @@ pub(crate) async fn scan_region(
     region: Region<'_>,
     keeps: impl FnOnce() -> bool,
 ) -> Result<RegionOutcome> {
-    let (arrangement, report) = arrange(ctx, region.data_offset);
+    let (arrangement, report) = arrange(ctx, region.data_offset).await?;
     let Some(arrangement) = arrangement.filter(|_| !keeps()) else {
         return Ok(RegionOutcome { scan: RegionScan::Declined, report });
     };
     let header_offset = region.header.clone();
     let range = (region.data_offset, region.end);
+    let _beside = region.scanning.map(|scanning| scanning.beside(arrangement.workers - 1));
     let rows = Rows::of(region, &arrangement);
     let scanned = granting_wait(ctx, run_region(*ctx, &arrangement, range, rows)).await;
 
@@ -317,59 +325,76 @@ pub(crate) async fn scan_region(
 
 /// **How the leader cuts what it is offered from `data_offset` on**, a
 /// `COPY` block's rows or an `INSERT` run's: the source's advice over the
-/// rest of the file, the readers the caller's budget affords of it, and
-/// where the file ends.
+/// rest of the file, the readers the caller's budget affords of it — one fewer
+/// over a stream its pass is indexing, whose decode is a worker's — and where the
+/// file ends, or that it is not known yet.
 pub(crate) struct Arrangement {
     pub advice: Partitioning,
     pub workers: usize,
-    pub size: u64,
+    pub extent: Extent,
 }
 
 /// **Whether the leader cuts what it is offered from `data_offset` on**,
 /// and how ([`Arrangement`]), with what `scan arrangement` says of it
 /// ([`ArrangementReport`]) — `None` where the region is left to the
 /// serial scanner, its rules [`scan_region`]'s.
-pub(crate) fn arrange(
+///
+/// **Where the file ends is asked again**, `ctx`'s being what it was as the pass
+/// began, and once more where the advice is one of a stream indexed since.
+///
+/// **Its caller scans the rows it is asked about** ([`Scanning`]), where they are
+/// gathered or checked: a stream still being indexed is decoded ahead of a reader
+/// that says so, and cut nowhere else.
+pub(crate) async fn arrange(
     ctx: &ReadContext<'_>,
     data_offset: u64,
-) -> (Option<Arrangement>, ArrangementReport) {
-    let (arrangement, shortfall) = arranged(ctx, data_offset);
+) -> Result<(Option<Arrangement>, ArrangementReport)> {
+    let mut extent = ctx.extent;
+    let (arrangement, shortfall) = loop {
+        if extent.exact().is_none() {
+            extent = ctx.source.extent().await?;
+        }
+        let arranged = arranged(&ctx.ending_at(extent), data_offset);
+        let indexed = arranged.0.is_none()
+            && extent.exact().is_none()
+            && ctx.source.extent().await?.exact().is_some();
+        if !indexed {
+            break arranged;
+        }
+    };
     // The readers a lap may be read at: what the cut seats, or, declined,
     // what the shortfall delivers.
     let ceiling = (arrangement.as_ref().map(|arrangement| arrangement.workers))
         .or(shortfall.map(|shortfall| shortfall.delivered))
         .filter(|_| ctx.width.probes());
-    (arrangement, ArrangementReport { shortfall, ceiling })
+    Ok((arrangement, ArrangementReport { shortfall, ceiling }))
 }
 
 /// [`arrange`]'s cut, and what it delivers short of what was asked
 /// ([`Shortfall`]).
 fn arranged(ctx: &ReadContext<'_>, data_offset: u64) -> (Option<Arrangement>, Option<Shortfall>) {
     let (source, parallelism) = (ctx.source.as_ref(), ctx.run.parallelism());
-    let chunk = ctx.options.chunk();
-    let Some(size) = ctx.extent.exact() else {
-        let shortfall = (parallelism.jobs() > 1).then(|| Shortfall {
-            asked: parallelism.jobs(),
-            delivered: 1,
-            bound_by: BoundBy::Source,
-            would_hold_bytes: source.parcel_decode_bytes(chunk),
-        });
-        return (None, shortfall);
-    };
-    let budget = parallelism.budget_bytes();
-    let advice = source.partitions(data_offset..size, chunk, budget);
+    let (chunk, budget) = (ctx.options.chunk(), parallelism.budget_bytes());
+    let size = ctx.extent.exact();
+    let advice = source.partitions(data_offset..size.unwrap_or(u64::MAX), chunk, budget);
     let partition_bytes = advice.partition_bytes();
-    let workers = worker_count(parallelism, advice.worker_memory());
+    let afforded = worker_count(parallelism, advice.worker_memory());
     // Whether this region could hold one of the source's own partitions — the
     // floor above, and with a region the source advises one partition of,
     // the refusals about *this* block rather than about the arrangement. A source stating no cost fails it always, and is never
     // cut — which every such source's `max_partitions() == Some(1)` also says.
-    let region_fits = partition_bytes > 0 && size.saturating_sub(data_offset) >= partition_bytes;
-    let shortfall = shortfall(ctx, &advice, workers, size);
-    if workers <= 1 || !region_fits || advice.max_partitions() == Some(1) {
+    let left = size.map_or(u64::MAX, |size| size.saturating_sub(data_offset));
+    let region_fits = partition_bytes > 0 && left >= partition_bytes;
+    let shortfall = shortfall(ctx, &advice, afforded);
+    let (workers, cut) = match advice.placing() {
+        // The pass's thread is one of them.
+        Some(_) => (afforded - 1, true),
+        None => (afforded, size.is_some() && advice.max_partitions() != Some(1)),
+    };
+    if workers <= 1 || !region_fits || !cut {
         return (None, shortfall);
     }
-    (Some(Arrangement { advice, workers, size }), shortfall)
+    (Some(Arrangement { advice, workers, extent: ctx.extent }), shortfall)
 }
 
 /// **Run `leading`, a leader's pieces, granting the wait**
@@ -396,15 +421,11 @@ pub(crate) async fn granting_wait<T>(ctx: &ReadContext<'_>, leading: impl Future
 ///
 /// **The source arm is asked about the whole file**, not about the region the
 /// leader stands on: a parcel-path source past its last boundary advises a
-/// single partition too. **Both numbers come off the source**
+/// single partition too. One whose end is not known has none to ask about, and
+/// is short of every reader but one unless its pass says where it is cut. **Both numbers come off the source**
 /// ([`pgdt_io::ByteRangeSource::parcel_decode_bytes`]), so a second copy of
 /// that arithmetic cannot part company with the first.
-fn shortfall(
-    ctx: &ReadContext<'_>,
-    advice: &Partitioning,
-    workers: usize,
-    size: u64,
-) -> Option<Shortfall> {
+fn shortfall(ctx: &ReadContext<'_>, advice: &Partitioning, workers: usize) -> Option<Shortfall> {
     let (source, parallelism) = (ctx.source.as_ref(), ctx.run.parallelism());
     let asked = parallelism.jobs();
     if asked <= 1 {
@@ -414,8 +435,13 @@ fn shortfall(
     // routinely both true: a budget too small for one block of a compressed
     // file also affords one reader of the streaming advice it falls back to.
     let (chunk, budget) = (ctx.options.chunk(), parallelism.budget_bytes());
-    let uncut = || source.partitions(0..size, chunk, budget).max_partitions() == Some(1);
-    if advice.max_partitions() == Some(1) && uncut() {
+    let one = |advice: &Partitioning| advice.max_partitions() == Some(1);
+    let uncut = match (advice.placing(), ctx.extent.exact()) {
+        (Some(_), _) => false,
+        (None, None) => true,
+        (None, Some(size)) => one(advice) && one(&source.partitions(0..size, chunk, budget)),
+    };
+    if uncut {
         return Some(Shortfall {
             asked,
             delivered: 1,
@@ -517,6 +543,13 @@ enum On<Ask> {
 /// **A piece is as wide as the source states, apart from its charge**
 /// (`Partitioning::piece_end`, and `docs/design/decisions.md`, "D8").
 ///
+/// **A stream still being indexed is cut as its pass places it**
+/// ([`pgdt_io::Placing`]), a piece the parcel it begins in: the fold waits, beside
+/// the pieces out, for the one its next begins in to be decoded, and so hands no
+/// reader text to wait for but its last line's. Where nothing is decoding it, the
+/// pass having failed there or lost its thread, a piece is one read, alone, whose
+/// reader decodes it or meets the failure.
+///
 /// **The piece past the width holds no reader's charge**: neither a parcel nor
 /// a decoder while it waits, its read being dropped before the next one, and
 /// the ledger is told of it, its parking giving nothing back
@@ -544,15 +577,16 @@ async fn run_region<'a, P: Pieces<'a>>(
     (from, end): (u64, Option<u64>),
     mut pieces: P,
 ) -> Result<Option<P>> {
-    let Arrangement { advice, workers, size } = arrangement;
-    let cut_to = end.map_or(*size, |end| end.min(*size));
+    let Arrangement { advice, workers, extent } = arrangement;
+    let size = extent.exact().unwrap_or(u64::MAX);
+    let mut cut_to = end.map_or(size, |end| end.min(size));
     let probe = ctx.width.probe(ctx.source, *workers, P::SHAPE);
     let mut laps = Laps::new(probe, from, end.is_some());
     let own_reads = OwnReads::over(advice);
     // Asked once a piece, on the same argument the mapping loop asks once
     // per chunk (`docs/design/decisions.md`, "D26"): a stop cuts no more,
     // and folds what is out, which may close the region.
-    let next = |pieces: &P, at: u64, out: usize, width: usize| {
+    let next = |pieces: &P, (at, cut_to): (u64, u64), out: usize, width: usize| {
         let at = pieces.next_at(at, out).filter(|at| *at < cut_to)?;
         let room = out < width + usize::from(own_reads.any());
         (room && !ctx.cancel.is_cancelled()).then_some(at)
@@ -575,28 +609,58 @@ async fn run_region<'a, P: Pieces<'a>>(
     let folded = Folded::to(P::tells(ctx.source).then_some(ctx.source), from);
 
     loop {
-        while let Some(start) = next(&pieces, at, out.len(), laps.width()) {
+        // Until its pass has decoded where the next piece ends, where it has not.
+        let mut coming = None;
+        while let Some(start) = next(&pieces, (at, cut_to), out.len(), laps.width()) {
+            let end = match advice.placing() {
+                None => advice.piece_end(start, cut_to),
+                Some(placing) => {
+                    let moved = placing.moved();
+                    match placing.piece_end(start) {
+                        Placed::At(end) => end.min(cut_to),
+                        Placed::Over => {
+                            cut_to = start;
+                            break;
+                        }
+                        Placed::Resting if out.is_empty() => {
+                            start.saturating_add(ctx.options.chunk().max(1) as u64).min(cut_to)
+                        }
+                        Placed::Coming | Placed::Resting => {
+                            coming = Some(moved);
+                            break;
+                        }
+                    }
+                }
+            };
             if out.len() >= laps.seated() {
                 past.get_or_insert_with(|| ctx.ledger.past_the_count());
             }
-            let range = start..advice.piece_end(start, cut_to);
-            at = range.end;
-            out.push_back(read(pieces.cut(range, out.len()), false));
+            at = end;
+            out.push_back(read(pieces.cut(start..end, out.len()), false));
         }
+        let mut coming = std::pin::pin!(coming);
         // **The lowest-offset error is the one raised, and this is what
         // arranges it** (`docs/design/decisions.md`, "D52"). The pieces tile
         // the region in ascending order, so the order they were cut in *is*
         // file order and [`futures::stream::FuturesOrdered`] hands the results
         // back in it: the `?` below fires on the earliest failing piece, not
         // on the first to fail.
-        let folds = poll_fn(|cx| match futures::StreamExt::poll_next_unpin(&mut out, cx) {
-            Poll::Ready(folds) => Poll::Ready(Some(folds)),
-            // A piece just polled read the last of its own rows, which wakes
-            // nobody but this loop: the next is cut now, not at the next fold.
-            Poll::Pending if next(&pieces, at, out.len(), laps.width()).is_some() => {
-                Poll::Ready(None)
+        let folds = poll_fn(|cx| {
+            if coming.is_none() || !out.is_empty() {
+                let folds = futures::StreamExt::poll_next_unpin(&mut out, cx);
+                if let Poll::Ready(folds) = folds {
+                    return Poll::Ready(Some(folds));
+                }
             }
-            Poll::Pending => Poll::Pending,
+            match coming.as_mut().as_pin_mut() {
+                Some(coming) => coming.poll(cx).map(|()| None),
+                // A piece just polled read the last of its own rows, which wakes
+                // nobody but this loop: the next is cut now, not at the next fold.
+                None if next(&pieces, (at, cut_to), out.len(), laps.width()).is_some() => {
+                    Poll::Ready(None)
+                }
+                None => Poll::Pending,
+            }
         });
         let Some(folds) = folds.await else { continue };
         let Some(piece) = folds else { return Ok(None) };
@@ -717,7 +781,7 @@ struct Rows<'a> {
     header: Position,
     recorder: &'a mut Recorder,
     how: PartitionRead,
-    size: u64,
+    extent: Extent,
     /// How the next piece is entered: at a row's start, for the first alone.
     entry: PieceEntry,
     endings: BlockEndings,
@@ -736,7 +800,7 @@ impl<'a> Rows<'a> {
             header,
             recorder,
             how: arrangement.advice.partition_read().clone(),
-            size: arrangement.size,
+            extent: arrangement.extent,
             entry: PieceEntry::RowStart,
             endings: BlockEndings::default(),
             rows: 0,
@@ -747,13 +811,14 @@ impl<'a> Rows<'a> {
 }
 
 /// A `COPY` piece cut: how its source has it read, how it is entered, what the
-/// block's header is in, its range, the file's size, and what records its rows.
+/// block's header is in, its range, where the file ends, and what records its
+/// rows.
 struct RowsPiece {
     how: PartitionRead,
     entry: PieceEntry,
     header: Position,
     range: Range<u64>,
-    size: u64,
+    extent: Extent,
     recorder: Recorder<dyn RowObserver>,
 }
 
@@ -781,15 +846,15 @@ impl<'a> Pieces<'a> for Rows<'a> {
             entry: std::mem::replace(&mut self.entry, PieceEntry::Resync),
             header: self.header.clone(),
             range,
-            size: self.size,
+            extent: self.extent,
             recorder: self.recorder.piece(),
         }
     }
 
     async fn read(ctx: ReadContext<'a>, ask: RowsPiece, own: OwnRead) -> Self::Read {
-        let RowsPiece { how, entry, header, range, size, recorder } = ask;
+        let RowsPiece { how, entry, header, range, extent, recorder } = ask;
         let limit = range.end;
-        (limit, scan_partition(&ctx, how, entry, (&header, range), size, recorder, own).await)
+        (limit, scan_partition(&ctx, how, entry, (&header, range), extent, recorder, own).await)
     }
 
     fn fold(&mut self, (limit, (scans, read)): Self::Read) -> Result<On<RowsPiece>> {
@@ -893,12 +958,12 @@ async fn scan_partition(
     how: PartitionRead,
     entry: PieceEntry,
     (header, range): (&Position, Range<u64>),
-    size: u64,
+    extent: Extent,
     recorder: Recorder<dyn RowObserver>,
     own: OwnRead,
 ) -> RowsRead {
     let (chunk, bound) = (ctx.options.chunk(), ctx.options.line_bound());
-    let reads = Reads { limit: range.end, size, chunk: (chunk as u64).max(1), bound, how };
+    let reads = Reads { limit: range.end, extent, chunk: (chunk as u64).max(1), bound, how };
     let (at, mut scans) = ((header, range.start), Vec::new());
     let read = read_partition(ctx, reads, entry, at, recorder, own, &mut scans).await;
     (scans, read)
@@ -917,7 +982,7 @@ async fn read_partition(
     scans: &mut Vec<PieceScan>,
 ) -> Result<Recorder<dyn RowObserver>> {
     let source = ctx.source;
-    let Reads { limit, size, bound, .. } = reads;
+    let Reads { limit, extent, bound, .. } = reads;
     let carry = ChunkCarry::new(ctx.options.chunk());
     let holder = ctx.ledger.holder();
     let header = header.clone();
@@ -932,7 +997,6 @@ async fn read_partition(
         reads,
         done: false,
     });
-    let mut end = piece.reads.end(at);
 
     // One thread for the piece's life, which reads each chunk and scans it,
     // the draw between them awaited here where it waits
@@ -945,8 +1009,8 @@ async fn read_partition(
     };
     // The chunk the last scan's job read and did not scan, where it read one,
     // and the draw it began for it.
-    let (mut next, mut begun): (Option<Result<(Bytes, Absorbing)>>, _) = (None, None);
-    while !piece.done && piece.at < size {
+    let (mut next, mut begun): (Option<Result<Took>>, _) = (None, None);
+    while !piece.done && !extent.reached_by(piece.at) {
         let at = piece.at;
         if at >= limit {
             own.read();
@@ -955,16 +1019,19 @@ async fn read_partition(
         // anything is drawn for it, as the serial loop holds it, and what the
         // draw will charge, one job: the piece goes with it — made already by
         // the job that scanned the chunk before, where it could read there.
-        let (mut bytes, absorbing) = match next.take() {
+        let Took { mut bytes, absorbing, eof } = match next.take() {
             Some(read) => read?,
             None => {
-                let (len, eof) = (usize::try_from(end - at).unwrap_or(usize::MAX), end >= size);
-                let (read, held) = thread
-                    .read_then(at, len, move |bytes| {
-                        let Piece { carry, recorder, header, .. } = &mut *piece;
-                        (took_piece(carry, recorder, bytes, (header, at), eof, bound), piece)
-                    })
-                    .await?;
+                let len = piece.reads.len(at);
+                let took = move |bytes: Bytes| {
+                    let Piece { carry, recorder, header, .. } = &mut *piece;
+                    let eof = ends(extent, at, len, &bytes);
+                    (took_piece(carry, recorder, bytes, (header, at), eof, bound), piece)
+                };
+                let (read, held) = match extent {
+                    Extent::Exact(_) => thread.read_then(at, len, took).await?,
+                    Extent::Open { .. } => thread.read_at_most_then(at, len, took).await?,
+                };
                 piece = held;
                 read?
             }
@@ -981,14 +1048,13 @@ async fn read_partition(
         // chunk and scanning on where its draw waits on nothing.
         let (returned, left) = thread
             .run_reading(move |read| {
-                let left = piece.scan_on(bytes, end, read);
+                let left = piece.scan_on(bytes, eof, read);
                 (piece, left)
             })
             .await?;
         piece = returned;
         scans.append(&mut piece.out);
         (next, begun) = left?;
-        end = piece.reads.end(piece.at);
     }
     Ok(piece.recorder)
 }
@@ -1017,24 +1083,27 @@ struct Piece {
 }
 
 /// **What fixes a `COPY` piece's reads**: the limit its last line ends at or
-/// past, the file's size, the chunk a read asks for, the bound a line is held
+/// past, where the file ends, the chunk a read asks for, the bound a line is held
 /// to, and how its source has its own rows read ([`scan_partition`]).
 #[derive(Debug)]
 struct Reads {
     limit: u64,
-    size: u64,
+    extent: Extent,
     chunk: u64,
     bound: usize,
     how: PartitionRead,
 }
 
 impl Reads {
-    /// Where the read at `at` ends: as its source says while rows of the
-    /// piece's own are left, and a chunk on past them.
-    fn end(&self, at: u64) -> u64 {
+    /// How long the read at `at` is: as its source says while rows of the
+    /// piece's own are left, and a chunk past them, and no further than the
+    /// file is known to go.
+    fn len(&self, at: u64) -> usize {
         let own = at < self.limit;
         let want = if own { self.how.next_len(&(at..self.limit), self.chunk) } else { self.chunk };
-        (at + want.min(self.bound as u64).max(1)).min(self.size)
+        let want = want.min(self.bound as u64).max(1);
+        let left = self.extent.exact().map_or(u64::MAX, |size| size - at);
+        usize::try_from(want.min(left)).unwrap_or(usize::MAX)
     }
 
     /// Whether a read ending at `end` is the last of the piece's own rows,
@@ -1044,13 +1113,30 @@ impl Reads {
     }
 }
 
+/// **Whether `bytes`, a read of `len` at `at`, end the file**: reaching its end
+/// where that is known, and short of what was asked where it is not.
+fn ends(extent: Extent, at: u64, len: usize, bytes: &Bytes) -> bool {
+    match extent {
+        Extent::Exact(size) => at + bytes.len() as u64 >= size,
+        Extent::Open { .. } => bytes.len() < len,
+    }
+}
+
+/// One read of a `COPY` piece's, taken ([`took_piece`]) and not scanned: what the
+/// draw for it will charge, and whether it ends the file.
+struct Took {
+    bytes: Bytes,
+    absorbing: Absorbing,
+    eof: bool,
+}
+
 /// The next chunk a piece's job read and did not scan, or that read's
 /// failure, and the draw it began for it ([`Piece::scan_on`]).
-type Left = (Option<Result<(Bytes, Absorbing)>>, Option<Begun>);
+type Left = (Option<Result<Took>>, Option<Begun>);
 
 impl Piece {
-    /// **Scan `bytes`, its chunk from `at` to `end`, on the piece's thread,
-    /// and on into each next chunk whose draw waits on nothing**: each read
+    /// **Scan `bytes`, its chunk from `at`, the file's last where `eof`, on the
+    /// piece's thread, and on into each next chunk whose draw waits on nothing**: each read
     /// through `read`, its source's read on this thread, where the piece goes
     /// on, and drawn for here ([`draw_here`]) — one job until the piece is
     /// done, its source declines the read, a draw would wait, park or give up
@@ -1060,12 +1146,12 @@ impl Piece {
     fn scan_on(
         &mut self,
         mut bytes: Bytes,
-        mut end: u64,
+        mut eof: bool,
         read: Option<&dyn BlockingRead>,
     ) -> Result<Left> {
         loop {
             let Piece { carry, recorder, reads, .. } = self;
-            let (at, eof) = (self.at, end >= reads.size);
+            let (at, end) = (self.at, self.at + bytes.len() as u64);
             let scanned = {
                 #[cfg(feature = "introspect")]
                 let _scanning =
@@ -1085,21 +1171,25 @@ impl Piece {
             if self.reads.own_end(end) {
                 return Ok((None, None));
             }
-            let (next_at, next_end) = (end, self.reads.end(end));
-            let len = usize::try_from(next_end - next_at).unwrap_or(usize::MAX);
+            let len = self.reads.len(end);
             let Piece { carry, recorder, holder, header, reads, .. } = self;
-            let read_at = (&*header, next_at);
-            let taken = read.read_range(next_at, len).and_then(|bytes| {
-                took_piece(carry, recorder, bytes, read_at, next_end >= reads.size, reads.bound)
+            let (extent, read_at) = (reads.extent, (&*header, end));
+            let taken = match extent {
+                Extent::Exact(_) => read.read_range(end, len),
+                Extent::Open { .. } => read.read_at_most(end, len),
+            };
+            let taken = taken.and_then(|bytes| {
+                let eof = ends(extent, end, len, &bytes);
+                took_piece(carry, recorder, bytes, read_at, eof, reads.bound)
             });
-            let (next, absorbing) = match taken {
-                Ok(taken) => taken,
+            let took = match taken {
+                Ok(took) => took,
                 Err(e) => return Ok((Some(Err(e)), None)),
             };
             // A `COPY` block's rows: no run's row excess to draw.
-            match draw_here(Drawing::held(holder).parking(), read_at, absorbing, None) {
-                Here::Met => (bytes, end) = (next, next_end),
-                Here::Ends(begun) => return Ok((Some(Ok((next, absorbing))), begun)),
+            match draw_here(Drawing::held(holder).parking(), read_at, took.absorbing, None) {
+                Here::Met => (bytes, eof) = (took.bytes, took.eof),
+                Here::Ends(begun) => return Ok((Some(Ok(took)), begun)),
             }
         }
     }
@@ -1116,13 +1206,13 @@ fn took_piece(
     (within, at): (&Position, u64),
     eof: bool,
     bound: usize,
-) -> Result<(Bytes, Absorbing)> {
+) -> Result<Took> {
     if carry.passes_bound(&bytes, bound) {
         let offset = within.at(at - carry.carried() as u64);
         return Err(Error::LineTooLong { offset, table: None, bound });
     }
     let absorbing = carry.absorbing(at, &bytes, eof, folding(recorder).as_deref());
-    Ok((bytes, absorbing))
+    Ok(Took { bytes, absorbing, eof })
 }
 
 pub(crate) mod run;

@@ -6,6 +6,8 @@
 use std::ops::Range;
 use std::sync::Arc;
 
+use tokio::sync::futures::Notified;
+
 use crate::parallelism::WorkerMemory;
 
 /// How many of a boundaried source's own pallets one partition covers
@@ -147,6 +149,82 @@ impl PartitionRead {
     }
 }
 
+/// **Where the pieces of a stream still being indexed end, answered as its first
+/// pass decodes it**: beside the advice such a source gives, whose offsets are
+/// what was decoded as it was asked (`docs/design/decisions.md`, "D345").
+///
+/// **A piece is one parcel the pass has filed**, decoded already wherever in its
+/// pallet it lies, so a cut there costs no decode. Its reader finds its own rows
+/// in hand, and reads on into the next, which the pass is filing, for its last
+/// line.
+#[derive(Clone)]
+pub struct Placing {
+    pass: Arc<dyn Places>,
+    /// Where what reads the stream begins in it ([`Partitioning::counted_from`]).
+    origin: u64,
+}
+
+/// What a first pass answers of where its stream is cut ([`Placing`]).
+pub(crate) trait Places: Send + Sync {
+    /// Where the piece beginning at `start` of the stream ends, its decode sent
+    /// for where it is not yet known and nothing is making it.
+    fn piece_end(&self, start: u64) -> Placed;
+
+    /// Until more is known: a parcel filed, or the pass resting or over.
+    fn moved(&self) -> Notified<'_>;
+}
+
+/// Where a piece of a stream still being indexed ends ([`Placing::piece_end`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Placed {
+    /// At this byte, past its start.
+    At(u64),
+    /// The stream ends where it would begin.
+    Over,
+    /// Not known yet, the pass decoding it now.
+    Coming,
+    /// Not known, and the pass is decoding nothing: its readers have yet to come
+    /// for what it filed, it has failed there, or its run no longer affords it a
+    /// thread. With no reader out, only a read of it goes on.
+    Resting,
+}
+
+impl Placing {
+    pub(crate) fn of(pass: Arc<dyn Places>) -> Self {
+        Self { pass, origin: 0 }
+    }
+
+    /// Where the piece beginning at `start` ends, as far as the pass has got.
+    pub fn piece_end(&self, start: u64) -> Placed {
+        match self.pass.piece_end(start.saturating_add(self.origin)) {
+            Placed::At(end) => Placed::At(end - self.origin),
+            other => other,
+        }
+    }
+
+    /// Until [`piece_end`](Self::piece_end) may answer more. **Taken before that
+    /// is asked**, it misses nothing the pass does after.
+    pub fn moved(&self) -> Notified<'_> {
+        self.pass.moved()
+    }
+}
+
+/// One pass's, from one origin.
+impl PartialEq for Placing {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::addr_eq(Arc::as_ptr(&self.pass), Arc::as_ptr(&other.pass))
+            && self.origin == other.origin
+    }
+}
+
+impl Eq for Placing {}
+
+impl std::fmt::Debug for Placing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Placing").field("origin", &self.origin).finish_non_exhaustive()
+    }
+}
+
 /// A source's answer to [`ByteRangeSource::partitions`](crate::ByteRangeSource::partitions): where to split, what
 /// one partition holds resident while it reads, and what a batch held across
 /// reads pins.
@@ -167,6 +245,9 @@ pub struct Partitioning {
     /// Whether one reader is to read all that is read of it
     /// ([`Partitioning::by_one_reader`]).
     one_reader: bool,
+    /// Where a leader's pieces end, of a stream still being indexed
+    /// ([`Partitioning::placing`]).
+    placing: Option<Placing>,
 }
 
 impl Partitioning {
@@ -181,6 +262,7 @@ impl Partitioning {
             retained: RetainedUnit::default(),
             read: PartitionRead::default(),
             one_reader: false,
+            placing: None,
         }
     }
 
@@ -197,6 +279,7 @@ impl Partitioning {
             retained: RetainedUnit::default(),
             read: PartitionRead::default(),
             one_reader: false,
+            placing: None,
         }
     }
 
@@ -215,7 +298,27 @@ impl Partitioning {
         if let PartitionRead::Whole { starts } = &mut self.read {
             *starts = starts.iter().map(|start| start - origin).collect();
         }
+        if let Some(placing) = &mut self.placing {
+            placing.origin += origin;
+        }
         self
+    }
+
+    /// State that the stream is still being indexed, and `placing` where a
+    /// leader's pieces of it end.
+    pub(crate) fn placed_by(mut self, placing: Placing) -> Self {
+        self.placing = Some(placing);
+        self
+    }
+
+    /// **Where a leader's pieces end, of a stream still being indexed whose pass
+    /// decodes ahead of its readers**: `None` of every other, whose advice says
+    /// ([`Partitioning::piece_end`]).
+    ///
+    /// **The readers of one are a worker fewer than it bills**
+    /// ([`Partitioning::worker_memory`]), the pass's decode being the other's.
+    pub fn placing(&self) -> Option<&Placing> {
+        self.placing.as_ref()
     }
 
     /// This advice, asked of the stretch of a file holding an entry's bytes among

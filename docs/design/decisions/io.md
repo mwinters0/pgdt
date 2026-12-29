@@ -251,13 +251,13 @@ and a run's fold tells no place. Code: `ParcelHold`, `ReaderThread::let_go`, `Pi
 ### D342 A fold tells its source how far it has come, and a compressed one keeps the parcels still wanted
 `hint_folded` states the byte a fold has come to, at its end ahead of the wait for the rest. The parcel cache drops, by
 use, those behind it and other streams', then those ahead nobody wants, inside a pallet or the first of several both its
-reads have taken and nobody views, then the other firsts, furthest first, and with them any not behind that a first pass
-filed (D295) and no read has come for; the one it stands in last, until read. With no fold, by use. Why: a block ends
-with more decoded past it than is kept, and a pallet's first is read twice, by its piece and for the last line before.
-Rejected: on the advice, whose asking announces nothing (D7); the order read off the parcel decoded; more parcels kept,
-past the bill; the furthest ahead first, or such a first kept, one wanted decoded again; a pallet's only parcel dropped
-so, the next block's. Reopens: a fold over several streams. Code: `Retention::first_dropped`, `interior.rs`'s `Folded`.
-Evidence: `tests/parcels_alive.rs`, `parcels/tests.rs`.
+reads have taken and nobody views, then the other firsts, furthest first, and with them any not behind a first pass
+filed (D295) that is unread; the one it stands in last, until read. Begun over an open stream (D345), all not behind are
+wanted. With no fold, by use. Why: a block ends with more decoded past it than is kept, and a pallet's first is read
+twice, by its piece and for the last line before. Rejected: on the advice, whose asking announces nothing (D7); the
+order read off the parcel decoded; more parcels kept, past the bill; the furthest ahead first, or such a first kept; a
+pallet's only parcel dropped so, the next block's. Reopens: a fold over several streams. Code:
+`Retention::first_dropped`, `interior.rs`'s `Folded`. Evidence: `parcels_alive.rs`, `parcels/tests.rs`.
 
 ### D330 What a dump is, is asked of the opened dump, its indexes by stream with it, a source answering for reads alone
 `OpenedDump`, which a dump's owner carries (D327), answers what identifies it (`Identity`), a directory's files, what a
@@ -342,7 +342,7 @@ Evidence: the readers' `…_on_one_thread` and `…_ends_on_a_draw_that_waits` t
 
 ### D7 `partitions()` says where and at what cost, never whether
 The same file is worth cutting for extraction and not for discovery, so the caller decides. Past a region of open
-extent, which it never cuts, and one ending in the chunk its caller holds (D341), the scheduler refuses only a
+extent no pass places (D345), and one ending in the chunk its caller holds (D341), the scheduler refuses only a
 source advising one partition and on memory: a budget affording one reader, and a floor against the file's remainder,
 erring serial. It is asked at a chunk and under a budget, as what a reader costs is at a chunk, and answers for those,
 announcing nothing: a plan is made while another run reads the source. Rejected: `Anywhere` as "stay serial"; a plan

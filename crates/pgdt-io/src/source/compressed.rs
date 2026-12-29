@@ -49,6 +49,8 @@ pub use self::window::{
 };
 pub use self::xz::SeekTable;
 pub use self::zstd::ZstdIndex;
+#[cfg(feature = "test-support")]
+pub use self::zstd::held::first_pass_spaced as zstd_first_pass_spaced;
 #[cfg(any(test, feature = "test-support"))]
 pub use self::zstd::held::indexed_in_memory as zstd_indexed_in_memory;
 

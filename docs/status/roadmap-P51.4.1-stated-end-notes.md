@@ -33,7 +33,7 @@ takes them all again. Three builds in one sitting: the tree before the ramp, 51.
   width. **51.13's** opening-lap column reads slower than the tables on file by that and not by the machine; a block
   whose end is stated opens with 24.
 - **51.6** has only lexing to find a run's end, so the leader's search serves a block alone.
-- **51.8**: an entry still being indexed states no exact extent, so once its blocks are shared among readers they are
+- **51.8.1**: an entry still being indexed states no exact extent, so once its blocks are shared among readers they are
   widened a piece a fold, as the forward pass's are.
 - **A back-fill refuses a file changed under its map the same way at any count**: a block with no terminator by its
   stated end is `CachedBlockChanged`. At one job a file of the same size holding no terminator at all was refused as

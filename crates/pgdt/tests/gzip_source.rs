@@ -221,7 +221,7 @@ fn a_gzip_first_pass_is_announced_once_started_and_complete() {
     let (started, complete) = first_pass_lines(&stderr);
     assert_eq!((started.len(), complete.len()), (1, 1), "{stderr}");
     assert!(started[0].contains("codec=gzip"), "{stderr}");
-    assert!(started[0].contains("reading serially while it builds the index"), "{stderr}");
+    assert!(started[0].contains("decoding serially while it builds the index"), "{stderr}");
     assert!(!started[0].contains("resum"), "a fresh pass resumes nothing: {stderr}");
     assert!(complete[0].contains("pallets=1 members=1"), "{stderr}");
     assert!(stderr.find("first pass started") < stderr.find("first pass complete"), "{stderr}");
@@ -291,7 +291,7 @@ fn a_gzip_first_pass_says_whether_it_inflates_in_parallel() {
     let mut described = Vec::new();
     for (jobs, says) in [
         ("3", "inflating in parallel while it builds the index, its scan one reader"),
-        ("1", "reading serially while it builds the index"),
+        ("1", "decoding serially while it builds the index"),
     ] {
         let cache = dir.path().join(format!("at-{jobs}.pgdt"));
         let cache_arg = cache.to_str().unwrap();

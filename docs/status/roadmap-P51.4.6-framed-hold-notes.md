@@ -48,7 +48,7 @@ so that they are the same is unchecked.
 - **51.6**: an `INSERT` run's piece reads by chunks viewing nothing between two, as a framed entry's did. Over a whole-file
   codec the hold is there to take: `ReaderThread::holding` in place of `new`, the run's draws letting go already, all
   going by `draw_absorbed`. Its advice is `Whole` over a bare file, so what a run's piece asks is its own to say.
-- **51.8**: a stream still being indexed gives a holding read nothing to hold (`PassRead`), its reads being the pass's.
+- **51.8.1**: a stream still being indexed gives a holding read nothing to hold (`PassRead`), its reads being the pass's.
   Where its fold comes to cut pieces, that is the arm to answer.
 - **A framed piece waiting for a chunk's slot holds its parcel** (`DecodeBudget::policy`). It cannot wait on a sibling's
   parcel, the parcel pool allocating past its count rather than waiting ("D5").

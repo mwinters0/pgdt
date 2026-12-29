@@ -49,7 +49,9 @@ rewrite of the one it changes, written as what is.
   stays on one thread ([`decisions.md`](decisions.md), "D126"), and for a
   synchronous one on the caller's thread ([`decisions.md`](decisions.md),
   "D280"), or decodes ahead of its readers on the kept one where they gather
-  or check the rows ([`decisions.md`](decisions.md), "D295"), a gzip one's
+  or check the rows ([`decisions.md`](decisions.md), "D295"), several of them
+  where it is zstd's or lz4's, their leader waiting on no thread for where it
+  cuts next ([`decisions.md`](decisions.md), "D345"), a gzip one's
   speculative decodes on the pool beside it
   ([`decisions.md`](decisions.md), "D117"); and a mapping pass's readers read
   and scan each chunk on one kept for the reader's life

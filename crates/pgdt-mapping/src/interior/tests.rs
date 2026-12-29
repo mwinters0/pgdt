@@ -481,8 +481,14 @@ async fn region_recorded<S: Owned>(
     let mut recorder = recorder(columns, data_offset);
     let header = Position::in_file(header_offset);
     let recorder_of = &mut recorder;
-    let region =
-        Region { table: "public.t", header, data_offset, end: None, recorder: recorder_of };
+    let region = Region {
+        table: "public.t",
+        header,
+        data_offset,
+        end: None,
+        recorder: recorder_of,
+        scanning: None,
+    };
     let outcome = scan_region(&ctx, region, || false).await?;
     Ok((outcome, census_of(recorder)))
 }
@@ -1081,8 +1087,8 @@ async fn a_budget_affording_fewer_readers_than_asked_for_answers_a_shortfall() {
 /// is short of the count asked for, and the shortfall beside it where it is;
 /// a region the cut is not made for and nothing is short of says nothing, as
 /// a fixed pass's silence does (`docs/design/decisions.md`, "D201").
-#[test]
-fn a_probed_pass_reports_the_ceiling_its_cut_seats() {
+#[tokio::test]
+async fn a_probed_pass_reports_the_ceiling_its_cut_seats() {
     let path = fixture(16, "types", "default");
     let text = std::fs::read(&path).unwrap();
     let size = text.len() as u64;
@@ -1091,29 +1097,30 @@ fn a_probed_pass_reports_the_ceiling_its_cut_seats() {
     let file = source.owned();
     let (ledger, cancel) = (Ledger::unlimited(), CancellationToken::new());
     let probed = width::Width::probed();
-    let report = |options: &ScanOptions| {
+    let report = async |options: &ScanOptions| {
         let ctx = ReadContext { width: &probed, ..reads(&file, options, &ledger, &cancel, size) };
-        arrange(&ctx, block.data_offset)
+        arrange(&ctx, block.data_offset).await.unwrap()
     };
 
-    let (arrangement, got) = report(&scheduled(&source, 4));
+    let (arrangement, got) = report(&scheduled(&source, 4)).await;
     assert_eq!(arrangement.map(|arrangement| arrangement.workers), Some(4));
     assert_eq!(got, ArrangementReport { shortfall: None, ceiling: Some(4) });
 
     // Four asked for, two afforded: the ceiling is the two.
     let short = ScanOptions { parallelism: Parallelism::workers(4, 16), ..scheduled(&source, 4) };
-    let (_, got) = report(&short);
+    let (_, got) = report(&short).await;
     assert_eq!(got.ceiling, Some(2));
     assert_eq!(got.shortfall.map(|shortfall| shortfall.delivered), Some(2));
 
     // One asked for: nothing to probe, nothing short.
-    let (arrangement, got) = report(&scheduled(&source, 1));
+    let (arrangement, got) = report(&scheduled(&source, 1)).await;
     assert!(arrangement.is_none());
     assert_eq!(got, ArrangementReport::default());
 
     // A fixed pass says no ceiling at the same cut.
     let options = scheduled(&source, 4);
-    let (_, got) = arrange(&reads(&file, &options, &ledger, &cancel, size), block.data_offset);
+    let ctx = reads(&file, &options, &ledger, &cancel, size);
+    let (_, got) = arrange(&ctx, block.data_offset).await.unwrap();
     assert_eq!(got, ArrangementReport::default());
 }
 
@@ -1280,7 +1287,7 @@ async fn a_worker_reads_a_line_longer_than_a_read_once() {
         PartitionRead::Chunked,
         PieceEntry::RowStart,
         (&Position::in_file(0), data_offset..data_offset + 16),
-        text.len() as u64,
+        Extent::Exact(text.len() as u64),
         recorder(Some(1), data_offset).piece(),
         OwnRead(None),
     )
@@ -1314,7 +1321,7 @@ async fn a_piece_inside_a_line_reads_its_own_range_alone() {
         PartitionRead::Chunked,
         PieceEntry::Resync,
         (&Position::in_file(0), start..limit),
-        text.len() as u64,
+        Extent::Exact(text.len() as u64),
         recorder(Some(1), data_offset).piece(),
         OwnRead(None),
     )
@@ -1366,7 +1373,7 @@ async fn a_worker_holds_a_line_to_the_bound_exactly() {
                 how.clone(),
                 PieceEntry::RowStart,
                 (&header, data_offset..end),
-                text.len() as u64,
+                Extent::Exact(text.len() as u64),
                 recorder(Some(1), data_offset).piece(),
                 OwnRead(None),
             )
@@ -1477,7 +1484,7 @@ async fn a_piece_reads_and_scans_every_chunk_on_one_thread() {
             PartitionRead::Chunked,
             PieceEntry::RowStart,
             range,
-            size,
+            Extent::Exact(size),
             whole.piece(),
             OwnRead(None),
         );
@@ -1682,7 +1689,7 @@ async fn a_piece_s_job_ends_on_a_draw_that_waits() {
         PartitionRead::Chunked,
         PieceEntry::RowStart,
         range,
-        size,
+        Extent::Exact(size),
         whole.piece(),
         OwnRead(None),
     );
@@ -2183,7 +2190,14 @@ async fn closed_ending(source: &Arc<Holding>, file: &[u8], jobs: usize, end: Opt
     let ctx = reads(&owned, &options, &source.ledger, &cancel, file.len() as u64);
     let (header, data_offset) = (Position::in_file(block.header_offset), block.data_offset);
     let mut recorder = recorder(block.columns, data_offset);
-    let region = Region { table: "public.t", header, data_offset, end, recorder: &mut recorder };
+    let region = Region {
+        table: "public.t",
+        header,
+        data_offset,
+        end,
+        recorder: &mut recorder,
+        scanning: None,
+    };
     let split = scan_region(&ctx, region, || false);
     let got = tokio::time::timeout(std::time::Duration::from_secs(60), split).await;
     let got = got.expect("no piece waits for one the leader has yet to cut").unwrap();
@@ -2295,8 +2309,9 @@ async fn run_closed(source: &Arc<Holding>, path: &std::path::Path, size: u64) ->
         });
     let run = crate::open::OpenRun::new(&start, &Position::in_file(0));
     let thread = ReaderThread::new(ctx.source, "a test's leader");
-    let (arrangement, _) = arrange(&ctx, start.offset);
-    let region = run::RunRegion { start: &start, entry, run, opening, thread: &thread };
+    let (arrangement, _) = arrange(&ctx, start.offset).await.unwrap();
+    let region =
+        run::RunRegion { start: &start, entry, run, opening, thread: &thread, scanning: None };
     let arrangement = arrangement.expect("a run to cut");
     let scan = run::scan_run(&ctx, &arrangement, region);
     let scan = tokio::time::timeout(std::time::Duration::from_secs(60), scan).await;
@@ -2473,7 +2488,8 @@ async fn a_block_whose_end_is_in_hand_is_left_to_the_serial_scanner() {
         let ctx = reads(&owned, &options, &source.ledger, &cancel, file.len() as u64);
         let (header, data_offset, mut was_asked) = (Position::in_file(0), piece(0), false);
         let recorder = &mut recorder(Some(1), data_offset);
-        let region = Region { table: "public.t", header, data_offset, end: None, recorder };
+        let region =
+            Region { table: "public.t", header, data_offset, end: None, recorder, scanning: None };
         let keeps = || {
             was_asked = true;
             true

@@ -80,8 +80,9 @@ pub(crate) struct Pass<C: PassCodec> {
     /// The complete index, once the frontier has reached the end.
     ended: Option<C::Index>,
     /// The index as far as a frontier decode got before it failed, which
-    /// nothing continues.
-    stopped: Option<C::Index>,
+    /// nothing continues, and where it stood: what lies before there is read
+    /// as it was.
+    stopped: Option<(C::Index, u64)>,
     /// How many checkpoints the frontier's pass holds: the next it places is
     /// this one.
     placed: usize,
@@ -149,7 +150,8 @@ impl<C: PassCodec> Pass<C> {
 
     /// The index as far as the pass has got.
     fn index(&self) -> C::Index {
-        match (self.ended.as_ref().or(self.stopped.as_ref()), &self.frontier) {
+        let stopped = self.stopped.as_ref().map(|(index, _)| index);
+        match (self.ended.as_ref().or(stopped), &self.frontier) {
             (Some(index), _) => index.clone(),
             (None, Some(frontier)) => frontier.decode.index(),
             (None, None) => unreachable!("a pass that lost its frontier records where it stood"),
@@ -199,7 +201,7 @@ impl<C: PassCodec> Pass<C> {
         match served {
             Ok(Filled::Ended) => {
                 let decode = frontier.take().expect("the frontier was decoding");
-                let before = decode.decode.index();
+                let before = (decode.decode.index(), decode.decode.position());
                 match decode.decode.finish() {
                     Ok(index) => {
                         *ended = Some(index);
@@ -218,8 +220,9 @@ impl<C: PassCodec> Pass<C> {
             Ok(Filled::PalletEnded) => unreachable!("the frontier is a forward pass"),
             Err(e) => {
                 let decode = frontier.take().expect("the frontier was decoding");
-                *stopped = Some(decode.decode.index());
-                Err(self.codec.refused(e, decode.decode.position()))
+                let stood = decode.decode.position();
+                *stopped = Some((decode.decode.index(), stood));
+                Err(self.codec.refused(e, stood))
             }
         }
     }
@@ -350,8 +353,9 @@ impl<C: PassCodec> Pass<C> {
     /// decode's check is still compared when it is next left or reaches its
     /// pallet's end.
     pub(super) fn route(&mut self, offset: u64) -> Result<Route> {
-        if offset >= self.frontier_position()? {
-            return Ok(Route::Frontier);
+        if offset >= self.stands() {
+            // Refused where it has failed.
+            return self.frontier_position().map(|_| Route::Frontier);
         }
         let index = self.index();
         // Behind the frontier, an offset no closed pallet holds is in the open
@@ -372,7 +376,15 @@ impl<C: PassCodec> Pass<C> {
     }
 
     /// The frontier's plaintext offset, where a read the decode behind it
-    /// serves gives way to it; refused once the frontier has failed.
+    /// serves gives way to it, or where it failed.
+    pub(super) fn stands(&self) -> u64 {
+        let stopped = self.stopped.as_ref().map(|(_, stood)| *stood);
+        let frontier = self.frontier.as_ref().map(|frontier| frontier.decode.position());
+        // Once ended every read is the indexed source's.
+        frontier.or(stopped).unwrap_or(u64::MAX)
+    }
+
+    /// The frontier's plaintext offset, refused once the frontier has failed.
     pub(super) fn frontier_position(&self) -> Result<u64> {
         match &self.frontier {
             Some(frontier) => Ok(frontier.decode.position()),
@@ -487,13 +499,12 @@ impl<C: PassCodec> Pass<C> {
         }
     }
 
-    /// Open at the frontier until it reaches the end, exact from then on, and
-    /// open at nothing once the pass has failed.
+    /// Open at the frontier until it reaches the end, or where it failed, and
+    /// exact once it has.
     pub(super) fn extent(&self) -> Extent {
-        match (&self.ended, &self.frontier) {
-            (Some(index), _) => Extent::Exact(index.plaintext_end().expect("complete")),
-            (None, Some(frontier)) => Extent::Open { at_least: frontier.decode.position() },
-            (None, None) => Extent::Open { at_least: 0 },
+        match &self.ended {
+            Some(index) => Extent::Exact(index.plaintext_end().expect("complete")),
+            None => Extent::Open { at_least: self.stands() },
         }
     }
 

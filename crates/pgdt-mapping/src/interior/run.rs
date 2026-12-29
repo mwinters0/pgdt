@@ -30,7 +30,7 @@ use pgdt_dump::internal::{
 };
 use pgdt_dump::{Event, RunEnd, RunStart};
 use pgdt_io::internal::ReaderThread;
-use pgdt_io::{BlockingRead, Holder, OwnedSource, PartitionRead};
+use pgdt_io::{BlockingRead, Holder, OwnedSource, PartitionRead, Scanning};
 use pgdt_model::{BlockRecord, FileLine};
 
 use super::width::Shape;
@@ -55,6 +55,9 @@ pub(crate) struct RunRegion<'a> {
     /// The leader's thread, the serial loop's, which reads and scans each
     /// piece it reads alone (`docs/design/decisions.md`, "D281").
     pub thread: &'a ReaderThread<'a>,
+    /// The leader's own scan of the rows, where they are gathered or checked
+    /// ([`Region::scanning`](super::Region::scanning)).
+    pub scanning: Option<Scanning>,
 }
 
 /// What the leader made of a run it read.
@@ -80,13 +83,17 @@ pub(crate) enum RunScan {
 pub(crate) async fn scan_run<'a>(
     ctx: &ReadContext<'a>,
     arrangement: &Arrangement,
-    region: RunRegion<'a>,
+    mut region: RunRegion<'a>,
 ) -> Result<RunScan> {
+    let scanning = region.scanning.take();
+    let _beside = scanning.as_ref().map(|scanning| scanning.beside(arrangement.workers - 1));
+    // What the source knows of its end, asked as the run was arranged.
+    let ctx = ctx.ending_at(arrangement.extent);
     let from = region.start.offset;
     let opening = Arc::clone(&region.opening);
     let pieces = Statements::of(region, arrangement);
     // Nothing states where a run ends, so it is entered one piece wide ("D341").
-    let read = granting_wait(ctx, run_region(*ctx, arrangement, (from, None), pieces)).await?;
+    let read = granting_wait(&ctx, run_region(ctx, arrangement, (from, None), pieces)).await?;
     let Some(Statements { run: Some((run, _)), ended: Some(end), .. }) = read else {
         debug_assert!(ctx.cancel.is_cancelled(), "a run whose end no piece read");
         return Ok(RunScan::Cancelled);
@@ -175,7 +182,7 @@ enum Folds {
 
 impl<'a> Statements<'a> {
     fn of(region: RunRegion<'a>, arrangement: &Arrangement) -> Self {
-        let RunRegion { start, entry, run, opening, thread } = region;
+        let RunRegion { start, entry, run, opening, thread, .. } = region;
         Self {
             thread,
             opening,

@@ -14,7 +14,7 @@ use pgdt_dump::internal::{Builder, Invocations};
 use pgdt_dump::internal::{Drawing, FieldFold, ReadsChunks, announce_read_loop, finish_block};
 use pgdt_dump::{ChunkedScanner, CopyEnd, CopyStart, Event, RunStart, Scanner};
 use pgdt_io::internal::{ReaderThread, memory_budget_display};
-use pgdt_io::{BlockingRead, Holder};
+use pgdt_io::{BlockingRead, Extent, Holder, OwnedSource};
 use pgdt_model::internal::Recorder;
 use pgdt_model::{
     BlockRecord, DumpIndex, DumpMetadata, FileLine, Span, SpanBody, StandardStrings, timescaledb,
@@ -418,7 +418,7 @@ pub(crate) async fn forward(
                     let opened = serial.opener.open(&header, at, metadata, db.as_deref());
                     serial.chunked.events().stream_rows(opened.streams);
                     let (header, recorder) = serial.open.insert((header, opened.recorder));
-                    let observes = recorder.observes();
+                    scanning = recorder.observes().then(|| source.holdings().scanning());
                     // **The offer, and this loop is the leader making it**
                     // ([`scan_region`]): everything from
                     // `data_offset` until `\.` is line-structured rows, so
@@ -445,6 +445,7 @@ pub(crate) async fn forward(
                                 data_offset,
                                 end: None,
                                 recorder,
+                                scanning: scanning.as_ref(),
                             };
                             // A block ending in the chunk in hand is this
                             // loop's to read on; otherwise the chunk goes, a
@@ -472,8 +473,15 @@ pub(crate) async fn forward(
                             // block's recorder, which this loop handed
                             // none.
                             let watermark = close_open(&mut serial.builder, &mut serial.open, end)?;
+                            drop(scanning.take());
                             let settles = target.filter(|_| open_block_targets);
                             open_block_targets = false;
+                            let closed = (watermark, strings, line);
+                            if may_end_at(source, &mut file_end, watermark).await? {
+                                held = Some((settles, closed));
+                                serial.chunked.skip_to(watermark, line);
+                                continue 'chunks;
+                            }
                             match close_block(
                                 ctx,
                                 index,
@@ -481,7 +489,7 @@ pub(crate) async fn forward(
                                 &mut throttle,
                                 file_end,
                                 settles,
-                                (watermark, strings, line),
+                                closed,
                             )
                             .await?
                             {
@@ -509,10 +517,8 @@ pub(crate) async fn forward(
                             }
                         }
                         // Nothing happened: the serial scanner owns the
-                        // region and reads on into it.
-                        RegionScan::Declined => {
-                            scanning = observes.then(|| source.holdings().scanning());
-                        }
+                        // region and reads on into it, scanning its rows.
+                        RegionScan::Declined => {}
                         // Cancelled before its end was folded, so nothing about
                         // this block is known. `index`'s map ends at the
                         // last block or run to have closed, before it.
@@ -562,7 +568,7 @@ pub(crate) async fn forward(
                     if timescaledb::records_rows(&header) || !entry.opens_statement() {
                         continue;
                     }
-                    let (arrangement, report) = arrange(&ctx.read, opened.offset);
+                    let (arrangement, report) = arrange(&ctx.read, opened.offset).await?;
                     report_arrangement(&mut arrangement_reported, report);
                     let Some(arrangement) = arrangement else { continue };
                     // A run ending in the chunk in hand is this loop's to read
@@ -579,13 +585,14 @@ pub(crate) async fn forward(
                     }
                     // The line this loop drew for lies before the run, as
                     // before a region, and the chunk in hand is let go.
-                    drop(scanning.take());
                     serial.holder.release();
                     serial.chunked.let_go();
                     let db = serial.builder.database().map(str::to_owned);
                     let opening = serial.opener.within(index.metadata.clone(), db);
                     let run = serial.run.take().expect("a run opened above");
-                    let region = RunRegion { start: &opened, entry, run, opening, thread: &thread };
+                    let (scanning, thread) = (scanning.take(), &thread);
+                    let region =
+                        RunRegion { start: &opened, entry, run, opening, thread, scanning };
                     let (end, record) = match scan_run(&ctx.read, &arrangement, region).await? {
                         RunScan::Closed(end, record) => (end, record),
                         // `index`'s map ends at the last block or run to
@@ -599,6 +606,12 @@ pub(crate) async fn forward(
                     let (end_offset, line) = (end.end_offset, end.end_line);
                     serial.builder.on_run_end(*end, *record);
                     let strings = serial.chunked.scanner().standard_strings();
+                    let closed = (end_offset, strings, line);
+                    if may_end_at(source, &mut file_end, end_offset).await? {
+                        held = Some((settles, closed));
+                        serial.chunked.skip_to(end_offset, line);
+                        continue 'chunks;
+                    }
                     match close_block(
                         ctx,
                         index,
@@ -606,7 +619,7 @@ pub(crate) async fn forward(
                         &mut throttle,
                         file_end,
                         settles,
-                        (end_offset, strings, line),
+                        closed,
                     )
                     .await?
                     {
@@ -709,6 +722,23 @@ pub(crate) async fn forward(
     // its settled target.
     scan_complete(ctx.read.width, size, true);
     Ok(MapStop::Reached)
+}
+
+/// **Whether the file may end at `watermark`, a block or run its leader read
+/// closing there**: where its end is not known, asked for once more into
+/// `file_end`, and nothing past there has been read of it either, the next read
+/// is what says.
+async fn may_end_at(
+    source: &OwnedSource,
+    file_end: &mut Option<u64>,
+    watermark: u64,
+) -> Result<bool> {
+    if file_end.is_some() {
+        return Ok(false);
+    }
+    let extent = source.extent().await?;
+    *file_end = extent.exact();
+    Ok(matches!(extent, Extent::Open { at_least } if at_least <= watermark))
 }
 
 /// **What the serial loop's scan holds**, carried to its thread with each

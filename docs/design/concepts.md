@@ -83,7 +83,7 @@ deflate, lz4, zstd or `.xz` block.
   file no cache has indexed is read through until it hands over to the arms,
   with the one pass it runs for every codec, over a trait gzip's, lz4's and zstd's
   adapters each answer (D326), its decode ahead of its readers, filed
-  in the parcel cache under the pass until the index is built (D295), the one download a fetched
+  in the parcel cache under the pass until the index is built (D295) and placing a leader's pieces (D345), the one download a fetched
   file's frontier and tasks read, and where it keeps its windows, the file
   `open`'s caller offers or one of its own, read back beside a resumed index's.
   Recognition reads past a file's leading skippable frames to the magic

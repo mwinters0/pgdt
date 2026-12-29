@@ -550,7 +550,7 @@ class GzipResident(unittest.TestCase):
 
     def test_the_first_pass_line_gives_its_workers(self):
         serial = (
-            "INFO first pass started, reading serially while it builds the index "
+            "INFO first pass started, decoding serially while it builds the index "
             "source=/dump.sql codec=gzip"
         )
         parallel = (
@@ -580,7 +580,7 @@ class GzipResident(unittest.TestCase):
             config.REPO / "crates/pgdt-io/src/source/compressed/first_pass/shared.rs"
         ).read_text()
         self.assertEqual(source.count('"first pass started, '), 4)
-        self.assertIn("reading serially", source)
+        self.assertIn("decoding serially", source)
         self.assertIn("workers,\n", source)
 
     # -- the generator ------------------------------------------------------

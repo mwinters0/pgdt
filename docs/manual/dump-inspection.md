@@ -422,16 +422,18 @@ with its CPUs. A `parse` stopped during the pass resumes from its last saved
 place, and a `query` that settles its table before the pass ends says so, both
 as for gzip. What differs:
 
-**The first pass is one reader, decompression included.** A zstd or lz4 file
-gives a worker nowhere to start decompressing until the pass has been there,
-so one worker decompresses, and with no `--jobs` it is the one that scans. Where
-`parse` gathers statistics, `--jobs 2` lets it decompress on a second, ahead of
-the scan, if the memory allowance holds the text it keeps ready; more than that
-gain nothing further. So does a compressed table's data in an archive:
+**The first pass decompresses on one worker.** A zstd or lz4 file gives a second
+one nowhere to start decompressing until the pass has been there, and with no
+`--jobs` the one worker scans too. Where `parse` gathers statistics or checks
+rows, `--jobs 2` lets it decompress ahead of the scan, if the memory allowance
+holds the text it keeps ready, and each worker past the second scans beside the
+first, until the parse takes about as long as decompressing alone would. An `.sql`
+file inside a compressed `.tar` is read so too. A compressed table's data in an
+archive stays one reader's, decompressed ahead of it from `--jobs 2`:
 
 ```
 $ pgdt parse --source mydump.sql.zst
-2026-12-11T07:59:07.866063519Z  INFO first pass started, reading serially while it builds the index source=mydump.sql.zst codec=zstd
+2026-12-11T07:59:07.866063519Z  INFO first pass started, decoding serially while it builds the index source=mydump.sql.zst codec=zstd
 2026-12-11T07:59:08.637963688Z  INFO first pass complete, the index built source=mydump.sql.zst codec=zstd pallets=5 frames=1
 ```
 

@@ -666,7 +666,7 @@ async fn a_saved_index_past_the_files_end_is_a_mismatch() {
 /// **A file the pass cannot finish is refused where it fails**: one cut
 /// short inside its member at the read that meets the cut, one carrying
 /// bytes after its last member there too — and the pass does not go on past
-/// a failure, behind it or ahead.
+/// a failure, though what lies before it is read as it was.
 #[tokio::test]
 async fn a_damaged_file_is_refused_where_the_pass_meets_it() {
     let payload = gzip_test_payload();
@@ -688,7 +688,9 @@ async fn a_damaged_file_is_refused_where_the_pass_meets_it() {
         .unwrap();
         let read = pass.read_at_most(0, payload.len() + 1).await;
         assert!(read.is_err(), "{what}: {read:?}");
-        assert!(pass.read_at_most(0, 10).await.is_err(), "{what}: the pass stopped there");
+        let end = payload.len() as u64;
+        assert!(pass.read_at_most(end, 10).await.is_err(), "{what}: the pass stopped there");
+        assert_eq!(pass.read_at_most(0, 10).await.unwrap()[..], payload[..10], "{what}");
     }
 }
 

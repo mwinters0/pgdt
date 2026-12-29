@@ -358,10 +358,11 @@ async fn find_cut_line(
             return Ok(None);
         }
         let own = to - 1;
+        let until = if pos < own { own } else { u64::MAX };
+        let want = read.chunk().min(until.saturating_sub(pos) as usize);
         let (bytes, eof) = match extent.exact() {
             Some(end) => {
-                let until = if pos < own { end.min(own) } else { end };
-                let want = read.chunk().min(until.saturating_sub(pos) as usize);
+                let want = want.min(end.saturating_sub(pos) as usize);
                 let bytes = match want {
                     0 => Bytes::new(),
                     want => thread.read_range(pos, want).await?,
@@ -369,8 +370,8 @@ async fn find_cut_line(
                 (bytes, pos + want as u64 >= end)
             }
             None => {
-                let bytes = thread.read_at_most(pos, read.chunk()).await?;
-                let eof = bytes.len() < read.chunk();
+                let bytes = thread.read_at_most(pos, want).await?;
+                let eof = bytes.len() < want;
                 (bytes, eof)
             }
         };

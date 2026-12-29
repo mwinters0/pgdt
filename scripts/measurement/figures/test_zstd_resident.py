@@ -738,7 +738,7 @@ class ZstdResident(unittest.TestCase):
         # `runs/p18.7.5-probe/trial.txt`'s timed run.
         log = (
             "2026-12-10T22:25:08.174627218Z  INFO first pass started, resuming from a saved "
-            "checkpoint and reading serially while it builds the index source=/dump.sql "
+            "checkpoint and decoding serially while it builds the index source=/dump.sql "
             "codec=zstd checkpoint=1 plaintext=1610612736\n"
         )
         self.assertEqual(

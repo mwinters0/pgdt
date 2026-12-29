@@ -1495,7 +1495,7 @@ fn parse_and_query_over_a_remote_gzip_member_inflate_ahead_and_answer_what_the_l
     let out = run_in(&unstated, &["parse", "--source", &url]);
     assert!(out.status.success(), "{}", stderr_of(&out));
     let said = stderr_of(&out);
-    assert!(said.contains("first pass started, reading serially"), "{said}");
+    assert!(said.contains("first pass started, decoding serially"), "{said}");
 
     let local_dir = tempfile::tempdir().unwrap();
     let local = local_dir.path().join("dump.sql.gz");
@@ -1585,7 +1585,7 @@ fn parse_and_query_over_a_remote_lz4_answer_what_the_local_file_answers() {
     let said = stderr_of(&out);
     let started: Vec<_> = said.lines().filter(|line| line.contains("first pass started")).collect();
     assert_eq!(started.len(), 1, "{said}");
-    assert!(started[0].contains("codec=lz4") && started[0].contains("reading serially"));
+    assert!(started[0].contains("codec=lz4") && started[0].contains("decoding serially"));
     let after_parse = oracle.request_count();
     let report = run_ok_in(&dir, &["info", "--source", &url, "--detail"]);
     assert!(report.contains("public.widgets"), "{report}");
@@ -1682,7 +1682,7 @@ fn parse_and_query_over_a_remote_zstd_answer_what_the_local_file_answers() {
     let said = stderr_of(&out);
     let started: Vec<_> = said.lines().filter(|line| line.contains("first pass started")).collect();
     assert_eq!(started.len(), 1, "{said}");
-    assert!(started[0].contains("codec=zstd") && started[0].contains("reading serially"));
+    assert!(started[0].contains("codec=zstd") && started[0].contains("decoding serially"));
     let after_parse = oracle.request_count();
     let report = run_ok_in(&dir, &["info", "--source", &url, "--detail"]);
     assert!(report.contains("public.widgets"), "{report}");
@@ -1726,7 +1726,7 @@ fn a_remote_seekable_zstd_file_is_passed_and_answers_what_its_table_read_answers
     let said = stderr_of(&out);
     let started: Vec<_> = said.lines().filter(|line| line.contains("first pass started")).collect();
     assert_eq!(started.len(), 1, "{said}");
-    assert!(started[0].contains("codec=zstd") && started[0].contains("reading serially"));
+    assert!(started[0].contains("codec=zstd") && started[0].contains("decoding serially"));
     assert!(!said.contains("zstd seek table"), "a table listing no checksum is not read: {said}");
     let out = run(&["parse", "--source", local_arg]);
     let said = stderr_of(&out);

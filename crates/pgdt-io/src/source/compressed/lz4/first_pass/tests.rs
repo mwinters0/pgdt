@@ -284,12 +284,14 @@ async fn a_first_pass_keeps_its_windows_where_it_is_told() {
 
 /// **A pass fails where the file does, and goes no further**: a block whose
 /// checksum does not match is refused where the frontier reads it, a file cut
-/// inside its frame at its end, and any read after either names the earlier
-/// failure rather than reading on.
+/// inside its frame at its end, and any read past either names the
+/// earlier failure rather than reading on, what lies before it read as it was.
 #[tokio::test]
 async fn a_pass_fails_where_the_file_does_and_goes_no_further() {
     let payload = lz4_test_payload();
-    let info = lz4_flex::frame::FrameInfo::new().block_checksums(true);
+    let info = lz4_flex::frame::FrameInfo::new()
+        .block_checksums(true)
+        .block_size(lz4_flex::frame::BlockSize::Max64KB);
     let mut encoder = lz4_flex::frame::FrameEncoder::with_frame_info(info, Vec::new());
     std::io::Write::write_all(&mut encoder, &payload).unwrap();
     let mut checked = encoder.finish().unwrap();
@@ -300,11 +302,19 @@ async fn a_pass_fails_where_the_file_does_and_goes_no_further() {
     for (name, bytes) in [("a block's checksum", &checked[..]), ("cut short", cut)] {
         let file = written(bytes);
         let pass = spaced("pulled", file.path());
-        let error = pass.read_at_most(0, payload.len() + 1).await.expect_err("refused");
+        let some = payload.len() / 3;
+        assert_eq!(pass.read_range(0, some).await.unwrap()[..], payload[..some], "{name}");
+        let error = pass.read_at_most(some as u64, payload.len()).await.expect_err("refused");
         assert!(error.codec_cause::<pgdt_lz4_seek::Error>().is_some(), "{name}: {error}");
-        for at in [0, payload.len() as u64] {
+        let Extent::Open { at_least } = pass.extent().await.unwrap() else {
+            panic!("{name}: an end nobody met")
+        };
+        for at in [at_least, payload.len() as u64] {
             let after = pass.read_at_most(at, 10).await.expect_err("no further");
             assert!(after.to_string().contains("does not continue past a failure"), "{name}");
         }
+        assert_eq!(pass.read_at_most(0, 10).await.unwrap()[..], payload[..10], "{name}");
+        let over = pass.read_at_most(at_least - 10, 20).await.expect_err("over it");
+        assert!(over.to_string().contains("does not continue past a failure"), "{name}");
     }
 }

@@ -17,11 +17,12 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use tokio::runtime::Handle;
+use tokio::sync::futures::Notified;
 
 use pgdt_core::{Error, Result};
 
 use crate::parallelism::{PARCELS_AHEAD, RowWork};
-use crate::partition::{PartitionRead, Partitioning, RetainedUnit};
+use crate::partition::{PartitionRead, Partitioning, Placed, Places, Placing, RetainedUnit};
 use crate::source::positioned::Positioned;
 
 use super::codec::PassCodec;
@@ -29,10 +30,6 @@ use super::filing::Run;
 use super::pass::{Pass, Route, SKIP_SCRATCH, Served};
 use super::shared::Shared;
 use crate::source::compressed::parcels::DecodedParcel;
-
-/// How many slots a pass running ahead keeps: the [`PARCELS_AHEAD`] no read has
-/// come for yet, and the one its reader is in.
-const SLOTS: usize = PARCELS_AHEAD + 1;
 
 impl<C: PassCodec> Shared<C> {
     /// Up to `len` bytes at `offset` of a pulled stream, all of them where
@@ -59,7 +56,7 @@ impl<C: PassCodec> Shared<C> {
             let tasks = || runtime.map_or(0, |_| self.runs_ahead().unwrap_or(self.ahead_tasks()));
             self.announce(tasks, offset.saturating_add(len as u64));
         }
-        let mut head = Vec::new();
+        let (mut head, mut kept) = (Vec::new(), false);
         loop {
             let (at, want) = (offset + head.len() as u64, len - head.len());
             if self.done.get().is_none() {
@@ -79,16 +76,36 @@ impl<C: PassCodec> Shared<C> {
                 }
                 // Before where the last ends, none holds it, or the one that did
                 // was dropped: a read behind the frontier.
-                if at >= filed_to && self.file_for(stream, at, runtime)? {
+                if at >= filed_to
+                    && !self.ahead.in_hand.holds(at)
+                    && self.file_for(stream, at, runtime)?
+                {
                     continue;
                 }
+            }
+            if let Some(piece) = self.ahead.in_hand.from(at, want) {
+                if piece.len() == len {
+                    return Ok(piece);
+                }
+                head.reserve_exact(want);
+                head.extend_from_slice(&piece);
+                if head.len() == len {
+                    return Ok(head.into());
+                }
+                kept = true;
+                continue;
             }
             let rest = self.read_here(stream, at, want, strict, runtime)?;
             if head.is_empty() {
                 return Ok(rest);
             }
             head.extend_from_slice(&rest);
-            return Ok(head.into());
+            let read = Bytes::from(head);
+            // The scan's first, which begins inside the preamble's last.
+            if kept && self.done.get().is_none() {
+                self.ahead.in_hand.keep(offset, read.clone());
+            }
+            return Ok(read);
         }
     }
 
@@ -117,7 +134,7 @@ impl<C: PassCodec> Shared<C> {
                 if there() {
                     return Ok(true);
                 }
-                if let Some(refused) = driver.refused.take() {
+                if let Some(refused) = driver.refusal() {
                     return Err(refused);
                 }
                 if driver.run != Run::Files {
@@ -133,8 +150,11 @@ impl<C: PassCodec> Shared<C> {
         }
         let stands = pass.frontier_position()?;
         if stands != at {
-            // One read past the frontier leaves what is filed behind it for good.
-            self.budget.parcels.gone_by(&self.ahead.parcels);
+            // One read past the frontier leaves what is filed behind it for good;
+            // one behind it, of text no parcel holds, nothing.
+            if stands < at {
+                self.budget.parcels.gone_by(&self.ahead.parcels);
+            }
             return Ok(false);
         }
         self.file_next(&mut pass, stream, tasks, runtime);
@@ -158,9 +178,9 @@ impl<C: PassCodec> Shared<C> {
         let filed = self.decode_parcel(pass, stream, tasks, runtime);
         let mut driver = self.ahead.driver();
         if let Err(refused) = filed {
-            driver.refused = Some(refused);
+            driver.refuse(refused);
         }
-        self.ahead.moved.notify_all();
+        self.ahead.moves();
     }
 
     fn decode_parcel(
@@ -173,7 +193,7 @@ impl<C: PassCodec> Shared<C> {
         let from = pass.frontier_position()?;
         let opens = pass.opens_pallet(from);
         let (cache, len) = (&self.budget.parcels, self.ahead.slot);
-        let mut slot = cache.slot_among(len, SLOTS);
+        let mut slot = cache.slot_among(len, self.slots());
         pass.lift(&self.lift(stream, tasks, runtime));
         let (mut filled, mut parcel) = (0, |at| stream.parcel_begins(at));
         // A read's length a step, as a pass in step with its reader takes: what
@@ -214,7 +234,7 @@ impl<C: PassCodec> Shared<C> {
         }
         {
             let mut driver = self.ahead.driver();
-            if driver.run != Run::Rests || driver.refused.is_some() || driver.over {
+            if driver.run != Run::Rests || driver.stopped() {
                 return;
             }
             driver.run = Run::Sent;
@@ -225,11 +245,32 @@ impl<C: PassCodec> Shared<C> {
         self.kept.start(move || driving.drive(&stream, &on));
     }
 
+    /// **How many slots a pass running ahead keeps**: the [`PARCELS_AHEAD`] no
+    /// read has come for yet, and the one each of its readers is in.
+    fn slots(&self) -> usize {
+        PARCELS_AHEAD + self.readers()
+    }
+
+    /// How many readers scan the text it decodes, among the passes running.
+    fn readers(&self) -> usize {
+        self.holdings.scanned_by().div_ceil(self.holdings.passes().max(1)).max(1)
+    }
+
     /// Whether a parcel more is to be filed ahead of the readers.
     fn files_on(&self) -> bool {
         self.done.get().is_none()
-            && self.budget.parcels.unread(&self.ahead.parcels) < PARCELS_AHEAD
+            && self.budget.parcels.has_room_for(&self.ahead.parcels, self.slots())
             && self.runs_ahead().is_some()
+    }
+
+    /// The fold over what it decodes has come to `through`, or has ended: told to
+    /// the parcels it filed, and the pass goes on where that leaves it room.
+    pub(super) fn folded(self: &Arc<Self>, through: Option<u64>) {
+        self.budget.parcels.folded(&self.ahead.parcels, through);
+        self.ahead.in_hand.folded(through);
+        if let Some(stream) = self.feed.pulled() {
+            self.run_ahead(stream, Handle::try_current().ok().as_ref());
+        }
     }
 
     /// **How many tasks run ahead of a frontier that itself runs ahead of its
@@ -258,8 +299,7 @@ impl<C: PassCodec> Shared<C> {
         let budget = together.memory_bytes()?;
         let ahead = self.filing(self.budget.pool.slot_bytes());
         if !self.sizing.runs_tasks() {
-            let readers = scanning.div_ceil(passes);
-            return (ahead.at(readers + 1) <= budget / passes as u64).then_some(0);
+            return (ahead.at(self.readers() + 1) <= budget / passes as u64).then_some(0);
         }
         let billed = budget / together.jobs() as u64 * (spare as u64 + 1);
         let left = billed.checked_sub(ahead.at(2))?;
@@ -269,10 +309,13 @@ impl<C: PassCodec> Shared<C> {
         Some(held.min(usize::try_from(self.sizing.chunks - 1).unwrap_or(usize::MAX)))
     }
 
-    /// How a stretch of the open stream may be cut while the pass runs ahead: at
-    /// the pallets filed of it, each parcel read whole, and the rest of it one
-    /// piece. A single one where it does not, two readers behind the frontier
-    /// each beginning the one decode there again.
+    /// **How a stretch of the open stream may be cut while the pass runs ahead**: a
+    /// leader's pieces a parcel each, wherever the pass comes to file them
+    /// ([`Placing`]; `docs/design/decisions.md`, "D345"), and a query's at the
+    /// pallets filed of it as it asks. A single one where it does not, two readers
+    /// behind the frontier each beginning the one decode there again. **A gzip
+    /// file's places no leader's pieces**, its tasks and a fold's readers dividing
+    /// its workers between them at no count yet.
     ///
     /// **What its readers cost is what the run was carved by**
     /// ([`Shared::filing`], [`Shared::open_memory`]), the pass a worker of the
@@ -285,11 +328,12 @@ impl<C: PassCodec> Shared<C> {
     /// may seat more sub-streams than its budget holds. **(c) unowned**; closed
     /// by whatever bills a gzip file's first pass what it holds.
     pub(super) fn open_partitions(
-        &self,
+        self: &Arc<Self>,
         range: std::ops::Range<u64>,
         chunk: usize,
     ) -> Partitioning {
         if self.runs_ahead().is_none() {
+            self.ahead.in_hand.let_go();
             return match self.sizing.runs_tasks() {
                 true => Partitioning::single(self.sizing.decoder_bytes + SKIP_SCRATCH as u64),
                 false => {
@@ -300,10 +344,50 @@ impl<C: PassCodec> Shared<C> {
         let starts = self.ahead.parcels.starts_inside(&range);
         let pallets = starts.iter().filter(|(_, opens)| *opens).map(|(start, _)| *start);
         let memory = self.filing(chunk).decoding(self.sizing.decoder_bytes);
-        Partitioning::at(pallets.collect(), 0)
+        let advice = Partitioning::at(pallets.collect(), 0)
             .costing(memory)
             .retaining(RetainedUnit::Partition)
-            .reading(PartitionRead::Whole { starts: starts.iter().map(|(at, _)| *at).collect() })
+            .reading(PartitionRead::Whole { starts: starts.iter().map(|(at, _)| *at).collect() });
+        match self.feed.pulled().filter(|_| !self.sizing.runs_tasks()) {
+            None => advice,
+            Some(stream) => {
+                self.ahead.in_hand.begins(range.start);
+                let (pass, stream) = (Arc::clone(self), Arc::clone(stream));
+                let cuts = Cuts { pass, stream, runtime: Handle::try_current().ok() };
+                advice.placed_by(Placing::of(Arc::new(cuts)))
+            }
+        }
+    }
+}
+
+/// A pass answering where its stream is cut as it decodes it ([`Placing`]).
+struct Cuts<C: PassCodec> {
+    pass: Arc<Shared<C>>,
+    stream: Arc<dyn Positioned>,
+    runtime: Option<Handle>,
+}
+
+impl<C: PassCodec> Places for Cuts<C> {
+    /// **Read before the pass's standing is**, a parcel filed between the two
+    /// being answered at the next ask.
+    fn piece_end(&self, start: u64) -> Placed {
+        let Self { pass, stream, runtime } = self;
+        let placed = || pass.ahead.parcels.piece_end(start).map(Placed::At);
+        if let Some(placed) = placed() {
+            return placed;
+        }
+        pass.run_ahead(stream, runtime.as_ref());
+        // Whatever it filed as it came to rest was filed before it says so.
+        let run = pass.ahead.driver().run;
+        placed().unwrap_or_else(|| match pass.ends.get() {
+            Some(end) if start >= *end => Placed::Over,
+            None if run != Run::Rests => Placed::Coming,
+            _ => Placed::Resting,
+        })
+    }
+
+    fn moved(&self) -> Notified<'_> {
+        self.pass.ahead.placed.notified()
     }
 }
 
@@ -326,7 +410,7 @@ impl<C: PassCodec> Driving<C> {
         while shared.files_on() {
             {
                 let mut driver = shared.ahead.driver();
-                if driver.over || driver.refused.is_some() {
+                if driver.stopped() {
                     return;
                 }
                 driver.run = Run::Files;
@@ -346,11 +430,11 @@ impl<C: PassCodec> Drop for Driving<C> {
         let mut driver = self.0.ahead.driver();
         driver.run = Run::Rests;
         if std::thread::panicking() {
-            driver.refused = Some(Error::join(std::io::Error::other(format!(
+            driver.refuse(Error::join(std::io::Error::other(format!(
                 "a decode on {} thread panicked",
                 C::KEPT
             ))));
         }
-        self.0.ahead.moved.notify_all();
+        self.0.ahead.moves();
     }
 }

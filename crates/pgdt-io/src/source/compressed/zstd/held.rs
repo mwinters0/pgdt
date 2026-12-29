@@ -3,12 +3,15 @@
 //! through, in this crate and above it under `test-support`, at spacings it
 //! states where a first pass opened above this crate places parcel starts at
 //! the shipped one and checkpoints there or at twelve of its first frame's
-//! windows, the larger (`docs/design/decisions.md`, "D286").
+//! windows, the larger (`docs/design/decisions.md`, "D286"). And such a pass
+//! begun at a spacing a test above this crate states.
 
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
 use super::super::window::HeldWindows;
+#[cfg(feature = "test-support")]
+use super::super::{Feed, WindowStore};
 use super::checkpoints::ZstdIndex;
 
 /// The complete index of the zstd file `file` holds, its parcels ending
@@ -42,4 +45,20 @@ pub(crate) fn indexed_spaced(file: &[u8], spacing: pgdt_zstd_seek::Spacing) -> Z
     }
     let index = pass.finish().expect("a whole zstd file");
     ZstdIndex { index, windows: Some(Arc::new(HeldWindows(windows))), spend: None }
+}
+
+/// **A first pass over the zstd file at `path` from its first byte**, its parcel
+/// starts and checkpoints `spacing` plaintext bytes apart: what a test reads a small file in many parcels through, one longer
+/// than its slot being filed in pieces.
+///
+/// # Panics
+///
+/// Where `path` does not open: a test's fixture, not a reader's input.
+#[cfg(feature = "test-support")]
+pub fn first_pass_spaced(path: &std::path::Path, spacing: NonZeroU64) -> crate::OwnedSource {
+    let (feed, end) = (Feed::file(path).unwrap(), std::fs::metadata(path).unwrap().len());
+    let spacing = pgdt_zstd_seek::Spacing::uniform(spacing);
+    let store = WindowStore::default();
+    let named = "zstd".into();
+    super::ZstdFirstPass::spaced(named, feed, Some(end), spacing, 2 << 20, None, &store).into()
 }
