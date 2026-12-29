@@ -21,8 +21,5 @@ file's parcels. The test's comment says why.
   (`runs/49.1-parcels-load/README.txt`). *Rejected*: a wider number, which a busier machine passes; the limit kept at two
   readers, where no run has passed it and the cause is the same.
 - **It lands in a commit of its own**, the test alone, checked before 49.2 begins.
-- **At the merge**: where `main`'s test has already lost the limit, take `main`'s and drop this entry, no number
-  allocated.
-- **The decodes made again are P51's to answer**, a fetched dump's each fetched again too, by the code and no run. A
-  `KD<k>` owned by 51.11 was asked of `main`'s session on 2026-12-29. Where `main` holds none at the merge and 51.11 has
-  not answered them, file one.
+- **At the merge**: `main` made the same change in `6bf325ca`, so take `main`'s test and drop this entry, no number
+  allocated. The decodes made again are `main`'s to answer, a deficiency there under P51's 51.11.
