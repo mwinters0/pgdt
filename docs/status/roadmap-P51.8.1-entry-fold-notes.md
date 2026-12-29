@@ -24,7 +24,7 @@ rules are "D333" and "D345" ([`decisions.md`](../design/decisions.md)); the code
 ## What did not move
 
 - **A directory's `.gz` file** runs tasks, is one reader's, and is dropped at any park: 51.9's.
-- **One job, two jobs and the metadata level**, and an entry's `INSERT` run, 51.8.3's.
+- **One job, two jobs and the metadata level.**
 - **An entry's unstated `--jobs`** is still one while nothing is indexed: 51.10's.
 
 ## Evidence
@@ -44,6 +44,4 @@ rules are "D333" and "D345" ([`decisions.md`](../design/decisions.md)); the code
 
 - **By hand**, `runs/51.8.1-entry-fold/walls.py` takes a directory as well as a file, and `archives.sh` beside it
   rewrites its inputs from 51.7's `c.sql`.
-- **51.8.3**: `pgdt_fixtures::wide_archive` writes an archive whose one entry holds as many rows as asked, stored any way,
-  its stream damaged as the test says: of `COPY` rows, `INSERT`s being for that slice to add.
 - **51.9**: `Reading::runs_tasks` is what leaves a `.gz` entry out, of the advice and of the park that keeps a pass.

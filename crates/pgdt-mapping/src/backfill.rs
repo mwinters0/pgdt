@@ -271,7 +271,7 @@ pub(crate) fn report_statistics_declines(
 ///
 /// **It reads as a pass's readers do**: offered to the leader under `read`'s
 /// parallelism and read serially where it declines — an `INSERT` run read
-/// by one reader, never offered (`run::reread_run`) — each reader reading and
+/// again by one reader, never offered (`run::reread_run`) — each reader reading and
 /// scanning its chunks on a thread it keeps (`docs/design/decisions.md`,
 /// "D281"), and drawing what they hold past their chunk from `read`'s ledger,
 /// which the block's statistics draw on first ("D157"), bounded by

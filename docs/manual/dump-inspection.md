@@ -428,9 +428,9 @@ one nowhere to start decompressing until the pass has been there, and with no
 rows, `--jobs 2` lets it decompress ahead of the scan, if the memory allowance
 holds the text it keeps ready, and each worker past the second scans beside the
 first, until the parse takes about as long as decompressing alone would. A table's
-`COPY` data is read so too in a `--format=tar` archive compressed whole, and,
-compressed, in a custom archive or a directory one's `.zst` or `.lz4` file. Its
-`INSERT` data, and a directory's `.gz` file, are read by one reader:
+An archive's data is read so too, in a `--format=tar` archive compressed whole
+and, compressed, in a custom archive or a directory one's `.zst` or `.lz4` file.
+A directory's `.gz` file is read by one reader:
 
 ```
 $ pgdt parse --source mydump.sql.zst
@@ -605,9 +605,10 @@ it learned to the cache, so an archive queried and never parsed lists that table
 as read and the rest as `not read`. `pgdt sql` reads what the cache holds: it
 lists the tables read so far and names each other one on stderr, until a `parse`.
 
-**Reading one is not yet fast.** A compressed table's data, and any table's of a
-`--format=custom` archive, is first read by one reader,
-from its start, whatever `--jobs` says. The cache then keeps where a
+**Reading one is not yet fast.** A table's data, compressed or in a
+`--format=custom` archive, is first read from its start: by one reader where it is not
+compressed, or is a directory's `.gz` file, whatever `--jobs` says, and otherwise as a zstd
+dump's is under a stated `--jobs` ("zstd and lz4 files", above). The cache then keeps where a
 later read can begin, so a query of the table skips to the rows it needs and splits
 them among readers, as in a compressed dump; stopped before the table's end, it keeps
 nothing of it. **With no `--jobs`, an archive holding compressed data takes one count for
@@ -616,7 +617,7 @@ the CPUs this process was given, or fewer where no table read has that many plac
 directory's long `.gz` file is the exception, decompressed ahead the first time by a
 worker for each physical core, as a gzip dump is. `parse` reads one
 table at a time. An interrupted one keeps every table it finished and reads the one it
-was in again. An uncompressed table's `COPY` data in a
+was in again. An uncompressed table's data in a
 directory or a tar is read as a plain dump's is, by as many readers, and in a tar
 compressed whole by as many as a plain dump compressed the same way.
 
@@ -1521,8 +1522,8 @@ with no room to hold what they decode buys less than either number suggests.
 
 **One shape will never get parallelism, whatever you set**: an `.xz` file with
 a single block has no seam to split at — the warning above says so when you hit
-it. A compressed table's data in an archive, and any table's in a `--format=custom` one, gets
-it from its second read on ("Archives:
+it. A table's data in an archive, compressed or in a `--format=custom` one, is split at any
+of its places from its second read on ("Archives:
 `--format=custom`, `directory` and `tar`", above).
 
 An `INSERT` run — a dump taken with `pg_dump --inserts` — is split at whatever
@@ -1533,8 +1534,9 @@ reads the run alone until one of its statements has shown the layout its rows
 are written in, then hands the rest out a few pieces at a time, each started at
 the first line past its cut that opens a statement or a row, and a piece that
 started on a line that only looked like one is read again on its own. The
-answer is the same at every setting. `parse` reads a run in an archive, or one
-it reads again for statistics or a check, with one worker. `query` cuts a run
+answer is the same at every setting. `parse` splits a run in an archive as it
+splits that archive's `COPY` data, and reads one again, for statistics or a
+check, with one worker. `query` cuts a run
 only at the rows its cache records a later read can start at (the `checkpoints`
 `info --detail` prints, below).
 

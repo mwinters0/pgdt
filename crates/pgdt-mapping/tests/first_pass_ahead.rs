@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::{CacheMode, Held, Opened};
-use pgdt_fixtures::{EntryMethod, WIDE_TABLE, WideStored, wide_archive};
+use pgdt_fixtures::{EntryMethod, WIDE_TABLE, WideRows, WideStored, wide_archive};
 use pgdt_io::internal::{Told, zstd_first_pass_spaced};
 use pgdt_io::{Allowance, Arrangement, ArrangementRequest, Origin, RowWork, WaitPolicy};
 use pgdt_mapping::statistics::StatisticsRequest;
@@ -235,75 +235,131 @@ const ENTRIES: [WideStored; 5] = [
     WideStored::Directory(".zst"),
 ];
 
-/// **An archive's entry one decode reads forward is shared so too**, and mapped as
-/// one worker maps it: by three jobs up, where its rows are gathered. A
-/// directory's gzip file, whose pass is tasks, stays one reader's.
+/// A `COPY` block's rows, and a run's, each some parcels of an entry.
+const WIDE: [(WideRows, u64); 2] = [(WideRows::Copy, 700_000), (WideRows::Inserts, 300_000)];
+
+/// **An archive's entry one decode reads forward is shared so too**, its `COPY`
+/// block or its `INSERT` run, and mapped as one worker maps it: by three jobs up,
+/// where its rows are gathered. **One stored as it is, in a file or a member of
+/// its own, is shared by any two.** A directory's gzip file, whose pass is tasks,
+/// stays one reader's, and a custom archive's uncompressed entry, whose places
+/// that read finds.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_archive_s_entry_is_shared() {
-    let gzip = [WideStored::Directory(".gz")];
-    for stored in ENTRIES.into_iter().chain(gzip) {
-        let dir = tempfile::tempdir().unwrap();
-        let path = wide_archive(dir.path(), stored, 700_000, |stream| stream).await;
-        for request in [StatisticsRequest::DATA, StatisticsRequest::METADATA] {
-            let (serial, _, split) = parsed(&path, &CacheMode::DISABLED, 1, &request).await;
-            let serial = serial.unwrap().index;
-            assert_eq!(split, 0, "{stored:?}");
-            for jobs in [2, 3, 16] {
-                let what = format!("{stored:?} at {jobs}, {request:?}");
-                let (run, _, shared) = parsed(&path, &CacheMode::DISABLED, jobs, &request).await;
-                assert!(run.unwrap().index == serial, "{what}");
-                let shares = jobs > 2 && request == StatisticsRequest::DATA && stored != gzip[0];
-                assert_eq!(shared > 0, shares, "{what}: {shared} shared");
+    let bare = [WideStored::Directory(""), WideStored::Tar];
+    let one_s = [WideStored::Directory(".gz"), WideStored::Custom(EntryMethod::None)];
+    for stored in ENTRIES.into_iter().chain(bare).chain(one_s) {
+        for rows in WIDE {
+            let dir = tempfile::tempdir().unwrap();
+            let path = wide_archive(dir.path(), stored, rows, |stream| stream).await;
+            for request in [StatisticsRequest::DATA, StatisticsRequest::METADATA] {
+                let (serial, _, split) = parsed(&path, &CacheMode::DISABLED, 1, &request).await;
+                let serial = serial.unwrap().index;
+                assert_eq!(split, 0, "{stored:?}");
+                for jobs in [2, 3, 16] {
+                    let what = format!("{stored:?} of {rows:?} at {jobs}, {request:?}");
+                    let (run, _, shared) =
+                        parsed(&path, &CacheMode::DISABLED, jobs, &request).await;
+                    assert!(run.unwrap().index == serial, "{what}");
+                    let gathers = request == StatisticsRequest::DATA;
+                    let shares = ENTRIES.contains(&stored) && jobs > 2 && gathers;
+                    let shares = shares || bare.contains(&stored);
+                    // Each short `COPY` entry is offered before a byte of it is
+                    // read, where a run is once it is found to outlast a chunk.
+                    match rows.0 {
+                        WideRows::Copy => assert_eq!(shared > 0, shares, "{what}: {shared}"),
+                        WideRows::Inserts => assert_eq!(shared, usize::from(shares), "{what}"),
+                    }
+                }
             }
         }
     }
 }
 
 /// **What stops an archive's entry stops it alike at any count**, at any place in
-/// it: a custom one's fails the parse in one reader's words, and a directory's
-/// file cut short leaves its own table unread and maps every other.
+/// it, in a `COPY` block and in an `INSERT` run: a custom one's fails the parse in
+/// one reader's words, and a directory's file cut short leaves its own table
+/// unread and maps every other.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_archive_s_entry_fails_alike_whatever_the_count() {
-    let request = StatisticsRequest::DATA;
     for stored in ENTRIES {
-        for part in [2, 5, 9] {
-            for damaged in [false, true] {
-                let what = format!("{stored:?}, {part} tenths, damaged: {damaged}");
-                let dir = tempfile::tempdir().unwrap();
-                let path = wide_archive(dir.path(), stored, 700_000, |mut stream| {
-                    let at = stream.len() * part / 10;
-                    match damaged {
-                        true => stream[at..at + 4000].fill(0xFF),
-                        false => stream.truncate(at),
-                    }
-                    stream
-                });
-                let path = path.await;
-                let condemns = matches!(stored, WideStored::Directory(_)) && !damaged;
-                let said = async |jobs| {
-                    let mode = CacheMode::enabled(dir.path().join(format!("{jobs}.pgdt")));
-                    let (run, ..) = parsed(&path, &mode, jobs, &request).await;
-                    let error = run.expect_err(&what).to_string();
-                    let kept = match mode.open(&Origin::local(&path)).await.unwrap().cache {
-                        Held::Loaded(kept) if condemns => Some(kept.index),
-                        _ => None,
+        for (rows, parts) in WIDE.into_iter().zip([&[2, 5, 9][..], &[5]]) {
+            for part in parts {
+                for damaged in [false, true] {
+                    let what = format!("{stored:?} of {rows:?}, {part} tenths, damaged: {damaged}");
+                    let made = |mut stream: Vec<u8>| {
+                        let at = stream.len() * part / 10;
+                        match damaged {
+                            true => stream[at..at + 4000].fill(0xFF),
+                            false => stream.truncate(at),
+                        }
+                        stream
                     };
-                    (error, kept)
-                };
-                let serial = said(1).await;
-                if condemns {
-                    let index = serial.1.as_ref().expect("it is kept");
-                    let entries = &index.archive.as_ref().unwrap().entries;
-                    let mut cut = entries.iter().filter(|entry| entry.data == EntryData::Cut);
-                    let named = cut.next().and_then(|entry| entry.name.table.as_deref());
-                    assert_eq!((named, cut.count()), (Some(WIDE_TABLE), 0), "{what}");
-                    assert!(serial.0.contains(WIDE_TABLE), "{what}: {}", serial.0);
-                }
-                for jobs in [2, 3, 16] {
-                    assert!(said(jobs).await == serial, "{what} at {jobs}");
+                    fails_alike(stored, rows, !damaged, made, &what).await;
                 }
             }
         }
+    }
+}
+
+/// **A directory's file of `INSERT`s that lost its end condemns its own table alone
+/// at any count**, where nothing of its stream says so: the two newlines after its
+/// last statement, or that statement's end, gone from what was compressed, or from
+/// a file that is not.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_of_inserts_short_of_its_end_condemns_its_own_table_at_any_count() {
+    let rows = WIDE[1];
+    let whole = rows.0.text(rows.1);
+    for suffix in ["", ".lz4", ".zst"] {
+        for lost in [1, 2, 3, 20, whole.len() / 2] {
+            let text = &whole.as_bytes()[..whole.len() - lost];
+            let made = |_| match suffix {
+                "" => text.to_vec(),
+                suffix => pgdt_fixtures::compressed_as(text, suffix),
+            };
+            let what = format!("{suffix:?}, {lost} lost");
+            fails_alike(WideStored::Directory(suffix), rows, true, made, &what).await;
+        }
+    }
+}
+
+/// An archive whose wide entry's stream is what `made` leaves of it ends a parse
+/// at any count as at one: in its words, one `cut` short failing always and one
+/// damaged where its codec or its rows say so, and keeping the map one keeps, of a
+/// directory's file `cut` short every table but its own.
+async fn fails_alike(
+    stored: WideStored,
+    rows: (WideRows, u64),
+    cut: bool,
+    made: impl Fn(Vec<u8>) -> Vec<u8>,
+    what: &str,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = wide_archive(dir.path(), stored, rows, made).await;
+    let condemns = matches!(stored, WideStored::Directory(_)) && cut;
+    let said = async |jobs| {
+        let mode = CacheMode::enabled(dir.path().join(format!("{jobs}.pgdt")));
+        let (run, ..) = parsed(&path, &mode, jobs, &StatisticsRequest::DATA).await;
+        let read = run.map(|run| run.index).map_err(|error| error.to_string());
+        let kept = match mode.open(&Origin::local(&path)).await.unwrap().cache {
+            Held::Loaded(kept) if condemns => Some(kept.index),
+            _ => None,
+        };
+        (read, kept)
+    };
+    let serial = said(1).await;
+    assert!(serial.0.is_err() || !cut, "{what}");
+    if condemns {
+        let index = serial.1.as_ref().expect("it is kept");
+        let entries = &index.archive.as_ref().unwrap().entries;
+        let mut cut = entries.iter().filter(|entry| entry.data == EntryData::Cut);
+        let named = cut.next().and_then(|entry| entry.name.table.as_deref());
+        assert_eq!((named, cut.count()), (Some(WIDE_TABLE), 0), "{what}");
+        let said = serial.0.as_ref().unwrap_err();
+        assert!(said.contains(WIDE_TABLE), "{what}: {said}");
+    }
+    for jobs in [2, 3, 16] {
+        assert!(said(jobs).await == serial, "{what} at {jobs}");
     }
 }
 

@@ -1602,10 +1602,14 @@ impl ChunkedScanner {
     /// **Whether the open `INSERT` run ends in the chunk in hand**, its
     /// scanner standing at its first line: read there by a scanner of its own
     /// that writes no row, since only its lexing says where a run ends
-    /// (`docs/design/decisions.md`, "D341"). An end the chunk cuts, a line the
+    /// (`docs/design/decisions.md`, "D341"), but in the source's last chunk,
+    /// which it does not outlast. An end the chunk cuts, a line the
     /// run holds that no scanner reads, and a run whose first line began in an
     /// earlier chunk are not found, which costs its asker a read and never a row.
     pub fn run_ends_in_hand(&self) -> bool {
+        if self.at_end() {
+            return true;
+        }
         let Some(entry) = self.scanner.run_entry() else { return false };
         let at = self.scanner.at(self.scanner.position());
         let mut run = Scanner::enter_run(&entry, at, self.scanner.line(), (u64::MAX, false));
@@ -1614,7 +1618,7 @@ impl ChunkedScanner {
         let held = held.and_then(|from| self.chunk.get(usize::try_from(from).ok()?..));
         let Some(held) = held else { return false };
         loop {
-            match run.next_event(held, self.at_end()) {
+            match run.next_event(held, false) {
                 Ok(Some(Event::RunEnd(_))) => return true,
                 Ok(Some(_)) => {}
                 Ok(None) | Err(_) => return false,

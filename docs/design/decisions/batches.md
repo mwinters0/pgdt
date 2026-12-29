@@ -190,10 +190,10 @@ plain piece waits for no tail, a framed entry's reads rows there (`KD252`). Code
 `Ledger::past_the_count`. Evidence: `interior/tests.rs`, `ledger/tests.rs`.
 
 ### D341 A block is widened by one piece a fold, entered at the width where its end is stated, or left to its reader
-A block whose end nothing states, and an `INSERT` run, is entered one piece wide, each folded letting out one more, to
-the pass's width (`Laps::width`), so it has no more out past its end than it folded. One whose map or entry states its
-end is entered at the width and cut no further (`Region::end`); one ending in the chunk its header was read in is that
-reader's, found by a search (I7), a run's by lexing, a miss costing a read. Why: only reading finds an end, and each
+A block or run whose end nothing states is entered one piece wide, each folded letting out one more, to the pass's width
+(`Laps::width`), so it has no more out past its end than folded. One whose map or entry states its end is entered at the
+width and cut no further (`Region::end`); one ending in the chunk its start was read in is that reader's, found by a
+search (I7), a run's by lexing or its source's end, a miss costing a read. Why: only reading finds an end, and each
 reader past it reads a chunk. The way up is the first lap, set aside by the climb (D202), and no reader parks for it
 (D162), so the ledger hears of the piece past the width (D340) only past the count. Rejected: doubling, 24 out by a
 fifth piece; siblings stopped at the terminator, a chunk each read by then; each width a lap, its pieces cut at another;
@@ -201,15 +201,15 @@ the leader's chunk handed to a piece, a parcel no charge bills. Code: `width.rs`
 `run_ends_in_hand`. Evidence: `tests/short_blocks.rs`, `tests/stated_end.rs`.
 
 ### D199 A run is offered whole at its start, read alone until a statement keeps its layout, then folded as a block is
-A mapping pass offers an `INSERT` run to the interior split at its `RunStart`, but a TimescaleDB catalog's (D133), one
-of no statement (D174) or one ending in the chunk in hand (D341), and a block's fold reads it (D52). The leader reads a
-piece alone, recorded as the serial read, until a tuple has opened the run's recorder and a statement kept a layout
-(`RunEntry::guesses`); from there one cut with none out is entered exactly, any other guessed over the last exit. A
-guess refuted as it is folded is read again exactly beside those out, on whose draws it may wait (D157), past the width
-only once one frees a reader. Why: a guess needs a kept layout (D196), a piece recorded apart an opened recorder (D197).
-Rejected: the serial scanner handing a run off mid-way (a line's events not all out; a test on each tuple); a window of
-pieces settled once drained, its readers idle at its end. Code: `interior/run.rs`, `interior.rs`'s `Pieces`,
-`forward.rs`. Evidence: `tests/run_split.rs`, `determinism.rs`.
+A mapping pass offers an `INSERT` run to the interior split at its `RunStart`, a listed one's too (D302), but a
+TimescaleDB catalog's (D133), one of no statement (D174) or one ending in the chunk in hand (D341), and a block's fold
+reads it (D52). The leader reads a piece alone, recorded as the serial read, until a tuple has opened the run's recorder
+and a statement kept a layout (`RunEntry::guesses`); from there one cut with none out is entered exactly, any other
+guessed over the last exit. A guess refuted as it is folded is read again exactly beside those out, on whose draws it
+may wait (D157), past the width only once one frees a reader. Why: a guess needs a kept layout (D196), a piece recorded
+apart an opened recorder (D197). Rejected: a run handed off mid-way (a line's events not all out; a test on each tuple);
+a window of pieces settled once drained, its readers idle at its end. Code: `interior/run.rs`, `Pieces`,
+`forward.rs`, `backfill/run.rs`. Evidence: `tests/run_split.rs`, `first_pass_ahead.rs`.
 
 ### D93 A dynamic filter's rows are evaluated only under `pgdump.dynamic_filter_rows`, off by default; its state is read at each group entered and each chunk
 Off still prunes groups, cuts the sub-streams and stops a sorted block; the setting states intent, which "Two tunables"

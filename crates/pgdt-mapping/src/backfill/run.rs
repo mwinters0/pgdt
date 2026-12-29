@@ -3,21 +3,26 @@
 //! first statement, under the setting its tag records and numbering lines
 //! from its address's, its rows recorded as the mapping pass records a run's
 //! ([`OpenRun`], "D182"), and its checkpoints placed by the size the read
-//! gathers at ("D181").
+//! gathers at ("D181"). One read for the first time is offered to the fold as
+//! a mapping pass offers one ([`scan_run`], "D199").
 
 use std::sync::Arc;
 
 use bytes::Bytes;
 use pgdt_core::{Error, Result};
-use pgdt_dump::internal::{DeclaredColumn, Drawing, FieldFold, ReadsChunks, finish_run};
-use pgdt_dump::{ChunkedScanner, Event, RunEnd, Scanner, StatementStart};
+use pgdt_dump::internal::{DeclaredColumn, Drawing, FieldFold, ReadsChunks, RunEntry, finish_run};
+use pgdt_dump::{ChunkedScanner, Event, RunEnd, RunStart, Scanner, StatementStart};
 use pgdt_io::internal::ReaderThread;
 use pgdt_io::{BlockingRead, Holder};
-use pgdt_model::{Block, BlockRecord, DumpMetadata, RowSyntax, UnreadBlock, UnreadStatement};
+use pgdt_model::{
+    Block, BlockRecord, DumpMetadata, RowSyntax, UnreadBlock, UnreadStatement, timescaledb,
+};
 use tokio_util::sync::CancellationToken;
 
 use crate::context::ReadContext;
 use crate::forward::cancelled_read;
+use crate::interior::run::{RunRegion, RunScan, scan_run};
+use crate::interior::{Arrangement, arrange, report_arrangement};
 use crate::open::{
     OpenBlock, OpenRun, Opener, Opening, Pass, Reread, open_run, run_group_size, run_observed,
 };
@@ -73,7 +78,7 @@ pub(super) async fn reread_run(
     let declared = open_run(&block.header.qualified_name(), metadata.map(Arc::as_ref), database);
     let told = Told { opening, declared, group_size, observed };
     let reading = RunReading::new(ctx, &block.unread(), told).held_to(block.clone());
-    Ok(match read_run(ctx, reading, moved).await? {
+    Ok(match read_run(ctx, reading, None, moved).await? {
         Some(Read::Run(_, record)) => Some(*record),
         Some(Read::NoStatement) => unreachable!("a run held to its record reads as it says"),
         None => None,
@@ -83,15 +88,18 @@ pub(super) async fn reread_run(
 /// **Read every row of the run `block`, which no pass has read**, as
 /// [`reread_run`] reads one again and as `pass` maps one: its block opened,
 /// its rows observed and its checkpoints placed as the pass's are, its
-/// columns those the read founds. A run at whose start no statement opens,
-/// but blank lines to a comment or the source's end, holds no row, and its
-/// block spans no bytes. `None` is the token stopping it; a start opening a
-/// run of another table, or anything else, is `moved`'s refusal.
+/// columns those the read founds, and offered to the fold as the pass offers
+/// one, `arrangement_reported` the flag [`report_arrangement`] keeps. A run at
+/// whose start no statement opens, but blank lines to a comment or the
+/// source's end, holds no row, and its block spans no bytes. `None` is the
+/// token stopping it; a start opening a run of another table, or anything
+/// else, is `moved`'s refusal.
 pub(super) async fn read_unread_run(
     ctx: &ReadContext<'_>,
     (metadata, database): (Option<&Arc<DumpMetadata>>, Option<&str>),
     block: &UnreadBlock,
     pass: Pass<'_>,
+    arrangement_reported: &mut bool,
     moved: impl Fn() -> Error,
 ) -> Result<Option<Block>> {
     let opening = Opener::maps(pass).within(metadata.cloned(), database.map(str::to_owned));
@@ -101,7 +109,8 @@ pub(super) async fn read_unread_run(
     let observed = run_observed(group_size, pass);
     let told = Told { opening: Arc::clone(&opening), declared, group_size, observed };
     let UnreadBlock { syntax, mut header, partition_root, start } = block.clone();
-    let (end, record) = match read_run(ctx, RunReading::new(ctx, block, told), moved).await? {
+    let reading = RunReading::new(ctx, block, told);
+    let (end, record) = match read_run(ctx, reading, Some(arrangement_reported), moved).await? {
         None => return Ok(None),
         Some(Read::Run(end, record)) => {
             header.columns = end.columns.unwrap_or(header.columns);
@@ -122,15 +131,34 @@ pub(super) async fn read_unread_run(
 /// draw waits on nothing ([`RunReading::scan_on`]), a draw that waits awaited
 /// here, `reading` carried to the thread with each job and back. `None` is
 /// the token stopping it.
+///
+/// **Offered to the fold where `offer`**, the flag [`report_arrangement`]
+/// keeps: arranged before a byte of it is read, as a listed `COPY` block is, so
+/// a run its source does not cut is read as one never offered; and handed over
+/// as its statement opens, but where it ends in the chunk that statement was
+/// read in (`docs/design/decisions.md`, "D199", "D341").
 pub(super) async fn read_run(
     ctx: &ReadContext<'_>,
     mut reading: Box<RunReading>,
+    offer: Option<&mut bool>,
     moved: impl Fn() -> Error,
 ) -> Result<Option<Read>> {
     #[cfg(feature = "introspect")]
     reading.chunked.place(pgdt_core::internal::Reader::Backfill);
     let thread = ReaderThread::new(ctx.source, BACKFILL_READER);
-    let _scanning = reading.told.observed.then(|| ctx.source.holdings().scanning());
+    let scanning = reading.told.observed.then(|| ctx.source.holdings().scanning());
+    // A TimescaleDB catalog table's rows are recorded, so never offered (D133).
+    let offer = offer.filter(|_| !timescaledb::records_rows(&reading.block.header));
+    let mut arrangement = None;
+    if let Some(reported) = offer {
+        let arranged = match arrange(ctx, reading.block.start.data_offset).await {
+            Ok(arranged) => arranged,
+            Err(e) if cancelled_read(&e, ctx.cancel) => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        report_arrangement(reported, arranged.1);
+        arrangement = arranged.0;
+    }
     loop {
         if ctx.cancel.is_cancelled() {
             return Ok(None);
@@ -152,10 +180,10 @@ pub(super) async fn read_run(
             Err(e) if cancelled_read(&e, ctx.cancel) => return Ok(None),
             Err(e) => return Err(e),
         }
-        let cancel = ctx.cancel.clone();
+        let (cancel, offered) = (ctx.cancel.clone(), arrangement.is_some());
         let (scanned, outcome) = thread
             .run_reading(move |next| {
-                let outcome = reading.scan_on(bytes, next, &cancel);
+                let outcome = reading.scan_on(bytes, next, offered, &cancel);
                 (reading, outcome)
             })
             .await?;
@@ -164,6 +192,23 @@ pub(super) async fn read_run(
             Scanned::Out => {}
             Scanned::Read(read) => return Ok(Some(read)),
             Scanned::Moved => return Err(moved()),
+            Scanned::Offered(opens) => {
+                let arrangement = arrangement.expect("offered where it is arranged");
+                let (start, entry) = *opens;
+                // An entry ends with its run and the blank lines after it,
+                // where its source knows where that is.
+                let end = reading.block.start.entry.as_ref().and(ctx.extent.exact());
+                let region = RunRegion {
+                    start: &start,
+                    end,
+                    entry,
+                    run: reading.run.take().expect("a run opened above"),
+                    opening: Arc::clone(&reading.told.opening),
+                    thread: &thread,
+                    scanning,
+                };
+                return shared(ctx, &arrangement, region).await;
+            }
         }
         if reading.chunked.at_end() {
             // Nothing but blank lines to the source's end.
@@ -172,6 +217,26 @@ pub(super) async fn read_run(
                 false => Err(moved()),
             };
         }
+    }
+}
+
+/// **The run `region` opens read by the fold**, under `arrangement`, its record
+/// finished as [`RunReading::scan`] finishes one reader's. `None` is the token
+/// stopping it, or a read it dropped.
+async fn shared<'a>(
+    ctx: &ReadContext<'a>,
+    arrangement: &Arrangement,
+    region: RunRegion<'a>,
+) -> Result<Option<Read>> {
+    let (data, line) = (region.start.offset, region.start.line);
+    match scan_run(ctx, arrangement, region).await {
+        Ok(RunScan::Closed(end, record)) => {
+            let record = finish_run(*record, &end, data, line);
+            Ok(Some(Read::Run(end, Box::new(record))))
+        }
+        Ok(RunScan::Cancelled) => Ok(None),
+        Err(e) if cancelled_read(&e, ctx.cancel) => Ok(None),
+        Err(e) => Err(e),
     }
 }
 
@@ -220,6 +285,9 @@ enum Scanned {
     Read(Read),
     /// The bytes no longer read as the record says.
     Moved,
+    /// Its first statement opens and it goes on past the chunk, which is let
+    /// go: its start, and its read at its first line, for the fold.
+    Offered(Box<(RunStart, RunEntry)>),
 }
 
 impl ReadsChunks for Box<RunReading> {
@@ -263,15 +331,17 @@ impl RunReading {
     /// this thread, and drawn for here ([`ChunkedScanner::draw_here`]) where
     /// `cancel` has not fired — one job until the run ends, the source's,
     /// a declined read or a draw that would wait, park or give up
-    /// (`docs/design/decisions.md`, "D281").
+    /// (`docs/design/decisions.md`, "D281"), or it is handed to the fold where
+    /// it is `offered`.
     fn scan_on(
         self: &mut Box<Self>,
         mut bytes: Bytes,
         read: Option<&dyn BlockingRead>,
+        offered: bool,
         cancel: &CancellationToken,
     ) -> Result<Scanned> {
         loop {
-            let scanned = self.scan(bytes)?;
+            let scanned = self.scan(bytes, offered)?;
             if !matches!(scanned, Scanned::Out) || self.chunked.at_end() {
                 return Ok(scanned);
             }
@@ -288,9 +358,10 @@ impl RunReading {
     }
 
     /// **Scan `bytes` on the run's thread**, read and drawn for, until its
-    /// events run out or the run ends.
-    fn scan(&mut self, bytes: Bytes) -> Result<Scanned> {
-        let Self { chunked, block, recorded, run, told, .. } = self;
+    /// events run out or the run ends, or it opens, `offered` and not ending
+    /// in them.
+    fn scan(&mut self, bytes: Bytes, offered: bool) -> Result<Scanned> {
+        let Self { chunked, block, recorded, run, told, holder } = self;
         let Told { opening, declared, group_size, .. } = told;
         let (start, listed) = (block.start.clone(), recorded.is_none());
         let mut chunk = chunked.feed(bytes, None);
@@ -307,6 +378,20 @@ impl RunReading {
                     }
                     chunk.declare_run(declared.take());
                     *run = Some(OpenRun::new(&opens, &start.header()));
+                    if !offered {
+                        continue;
+                    }
+                    // A run ending in the chunk is this reader's to read on,
+                    // and one of no statement has nothing to cut.
+                    let entry = chunk.scanner().run_entry().expect("a run's start opens it");
+                    if entry.opens_statement() && !chunked.run_ends_in_hand() {
+                        // The line this read drew for lies before the run's
+                        // pieces, and none could draw past it.
+                        holder.release();
+                        chunked.let_go();
+                        return Ok(Scanned::Offered(Box::new((*opens, entry))));
+                    }
+                    chunk = chunked.events();
                 }
                 Event::RunTuple(tuple) => {
                     let mut reads = None;

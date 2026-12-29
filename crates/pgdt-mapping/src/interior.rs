@@ -20,7 +20,8 @@
 //! (`docs/design/decisions.md`, "D133"), to [`scan_region`] and closes one
 //! it took through the same path a serial `CopyEnd` takes, then puts the
 //! serial scanner back down past it. Its `RunStart` arm offers an `INSERT`
-//! run so, whole, to [`run::scan_run`], cut as [`arrange`] says.
+//! run so, whole, to [`run::scan_run`], cut as [`arrange`] says, as the first
+//! read of a run a map lists does.
 
 use std::future::poll_fn;
 use std::ops::Range;

@@ -2310,8 +2310,15 @@ async fn run_closed(source: &Arc<Holding>, path: &std::path::Path, size: u64) ->
     let run = crate::open::OpenRun::new(&start, &Position::in_file(0));
     let thread = ReaderThread::new(ctx.source, "a test's leader");
     let (arrangement, _) = arrange(&ctx, start.offset).await.unwrap();
-    let region =
-        run::RunRegion { start: &start, entry, run, opening, thread: &thread, scanning: None };
+    let region = run::RunRegion {
+        start: &start,
+        end: None,
+        entry,
+        run,
+        opening,
+        thread: &thread,
+        scanning: None,
+    };
     let arrangement = arrangement.expect("a run to cut");
     let scan = run::scan_run(&ctx, &arrangement, region);
     let scan = tokio::time::timeout(std::time::Duration::from_secs(60), scan).await;

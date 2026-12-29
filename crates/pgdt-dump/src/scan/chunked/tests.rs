@@ -366,8 +366,8 @@ fn a_block_s_end_is_found_in_the_chunk_in_hand() {
 /// **A run's end is found in the chunk in hand where the run ends there, and
 /// only there** (`docs/design/decisions.md`, "D341"): by what follows its last
 /// statement, never by a line of a value that reads as that, never where the
-/// chunk ends inside the run or right behind it, and with its run then read on
-/// as though it had not been looked for.
+/// chunk ends inside the run or right behind it, but in the source's last
+/// chunk, and with its run then read on as though it had not been looked for.
 #[test]
 fn a_run_s_end_is_found_in_the_chunk_in_hand() {
     let one = "INSERT INTO public.t VALUES (1, 'a');\n";
@@ -387,8 +387,8 @@ fn a_run_s_end_is_found_in_the_chunk_in_hand() {
         // its end is not looked for.
         for before in [0, one.len() - 1] {
             let file = format!("{one}{rest}");
-            let opened = |looks: bool| {
-                let end = file.len() as u64 + 100;
+            let opened = |looks: bool, past: u64| {
+                let end = file.len() as u64 + past;
                 let mut chunked = ChunkedScanner::new(Scanner::new(), end, options(4096));
                 let (carried, bytes) = file.as_bytes().split_at(before);
                 if before > 0 {
@@ -401,13 +401,17 @@ fn a_run_s_end_is_found_in_the_chunk_in_hand() {
                 chunk.declare_run(None);
                 let ends = looks && chunked.run_ends_in_hand();
                 let mut read = Vec::new();
+                if past == 0 {
+                    return (ends, read);
+                }
                 let mut chunk = chunked.events();
                 while let Some(event) = chunk.next_event().unwrap() {
                     read.push(format!("{event:?}"));
                 }
                 (ends, read)
             };
-            let (looked, unlooked) = (opened(true), opened(false));
+            assert!(opened(true, 0).0, "{rest:?}, {before}: the source ends");
+            let (looked, unlooked) = (opened(true, 100), opened(false, 100));
             assert_eq!(looked.0, found && before == 0, "{rest:?}, {before}");
             assert_eq!(looked.1, unlooked.1, "{rest:?}, {before}");
         }

@@ -591,8 +591,8 @@ pub(crate) async fn forward(
                     let opening = serial.opener.within(index.metadata.clone(), db);
                     let run = serial.run.take().expect("a run opened above");
                     let (scanning, thread) = (scanning.take(), &thread);
-                    let region =
-                        RunRegion { start: &opened, entry, run, opening, thread, scanning };
+                    let (start, end) = (&opened, None);
+                    let region = RunRegion { start, end, entry, run, opening, thread, scanning };
                     let (end, record) = match scan_run(&ctx.read, &arrangement, region).await? {
                         RunScan::Closed(end, record) => (end, record),
                         // `index`'s map ends at the last block or run to

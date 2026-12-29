@@ -23,6 +23,7 @@ use std::sync::{Arc, Mutex, Weak};
 use bytes::Bytes;
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::{CacheMode, Opened, colocated_path};
+use pgdt_fixtures::{WideRows, WideStored, wide_archive};
 use pgdt_io::internal::{most_parcels_alive, parcels_decoded, zstd_indexed_in_memory};
 use pgdt_io::{
     Allowance, Arrangement, ArrangementRequest, ByteRangeSource, CompressedFileSource,
@@ -437,22 +438,35 @@ impl ByteRangeSource for Watched {
 }
 
 /// **The leader holds no view of what it read a block's header or a run's
-/// first line out of while the pieces are out**: no read of theirs begins
-/// beside one.
+/// first line out of while the pieces are out**, a run an archive lists among
+/// them: no read of theirs begins beside one.
 #[tokio::test]
 async fn a_leader_lets_its_chunk_go_before_a_piece_reads() {
     let dir = tempfile::tempdir().unwrap();
+    let mut files = Vec::new();
     for (what, text) in texts() {
         let path = dir.path().join(format!("{what}.sql"));
         std::fs::write(&path, &text).unwrap();
         // Where the serial loop's chunk begins, the prologue read apart.
-        let byte = text.find(if what == "block" { "COPY " } else { "INSERT " }).unwrap() as u64;
+        let byte = text.find(if what == "block" { "COPY " } else { "INSERT " }).unwrap();
+        files.push((what, path, byte, ROWS as u64));
+    }
+    let (rows, stored) = (WideRows::Inserts, WideStored::Tar);
+    let path = wide_archive(dir.path(), stored, (rows, 4000), |text| text).await;
+    let (bytes, text) = (std::fs::read(&path).unwrap(), rows.text(1));
+    let first = text.lines().next().unwrap().as_bytes();
+    let byte = bytes.windows(first.len()).position(|held| held == first).unwrap();
+    files.push(("listed run", path, byte, 4000));
+    for (what, path, byte, rows) in files {
+        let byte = byte as u64;
         let (first, beside) = (Mutex::default(), AtomicUsize::new(0));
         let wrap = |inner| Watched { inner, byte, first, beside };
         let file = OwnedSource::from(LocalFileSource::open(&path).unwrap());
         let (watched, source) = file.wrapped(wrap);
         let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
-        mapped(opened, 2, what).await;
+        // An archive's open reads how each entry's rows are written.
+        *watched.first.lock().unwrap() = None;
+        assert!(mapped_rows(opened, 2, what).await.contains(&rows), "{what}");
         assert!(watched.first.lock().unwrap().is_some(), "{what}: no read watched");
         assert_eq!(watched.beside.load(Ordering::Relaxed), 0, "{what}: reads beside its chunk");
     }

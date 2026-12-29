@@ -726,15 +726,21 @@ async fn a_zstd_dump_writes_one_cache_however_its_first_pass_ran() {
 
 /// **An archive writes one cache however many readers share the pass over its
 /// widest entry**, byte for byte, that entry's index and where a read enters its
-/// chunks among it (`docs/design/decisions.md`, "D345").
+/// chunks among it (`docs/design/decisions.md`, "D345"), or cut one no pass
+/// indexes: of a `COPY` block and of an `INSERT` run.
 #[tokio::test]
 async fn an_archive_writes_one_cache_however_its_entry_was_shared() {
-    use pgdt_fixtures::{EntryMethod, WideStored, wide_archive};
+    use pgdt_fixtures::{EntryMethod, WideRows, WideStored, wide_archive};
     let gzip = WideStored::Custom(EntryMethod::Gzip);
-    for stored in [gzip, WideStored::Custom(EntryMethod::Zstd), WideStored::Directory(".lz4")] {
+    let compressed = [gzip, WideStored::Custom(EntryMethod::Zstd), WideStored::Directory(".lz4")];
+    // Past two pallets each, so that an index holds a place inside its entry.
+    let copy = compressed.map(|stored| (stored, (WideRows::Copy, 3_000_000)));
+    let bare = [WideStored::Directory(""), WideStored::Tar];
+    let runs = compressed.into_iter().chain(bare);
+    let runs = runs.map(|stored| (stored, (WideRows::Inserts, 1_000_000)));
+    for (stored, rows) in copy.into_iter().chain(runs) {
         let dir = tempfile::tempdir().unwrap();
-        // Past two pallets, so that each index holds a place inside its entry.
-        let path = wide_archive(dir.path(), stored, 3_000_000, |stream| stream).await;
+        let path = wide_archive(dir.path(), stored, rows, |stream| stream).await;
         let data = |jobs: &str| {
             let out = dir.path().join(format!("{jobs}.pgdt"));
             parse_cache(&path, &out, &["--statistics-level", "data"], &["--jobs", jobs])

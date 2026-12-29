@@ -44,6 +44,10 @@ use crate::open::{OpenRun, OpenRunPiece, Opening};
 pub(crate) struct RunRegion<'a> {
     /// The run's start: its first byte and the line it is on.
     pub start: &'a RunStart,
+    /// Where the run ends, where that is stated before it is read: the end of
+    /// an archive's entry, which holds it and the blank lines after it
+    /// ([`Region::end`](super::Region::end)).
+    pub end: Option<u64>,
     /// The run's read exactly at its first line, once its reader has been
     /// told what its table declares and the size it is gathered at.
     pub entry: RunEntry,
@@ -89,11 +93,10 @@ pub(crate) async fn scan_run<'a>(
     let _beside = scanning.as_ref().map(|scanning| scanning.beside(arrangement.workers - 1));
     // What the source knows of its end, asked as the run was arranged.
     let ctx = ctx.ending_at(arrangement.extent);
-    let from = region.start.offset;
+    let range = (region.start.offset, region.end);
     let opening = Arc::clone(&region.opening);
     let pieces = Statements::of(region, arrangement);
-    // Nothing states where a run ends, so it is entered one piece wide ("D341").
-    let read = granting_wait(&ctx, run_region(ctx, arrangement, (from, None), pieces)).await?;
+    let read = granting_wait(&ctx, run_region(ctx, arrangement, range, pieces)).await?;
     let Some(Statements { run: Some((run, _)), ended: Some(end), .. }) = read else {
         debug_assert!(ctx.cancel.is_cancelled(), "a run whose end no piece read");
         return Ok(RunScan::Cancelled);

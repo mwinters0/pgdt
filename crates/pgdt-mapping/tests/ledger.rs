@@ -15,7 +15,7 @@ use bytes::Bytes;
 use pgdt_core::Position;
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::CacheMode;
-use pgdt_fixtures::Oracle;
+use pgdt_fixtures::{Oracle, WideRows, WideStored, wide_archive};
 use pgdt_fixtures::{VERSIONS, statistics_fixture, types_fixture};
 use pgdt_io::internal::Told;
 use pgdt_io::{
@@ -146,6 +146,22 @@ async fn a_parse_waiting_on_its_ledger_maps_what_one_reader_does() {
             }
         }
     }
+}
+
+/// **A run an archive lists is handed over with no line of it held**: read by
+/// four on a ledger with no room, each line past its chunk, its pieces draw as
+/// one reader does. The leader's charge kept, the earliest there is, none could.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_archive_s_run_waiting_on_its_ledger_maps_what_one_reader_does() {
+    let dir = tempfile::tempdir().unwrap();
+    let run = wide_archive(dir.path(), WideStored::Tar, (WideRows::Inserts, 300), |text| text);
+    let (run, default) = (run.await, PostgresInvalidValues::Default);
+    let serial = outcome(&run, 16, &no_room(1), default).await.unwrap();
+    assert!(serial.iter().any(|block| block.record.row_count == 300));
+    let arrangement = no_room(4);
+    let waiting = outcome(&run, 16, &arrangement, default);
+    let waiting = tokio::time::timeout(std::time::Duration::from_secs(60), waiting).await;
+    assert!(waiting.expect("no piece waits for good") == Ok(serial));
 }
 
 /// **A parse holding a field one reader cannot hold is refused for memory**

@@ -21,8 +21,6 @@ the first pass decodes it, and so each `COPY` block of a tar's member inside one
 
 - **Gzip's file** is read as before at every count, its advice placing nothing: 51.9's.
 - **One job, two jobs and the metadata level**: two are the pass's thread and one reader.
-- **An archive's `INSERT` run** is one reader's, a tar's inside a zstd file too, 51.8.3's: `read_unread` offers the fold a
-  `COPY` block alone.
 
 ## Evidence
 

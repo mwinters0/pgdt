@@ -14,7 +14,9 @@ use bytes::Bytes;
 use pgdt_core::Error;
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::{CacheMode, colocated_path};
-use pgdt_fixtures::{arranged, sandboxed, tar_fixture, tar_members};
+use pgdt_fixtures::{
+    WideRows, WideStored, arranged, sandboxed, tar_fixture, tar_members, wide_archive,
+};
 use pgdt_io::{ByteRangeSource, Extent, LocalFileSource, OwnedSource, Partitioning};
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_mapping::{MapRun, map_file};
@@ -135,23 +137,34 @@ async fn a_block_read_again_is_cut_to_the_end_its_map_states() {
 }
 
 /// **An archive's unread block is entered at the width and read no further than
-/// its entry**: every member of a tar holding rows, none being cut past its end
-/// into the member after it.
+/// its entry**: every member of a tar holding rows, of a `COPY` block or of an
+/// `INSERT` run, none being cut past its end into the member after it.
 #[tokio::test]
 async fn an_archive_s_unread_block_is_cut_to_the_end_of_its_entry() {
-    let (_dir, path) = sandboxed(&tar_fixture(16, "statistics", "tar"), "a.tar");
-    let bytes = std::fs::read(&path).unwrap();
+    let (_dir, blocks) = sandboxed(&tar_fixture(16, "statistics", "tar"), "a.tar");
+    cut_to_the_end_of_its_entry(&blocks, b"\\.\n", 4).await;
+    let dir = tempfile::tempdir().unwrap();
+    let run = wide_archive(dir.path(), WideStored::Tar, (WideRows::Inserts, 2000), |text| text);
+    cut_to_the_end_of_its_entry(&run.await, b"INSERT INTO ", 1).await;
+}
+
+/// The members of the tar at `path` holding `holds` and long enough to be cut,
+/// `least` of them or more, are each entered at the width and cut to their ends.
+async fn cut_to_the_end_of_its_entry(path: &Path, holds: &[u8], least: usize) {
+    let bytes = std::fs::read(path).unwrap();
     let members: Vec<Range<u64>> = tar_members(&bytes)
         .into_iter()
-        .filter(|(name, held)| name.ends_with(".dat") && held.windows(3).any(|w| w == b"\\.\n"))
+        .filter(|(name, held)| {
+            name.ends_with(".dat") && held.windows(holds.len()).any(|w| w == holds)
+        })
         .filter(|(_, held)| held.len() as u64 > 2 * PIECE * JOBS as u64)
         .map(|(_, held)| {
             let at = bytes.windows(held.len()).position(|w| w == held).unwrap() as u64;
             at..at + held.len() as u64
         })
         .collect();
-    assert!(members.len() > 3, "{members:?}");
-    let (run, reads, laps) = parsed(&path, &StatisticsRequest::METADATA, JOBS).await;
+    assert!(members.len() >= least, "{members:?}");
+    let (run, reads, laps) = parsed(path, &StatisticsRequest::METADATA, JOBS).await;
     assert_eq!(run.unwrap().index.unread().count(), 0);
     for member in &members {
         let within = |read: &&Range<u64>| member.contains(&read.start);

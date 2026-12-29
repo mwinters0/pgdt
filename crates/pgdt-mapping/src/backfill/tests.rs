@@ -513,7 +513,7 @@ async fn a_back_fill_reads_and_scans_every_chunk_on_one_thread() {
             run::Told { opening, declared: declared.clone(), group_size: None, observed: false };
         let reading = run::RunReading::new(&ctx, &run.unread(), told).held_to(run.clone());
         let moved = || panic!("{arm}: the run reads as recorded");
-        let reread = run::read_run(&ctx, reading, moved);
+        let reread = run::read_run(&ctx, reading, None, moved);
         let (reread, jobs) = pgdt_io::internal::counting_jobs(reread).await;
         assert_eq!(rows_read(reread), run.record.row_count, "{arm}");
         let chunks = recording.reads.lock().unwrap().drain(..).count();
@@ -602,7 +602,7 @@ async fn a_back_fill_s_job_ends_on_a_draw_that_waits() {
     .within(None, None);
     let told = run::Told { opening, declared, group_size: None, observed: false };
     let reading = run::RunReading::new(&ctx, &run.unread(), told).held_to(run.clone());
-    let reread = run::read_run(&ctx, reading, || panic!("the run reads as recorded"));
+    let reread = run::read_run(&ctx, reading, None, || panic!("the run reads as recorded"));
     let (reread, jobs) =
         waits_behind(reread, &ledger, earlier, Position::in_file(statement), "the run").await;
     assert_eq!(rows_read(reread), run.record.row_count);

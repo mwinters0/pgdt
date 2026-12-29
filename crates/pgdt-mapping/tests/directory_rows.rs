@@ -216,9 +216,10 @@ impl Damage {
     }
 }
 
-/// **A file of rows missing or short condemns its own table alone**: a parse
-/// reads and saves every other, then is refused by the first that is not
-/// whole, naming its file, and refused so again over what it saved.
+/// **A file of rows missing or short condemns its own table alone**, at any
+/// number of readers: a parse reads and saves every other, then is refused by the
+/// first that is not whole, naming its file, and refused so again over what it
+/// saved.
 #[tokio::test]
 async fn a_file_not_whole_condemns_its_own_table_alone() {
     let mut refusals = 0;
@@ -232,17 +233,19 @@ async fn a_file_not_whole_condemns_its_own_table_alone() {
             let bytes = std::fs::read(whole.join(name)).unwrap();
             // A file holding no row cut on its end is whole but for its own.
             let has_rows = tables.blocks().nth(nth).unwrap().record.row_count > 0;
-            for damage in [
+            let damages = [
                 Damage::Removed,
                 Damage::Emptied,
                 Damage::CutOnARow,
                 Damage::CutInsideARow,
                 Damage::CutOfANewline,
-            ] {
+            ];
+            let one = damages.map(|damage| (damage, 1, 1 << 20));
+            for (damage, jobs, chunk) in one.into_iter().chain(damages.map(|d| (d, 4, 64))) {
                 if !has_rows && matches!(damage, Damage::CutInsideARow) {
                     continue;
                 }
-                let at = format!("{flag_set}: {name}, {damage:?}");
+                let at = format!("{flag_set}: {name}, {damage:?}, {jobs} readers");
                 let (_dir, path) = sandboxed_directory(&whole, "a.dir");
                 std::fs::remove_file(colocated_path(&path)).ok();
                 match damage.of(&bytes) {
@@ -255,7 +258,8 @@ async fn a_file_not_whole_condemns_its_own_table_alone() {
                 };
                 let mut left: Option<DumpIndex> = None;
                 for _ in 0..2 {
-                    match parsed(&path).await.map(drop) {
+                    let read = ReadOptions::default().with_chunk_size(chunk);
+                    match parsed_at(&path, jobs, read).await.map(drop) {
                         Err(Error::ArchiveRefused(ArchiveRefusal::FileNotWhole {
                             entry: of,
                             file,
@@ -282,7 +286,7 @@ async fn a_file_not_whole_condemns_its_own_table_alone() {
             }
         }
     }
-    assert!(refusals > 40, "{refusals}");
+    assert!(refusals > 80, "{refusals}");
 }
 
 /// **A block no scanner entered at a header is held to its first row's ending all

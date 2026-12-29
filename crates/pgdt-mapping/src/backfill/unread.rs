@@ -247,7 +247,7 @@ async fn read_listed(
 
 /// **`block` read as `pass` maps one**, through `own`, its own source
 /// (`ReadContext::over`), against `metadata`'s DDL for `database`: offered to
-/// the leader as a pass offers it, an `INSERT` run read by one reader
+/// the leader as a pass offers it, an `INSERT` run too
 /// ([`run::read_unread_run`]), and its source read out, the checks of an entry
 /// it fills compared before anything read of it is kept ([`read_out`]).
 /// `None` is the token stopping it; bytes not the block the map lists are
@@ -264,7 +264,8 @@ async fn read_block(
     let (ctx, _registered) = &ctx.over(own).await?;
     if block.syntax.is_insert() {
         let moved = || cached_block_changed(cache_path, block);
-        let read = run::read_unread_run(ctx, (metadata, database), block, pass, moved).await?;
+        let (ddl, reported) = ((metadata, database), arrangement_reported);
+        let read = run::read_unread_run(ctx, ddl, block, pass, reported, moved).await?;
         if let Some(read) = &read {
             let end = read.address.end_offset;
             if let Some(name) =
