@@ -146,14 +146,22 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
 - [x] **51.9** The fold over a local gzip dump still being indexed, its blocks, its runs and those of a tar's member inside
   one: its workers dividing themselves between scanning and inflating ahead, a thread taken as it is wanted
   ([notes](roadmap-P51.9-gzip-fold-notes.md)).
-- [ ] **51.9.1** A gzip task's text handed on as the task decoded it, uncopied.
-- [ ] **51.9.2** A directory's `.gz` entry shared as a gzip dump is, its block and its run.
-- [ ] **51.9.3** A gzip task's 4 MiB of compressed bytes named its reach, "chunk" left to a read and to `pg_dump`'s archives.
-- [ ] **51.10** Counts and the rest of the bill: an open stream's ceiling, gzip's first pass billed what it holds, a
-  piece out past the width what it holds (`KD262`, `KD263`). The allowances at which each codec's bill seats fewer than
-  three readers three parcels ahead, and more at one, are worked out, 1 GiB among gzip's raising the depth again
-  ("D295"). A run its budget alone keeps from running ahead says `bound_by="budget"`, and seats what it asked for when
-  given the `would_hold_bytes` it was told; the manual's account of `bound_by=` with it.
+- [ ] **51.9.1** A gzip task's text handed to a fold's readers as the task decoded it, uncopied: a parcel is the
+  stretches it is made of, and what one keeps in memory is stated. It lands only where its reading is faster in some
+  cell and slower in none, and its bill would seat no reader fewer; short of that it is an entry below, the tree staying
+  51.9's, and 51.9.2 goes on ([2026-12-29](history/2026-12-29.md), "What 51.9.1 is held to").
+- [ ] **51.9.2** A directory's `.gz` entry shared as a gzip dump is, its block and its run: no park ends the pass its
+  readers share where rows are recorded, the bill its advice states holds the pass, its tasks and its readers, each cache
+  is the serial reader's, a file cut short condemns its own table alone, and one job, two jobs, the metadata level and a
+  directory of short files are no slower.
+- [ ] **51.9.3** A gzip task's 4 MiB of compressed bytes named its reach, "chunk" left to a read and to `pg_dump`'s
+  archives: a rename, in the code, the harness and the register, no behaviour with it.
+- [ ] **51.10** Counts and the rest of the bill: an open stream's ceiling, gzip's first pass billed what it holds, over
+  a dump and over an entry, a file of one reach among them, a piece out past the width what it holds (`KD262`, `KD263`).
+  The allowances at which each codec's bill seats fewer than three readers three parcels ahead, and more at one, are
+  worked out, 1 GiB among gzip's raising the depth again ("D295"). A run its budget alone keeps from running ahead says
+  `bound_by="budget"`, and seats what it asked for when given the `would_hold_bytes` it was told; the manual's account
+  of `bound_by=` with it.
 - [ ] **51.11** A fetched compressed dump shared under a stated count, its pass billed once (`KD235`).
 - [ ] **51.12** `first-parse-readers` re-taken, one build: the archive's trigger read.
 - [ ] **51.13** The phase's sitting, and its reading.

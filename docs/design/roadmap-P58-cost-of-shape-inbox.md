@@ -126,3 +126,20 @@ run, so the caches are right, but only a build of format 139 reads them; `runs/5
 
 **Origin.** 51.6, 2026-12-28 ([notes](../status/roadmap-P51.6-run-fold-notes.md)). *Contingent on* neither having been
 parsed again since.
+
+---
+
+## A gzip dump's metadata-level first parse is held by one thread, over a third of it a copy
+
+**Fact.** Where nothing reads its rows, a gzip dump's first parse is scanned by the thread that takes the tasks' text, and
+each read copies that text into the scan's chunk buffer. Over one 1.5 GiB block at 12 and 24 jobs, 37% and 38% of that
+thread's samples are the copy, and at 24 its samples come to about the whole wall. At 4 jobs it is 9%, most of the rest
+the thread's own inflating. The share is an upper bound on what the copy costs: without it the scan is the first to touch
+text another core wrote. Read by hand, one profile a count and no figure (`runs/51.9-split-review/perf-metadata.log`, the
+command in `README.txt` beside it).
+
+**Why P58 cares.** It is a cost already in the code before P56, which its search by profile looks for, on the workload
+that maps a dump and gathers nothing.
+
+**Origin.** The review of 51.9's split, 2026-12-29. *Contingent on* a lone reader's text still being copied into its
+chunk buffer (`Shared::read_here`), which 51.9.1 leaves as it is.

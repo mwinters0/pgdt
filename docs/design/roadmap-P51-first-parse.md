@@ -269,6 +269,8 @@ today's reader, handed and fused by a switch, three reps a cell, and each cache 
 - **Zstd, lz4 and a gzip entry each stop at their one decode**, and lz4 and the entry read slower at 12 and 24 jobs
   than at 4, unattributed. All a larger count changed there was how much text queued ahead of the scan.
 - **Gzip's best split of its workers moved with the count.**
+- **A task's text handed on uncopied was not read**: the handed arm copied it to the frontier and handed it off from
+  there, crossing twice (`stage1.md` in the same directory).
 - **The gzip archive was level with its twin at four jobs and behind it at 12 and 24**, held at its one inflate.
 
 ## Slices
@@ -297,8 +299,10 @@ uses it. **Slice 1 exists to produce evidence**, and slices 13 and 14 are the tw
 8. **The fold over an open stream**: a zstd or lz4 dump, and the `COPY` blocks of a tar's member inside one. Then 51.8.1,
    **an archive's entry whose pass is one decode**; 51.8.2, **how far ahead the pass runs**, read; and 51.8.3, **an
    archive's `INSERT` run, first read**, a bare archive's with it, one loop serving a run whatever source holds it.
-9. **Gzip**: the fold over a gzip dump, its workers dividing themselves. Then 51.9.1, **a task's text handed on uncopied**;
-   51.9.2, **a directory's `.gz` entry**, shared as a dump is; and 51.9.3, **the reach**, a rename.
+9. **Gzip**: the fold over a gzip dump, its workers dividing themselves. Then 51.9.1, **a task's text handed on uncopied**
+   to a fold's readers, a parcel being the stretches it is made of, held to its reading
+   ([2026-12-29](../status/history/2026-12-29.md), "What 51.9.1 is held to"); 51.9.2, **a directory's `.gz` entry**, shared
+   as a dump is; and 51.9.3, **the reach**, a rename. Neither of the last two waits for 51.9.1 to land.
 10. **Counts and the rest of the bill**: the ceiling, gzip's pass, a piece out past the width; where each codec's bill leaves
     a run one worker, worked out; and a run its budget holds to one reader saying so.
 11. **A fetched source under a stated count.**

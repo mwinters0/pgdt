@@ -20,8 +20,9 @@ code is `crates/pgdt-io/src/source/holdings/division.rs`, `first_pass/ahead.rs` 
 ## What did not move
 
 - **One job, two jobs and the metadata level**, a directory's `.gz` file (51.9.2), and a fetched one (51.11).
-- **A gzip file of 4 MiB or less is one reader's at every count.** It is one chunk, billed a pass a worker, and that
-  bill holds no parcel ahead: 51.10's, with the bill.
+- **A gzip dump of 4 MiB or less is one reader's at every count.** It is one chunk, billed a pass a worker, and that
+  bill holds no parcel ahead: 51.10's, with the bill. One of 4 MiB has a second parcel to
+  share only where it inflates more than six times.
 - **A task's text is still copied into the parcel** by the frontier, on the pass's thread: 51.9.1's.
 
 ## Evidence
@@ -31,8 +32,9 @@ code is `crates/pgdt-io/src/source/holdings/division.rs`, `first_pass/ahead.rs` 
   fast as 4, where `first-parse-readers` had them slower: the scan was the floor. **`INSERT` statements are read three
   times as fast at 4 jobs and nine at 24**, and blocks a few pallets long half as fast again. Every cache is the one the
   build before writes, the file is read no more times, and no peak passes its bill.
-- **Blocks a few pallets long gain nothing from 4 jobs to 24.** Each is entered one piece wide; nothing was traced, so
-  what holds them there is unattributed.
+- **Blocks a few pallets long gain nothing from 4 jobs to 24**, consistent with the ramp's cost and not traced: each is
+  entered one piece wide, and the three or four piece-times a block the spec accepts come, at the one reader's rate over
+  the same file, to about what both counts read.
 - `crates/pgdt-mapping/tests/first_pass_ahead.rs` holds every fixture's first parse through gzip to one reader's at
   several counts, read a kibibyte and less at a time, and a block, a run and a tar's member whole, cut short and
   damaged; and the busy threads to the count. `crates/pgdt/tests/determinism.rs` holds the saved cache byte for byte,
@@ -42,10 +44,24 @@ code is `crates/pgdt-io/src/source/holdings/division.rs`, `first_pass/ahead.rs` 
 ## What the next slices inherit
 
 - **51.9.1**: the copy is `Decode::step`'s into the parcel's slot (`decode_parcel`). A task's buffer is
-  `pgdt-gzip-seek`'s, kept by the pass for the next decode ("D124"), and `task_bytes` charges it there.
-- **51.9.2**: an entry's pass is told its count by the archive's bill (`EntryCharge::tasking`), which says nothing of
-  what a park gives back; a dump's does by `WorkerMemory::lending`.
-- **51.10**: `lending` and `Sizing::each` go together once gzip's pass is billed what it holds. A reader is billed there
-  as over any pass, a parcel and a read, and the tasks apart from it.
+  `pgdt-gzip-seek`'s, kept by the pass for the next decode ("D124"), and `task_bytes` charges it there. What a parcel
+  becomes, and what the slice is held to, is [2026-12-29](history/2026-12-29.md)'s.
+- **51.9.2**: an entry's bill (`EntryCharge::tasking`) says nothing of what a park gives back, where a dump's does by
+  `WorkerMemory::lending`, and prices the pass itself at nothing (`once`), so `entry_filing`, which `partitions` asks
+  `decodes_ahead` of, holds none of it.
+  - **`Reading::park` ends a `.gz` pass at any park**, which over several readers begins the entry again. A park ends it
+    where what it lends is the pass's memory ("D333"): not where rows are recorded, and still at the metadata level and
+    in a replay.
+  - **`runs_tasks` cannot simply go from that condition.** In an archive of `.gz` and `.zst` files together the metadata
+    level's bill is one pass's and a task a worker's (`EntryCharge::memory`, `most`), so `Terms::passes` is false while a
+    park is credited the tasks' term.
+  - **A file of one chunk beside a long one needs no change of the bill**, by the code and no run: the run is carved by
+    the long one's, which holds the short one's pass and its parcels ahead (`runs_ahead`, no task). Where every file is
+    short it is 51.10's.
+  - `first_pass_ahead.rs` holds a `.gz` entry to one reader (`one_s`) until it joins `ENTRIES`, and the manual says so in
+    three places (`docs/manual/dump-inspection.md`).
+- **51.10**: `lending` and `Sizing::each` go together once gzip's pass is billed what it holds, the tasks apart from its
+  readers. A reader is billed there a parcel and a read, as over any pass, only while a parcel is one slot: once 51.9.1
+  has landed, what a reader's parcel and the fold's together keep in memory is that slice's statement.
 - **By hand**, `walls.py`, `compare.py` and `rss.py` in the same directory, over `51.7-ahead/`'s inputs,
   `i.sql.gz`, `mid.sql.gz` and `wide.sql.gz` among them (`prep.sh`, `README.txt`).
