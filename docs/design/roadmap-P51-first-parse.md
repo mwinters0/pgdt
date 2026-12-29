@@ -23,8 +23,7 @@ first, and each thing it takes on rests on a named finding, cited where it is se
   stream still being indexed, one scheduler.
 - **Removes**: the decline of an open extent and its report as a source's bound; a first pass's "one partition until
   the end"; the drained window and its re-anchoring; the bill of a whole pass to every worker of a zstd or lz4 first
-  parse; the copy of a gzip task's plaintext into the reader's buffer wherever that text is handed on; the condition
-  that a block merges its row groups only while no piece is alive.
+  parse; the condition that a block merges its row groups only while no piece is alive.
 - **Adds**: a driver that runs a pass's frontier ahead of its readers. One worker, and a block whose rows nothing
   reads field by field, keep the decode inside the reader's read, so a pass has two drivers.
 
@@ -33,8 +32,8 @@ first, and each thing it takes on rests on a named finding, cited where it is se
 ### How a stream's text reaches its readers
 
 - **Handed, and nothing else.** One forward decode runs ahead of the scan on a thread it keeps, and readers take its
-  text, which crosses threads once. A gzip task's text is handed on as the task decoded it, uncopied. One supplier of
-  text serves every codec and every entry. *Rejected:* fused, the gzip task that inflated a chunk scanning it, which
+  text, which crosses threads once. A gzip task's text crosses twice, the pass's thread copying it into the parcel
+  ("D347"). One supplier of text serves every codec and every entry. *Rejected:* fused, the gzip task that inflated a chunk scanning it, which
   crosses nothing: its prototype read slower than handed at every count, and where its handicap was small still spent
   more CPU and held more ("What the prototype read"). *Reopens:* a crossing found to cost more than that probe read.
 - **A reader is handed a piece of the stream's text and scans it itself**, resynchronising at a line end as a block's
@@ -269,7 +268,7 @@ today's reader, handed and fused by a switch, three reps a cell, and each cache 
 - **Zstd, lz4 and a gzip entry each stop at their one decode**, and lz4 and the entry read slower at 12 and 24 jobs
   than at 4, unattributed. All a larger count changed there was how much text queued ahead of the scan.
 - **Gzip's best split of its workers moved with the count.**
-- **A task's text handed on uncopied was not read**: the handed arm copied it to the frontier and handed it off from
+- **A task's text handed on uncopied was not read there**: the handed arm copied it to the frontier and handed it off from
   there, crossing twice (`stage1.md` in the same directory).
 - **The gzip archive was level with its twin at four jobs and behind it at 12 and 24**, held at its one inflate.
 
@@ -299,10 +298,9 @@ uses it. **Slice 1 exists to produce evidence**, and slices 13 and 14 are the tw
 8. **The fold over an open stream**: a zstd or lz4 dump, and the `COPY` blocks of a tar's member inside one. Then 51.8.1,
    **an archive's entry whose pass is one decode**; 51.8.2, **how far ahead the pass runs**, read; and 51.8.3, **an
    archive's `INSERT` run, first read**, a bare archive's with it, one loop serving a run whatever source holds it.
-9. **Gzip**: the fold over a gzip dump, its workers dividing themselves. Then 51.9.1, **a task's text handed on uncopied**
-   to a fold's readers, a parcel being the stretches it is made of, held to its reading
-   ([2026-12-29](../status/history/2026-12-29.md), "What 51.9.1 is held to"); 51.9.2, **a directory's `.gz` entry**, shared
-   as a dump is; and 51.9.3, **the reach**, a rename. Neither of the last two waits for 51.9.1 to land.
+9. **Gzip**: the fold over a gzip dump, its workers dividing themselves. Then 51.9.1, **a task's text handed on uncopied**,
+   read, the copy kept by its reading ("D347"); 51.9.2, **a directory's `.gz` entry**, shared as a dump is; and 51.9.3,
+   **the reach**, a rename.
 10. **Counts and the rest of the bill**: the ceiling, gzip's pass, a piece out past the width; where each codec's bill leaves
     a run one worker, worked out; and a run its budget holds to one reader saying so.
 11. **A fetched source under a stated count.**

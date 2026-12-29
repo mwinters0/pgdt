@@ -183,6 +183,8 @@ impl<C: PassCodec> Shared<C> {
         self.ahead.moves();
     }
 
+    /// Decode one parcel into a slot of its own and file it, a gzip task's text
+    /// copied there (`docs/design/decisions.md`, "D347").
     fn decode_parcel(
         &self,
         pass: &mut Pass<C>,

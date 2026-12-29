@@ -146,12 +146,9 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
 - [x] **51.9** The fold over a local gzip dump still being indexed, its blocks, its runs and those of a tar's member inside
   one: its workers dividing themselves between scanning and inflating ahead, a thread taken as it is wanted
   ([notes](roadmap-P51.9-gzip-fold-notes.md)).
-- [ ] **51.9.1** A gzip task's text handed to a fold's readers as the task decoded it, uncopied: a parcel is the
-  stretches it is made of, and what one keeps in memory is stated. It lands only where its reading is faster in some
-  cell and slower in none, and its bill would seat no reader fewer; short of that it is an entry below, the tree staying
-  51.9's, and 51.9.2 goes on ([2026-12-29](history/2026-12-29.md), "What 51.9.1 is held to"). **Read and not
-  landed**: faster in one cell, slower in none read, and a reader fewer. The box waits on the entry below, and the next
-  slice is 51.9.2 ([notes](roadmap-P51.9.1-stretches-notes.md)).
+- [x] **51.9.1** A gzip task's text handed to a fold's readers uncopied, read by hand: faster by a few percent over one
+  wide block at many workers, and what a parcel then keeps in memory had no bound, so it is copied, as built ("D347",
+  [notes](roadmap-P51.9.1-stretches-notes.md)).
 - [ ] **51.9.2** A directory's `.gz` entry shared as a gzip dump is, its block and its run: no park ends the pass its
   readers share where rows are recorded, the bill its advice states holds the pass, its tasks and its readers, each cache
   is the serial reader's, a file cut short condemns its own table alone, and one job, two jobs, the metadata level and a
@@ -203,20 +200,4 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **A gzip task's text is still copied into its parcel, though the spec has it handed on uncopied.** 51.9.1 read both.
-  Uncopied is 8% faster over one wide block at 24 jobs, 0.65 s against 0.71, and level in every other cell read. A bill
-  true of the buffers as they are seats a worker fewer: at 24 jobs 2 for 3 in a 1 GiB container and 9 for 10 in 2 GiB, by
-  one shape of the bill 51.10 will write, and by the other 2 for 2 and 7 for 8
-  ([notes](roadmap-P51.9.1-stretches-notes.md)). **The call**: not landed, the slice being held to no reader fewer, and
-  the tree is 51.9's. **What is asked**: whether "uncopied" goes from P51's spec ("How a stream's text reaches its
-  readers"). **Recommended: it goes**, and 51.9.1 with it: the gain is one cell's, at a count where the peak is a fifth
-  higher for it, and the loss falls on runs short of memory, where 4 jobs gain nothing. **Reconsidering** either accepts
-  the trade, and the patch is finished with its tests before 51.10 bills it, or adds a slice cutting each buffer to its own
-  text, against "D124", which by the arithmetic still loses the worker at 1 GiB in the first shape and is unread.
-- **51.9.1's round is in the tree uncommitted, over a8de75a6.** It is four files under `docs/status/` and no code:
-  `STATUS.md`, today's history entry, 51.9's notes and 51.9.1's own. **What stopped it**: its box is unticked, by its row,
-  "**Read and not landed**: faster in one cell, slower in none read, and a reader fewer", and a round that ticks nothing is
-  not committed unattended; `mise run check` passes. **What remains** is the entry above, whose answer ticks the box or
-  strikes the slice; 51.9.2 waits on neither. **What is asked**: whether to commit the tree as it stands, finish it or
-  discard it. **Recommended: commit it**, before the entry above is settled: it holds the slice's reading and no change to
-  what is built, and finishing it is that entry's other answer.
+*(None open.)*

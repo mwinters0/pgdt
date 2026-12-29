@@ -23,8 +23,7 @@ code is `crates/pgdt-io/src/source/holdings/division.rs`, `first_pass/ahead.rs` 
 - **A gzip dump of 4 MiB or less is one reader's at every count.** It is one chunk, billed a pass a worker, and that
   bill holds no parcel ahead: 51.10's, with the bill. One of 4 MiB has a second parcel to
   share only where it inflates more than six times.
-- **A task's text is still copied into the parcel** by the frontier, on the pass's thread: 51.9.1 read it uncopied
-  and did not land it ([notes](roadmap-P51.9.1-stretches-notes.md)).
+- **A task's text is still copied into the parcel** by the frontier, on the pass's thread, and stays so ("D347").
 
 ## Evidence
 
@@ -44,8 +43,6 @@ code is `crates/pgdt-io/src/source/holdings/division.rs`, `first_pass/ahead.rs` 
 
 ## What the next slices inherit
 
-- **51.9.1**: the copy is `Decode::step`'s into the parcel's slot (`decode_parcel`). A task's buffer is
-  `pgdt-gzip-seek`'s, kept by the pass for the next decode ("D124"), and `task_bytes` charges it there.
 - **51.9.2**: an entry's bill (`EntryCharge::tasking`) says nothing of what a park gives back, where a dump's does by
   `WorkerMemory::lending`, and prices the pass itself at nothing (`once`), so `entry_filing`, which `partitions` asks
   `decodes_ahead` of, holds none of it.

@@ -1,8 +1,7 @@
 # P51.9.1 — A gzip task's text handed on uncopied: notes
 
-**Not landed, and the tree is 51.9's.** Uncopied text is faster in one cell and slower in none read, and a bill that states
-what it keeps in memory seats a reader fewer, which [2026-12-29](history/2026-12-29.md), "What 51.9.1 is held to", refuses.
-Whether the spec's "uncopied" goes is open in [`STATUS.md`](STATUS.md), "Decisions worth another look".
+**Read and refused: the text is copied, as 51.9 built it.** The decision and every form of it refused are "D347"
+([`decisions.md`](../design/decisions.md)); this is the reading.
 
 ## Evidence
 
@@ -31,15 +30,19 @@ second.
 
 - **One wide block at 24 jobs: 0.71 s and 0.65**, 8%, the ranges apart over 15 reps. An earlier sitting of 11 had the same
   gap with stray slow runs in both, and by the rule was level.
-- **Level in every other cell read**: that file at 1, 2, 4 and 12 jobs and at the metadata level, blocks a few pallets
-  long, a wide table, `INSERT` statements and zstd. The wide table at 24 is 4% slower by its median, its ranges overlapping.
-- **The peak is 256 MiB higher** in the cell that gains, and 61 at 4 jobs, where nothing is gained.
+- **The same block at 12 jobs: 0.83 s and 0.78**, faster by a permutation test of the 7 reps (p about 0.001), and level by
+  the slice's rule, the ranges touching.
+- **The wide table at 24 jobs is undecided: 0.93 s and 0.97**, 7 reps, p about 0.08, level by the rule.
+- **Level in every other cell read**: the first file at 1, 2 and 4 jobs and at the metadata level, blocks a few pallets
+  long, the wide table at 4, `INSERT` statements and zstd.
+- **The peak is 256 MiB higher** at 24 jobs of the block that gains, and 61 at 4 jobs, where nothing is gained.
 - **Every cache is the copy's.** A read of an indexed `.gz` and `.xz` was not timed.
 
 ## What whoever takes it up inherits
 
-- **The two costs part.** Buffers cut to their own text, or freed, would make the middle column true, and "D124" rejects
-  the second. That still loses a reader at 1 GiB in the first shape, and is unread.
+- **A bound comes first.** Buffers cut to their own text, or freed, would make the middle column true, and "D124" rejects
+  the second; so would short texts copied and long ones lent, near enough. Any of them
+  still seats a worker fewer at 1 GiB in the first shape. All are unread.
 - **A piece's read of its own rows has to end where a stretch does.** `interior.rs` takes a short read of an open stream
   for its end, so the patch tells the two apart by the read's limit.
 - **The patch builds the release binary alone**: the tests that make a `DecodedParcel` by its fields do not compile with it.
@@ -50,3 +53,5 @@ second.
 - **51.10**: a parcel is one slot, so a reader is billed a parcel and a read. `seats.py` works out what gzip's bill seats in
   both shapes at any allowance: three parcels ahead, 1 GiB holds one or two readers beside the pass's thread, and one ahead
   adds one in the second shape alone.
+- **51.10, the second shape seats fewer than today's bill does**, the text copied: at 24 jobs 8 for 9 in 2 GiB and 20 for
+  24 in 4 GiB (`seats.txt`). The first seats as many or more in all three.

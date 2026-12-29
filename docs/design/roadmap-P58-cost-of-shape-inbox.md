@@ -142,4 +142,5 @@ command in `README.txt` beside it).
 that maps a dump and gathers nothing.
 
 **Origin.** The review of 51.9's split, 2026-12-29. *Contingent on* a lone reader's text still being copied into its
-chunk buffer (`Shared::read_here`), which 51.9.1 leaves as it is.
+chunk buffer (`Shared::read_here`). "D347" keeps the copy into a parcel, for what a parcel would hold; this read files
+no parcel, so its ground is not this one's.
