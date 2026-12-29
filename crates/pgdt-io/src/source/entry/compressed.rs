@@ -70,7 +70,7 @@ const TAIL: usize = 64;
 /// the entry's end is dropped with the index it was building, and the next read
 /// begins another. It is dropped as the last run reading the entry ends, or as a
 /// reader parks whose ledger lends its memory: a replay's, billed a pass of its
-/// own, or any of a gzip file, billed a task a worker. **One that failed is kept
+/// own, and none that records its rows. **One that failed is kept
 /// while a run reads the entry**, refusing each read come to where it stopped
 /// with what stopped it.
 ///
@@ -242,7 +242,7 @@ impl Reading {
     }
 
     /// Whether a pass over it runs tasks ahead of its frontier, each worker billed
-    /// one: a gzip file's.
+    /// one: a gzip file's, however short.
     fn runs_tasks(&self) -> bool {
         self.codec == EntryCodec::Gzip && self.held() == HeldIn::File
     }
@@ -292,8 +292,8 @@ impl Reading {
     }
 
     /// **Whether a pass over it goes ahead of its readers**, holding `bill` with
-    /// them ([`Holdings::decodes_ahead`]): one running, or one a first read begins.
-    /// One handing over as this is asked is counted no longer.
+    /// them, its tasks aside ([`Holdings::decodes_ahead`]): one running, or one a
+    /// first read begins. One handing over as this is asked is counted no longer.
     fn decodes_ahead(&self, bill: WorkerMemory) -> bool {
         let running = self.passing().pass.is_some();
         let passes = self.holdings.passes() + usize::from(!running);
@@ -400,7 +400,7 @@ impl Readers for Reading {
     }
 
     fn park(&self, pass: bool) {
-        if pass || self.runs_tasks() {
+        if pass {
             self.drop_pass();
         }
     }
@@ -504,18 +504,18 @@ impl ByteRangeSource for CompressedEntry {
     }
 
     /// The indexed source's. **Until there is one, where its pass places a
-    /// leader's pieces**, a run reading it and a pass of one decode going ahead of
-    /// its readers (`Cuts`; `docs/design/decisions.md`, "D345"): asking begins no
-    /// pass, the first piece's read does, a plan asking as much of an entry it may
-    /// never read ("D7"). Elsewhere a single partition, all of it one reader's,
+    /// leader's pieces**, a run reading it and the pass going ahead of its readers
+    /// (`Cuts`; `docs/design/decisions.md`, "D345"): asking begins no pass, the
+    /// first piece's read does, a plan asking as much of an entry it may never read
+    /// ("D7"). Elsewhere a single partition, all of it one reader's,
     /// each more passing over it from its start, priced as the archive's reader is.
     fn partitions(&self, range: Range<u64>, chunk: usize, budget: u64) -> Partitioning {
         if let Some(indexed) = self.entry.indexed() {
             return indexed.partitions(range, self.read_into(chunk), budget);
         }
-        let bill = self.entry.holdings.dump().entry_filing(chunk);
-        let read = self.entry.seats.reading() > 0 && !self.entry.runs_tasks();
-        if read && self.entry.decodes_ahead(bill) {
+        let dump = self.entry.holdings.dump();
+        let (ahead, bill) = dump.entry_filing(chunk, self.entry.runs_tasks());
+        if self.entry.seats.reading() > 0 && self.entry.decodes_ahead(ahead) {
             return Partitioning::at(Vec::new(), 0)
                 .costing(bill)
                 .retaining(RetainedUnit::Partition)

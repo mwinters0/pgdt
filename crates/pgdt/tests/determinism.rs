@@ -738,7 +738,9 @@ async fn a_zstd_dump_writes_one_cache_however_its_first_pass_ran() {
 async fn an_archive_writes_one_cache_however_its_entry_was_shared() {
     use pgdt_fixtures::{EntryMethod, WideRows, WideStored, wide_archive};
     let gzip = WideStored::Custom(EntryMethod::Gzip);
-    let compressed = [gzip, WideStored::Custom(EntryMethod::Zstd), WideStored::Directory(".lz4")];
+    let zstd = WideStored::Custom(EntryMethod::Zstd);
+    let [lz4, gz] = [".lz4", ".gz"].map(WideStored::Directory);
+    let compressed = [gzip, zstd, lz4, gz];
     // Past two pallets each, so that an index holds a place inside its entry.
     let copy = compressed.map(|stored| (stored, (WideRows::Copy, 3_000_000)));
     let bare = [WideStored::Directory(""), WideStored::Tar];

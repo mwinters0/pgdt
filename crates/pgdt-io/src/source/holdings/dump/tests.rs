@@ -119,6 +119,36 @@ fn a_dump_takes_every_entry_s_index_or_none() {
     assert!(then.decoder() > first.decoder());
 }
 
+/// **A park gives back a first pass where what it is credited holds one**
+/// (`docs/design/decisions.md`, "D333"): a replay's of any codec, and one's whose
+/// every worker is billed a task where rows are only passed. Recording them, no
+/// park gives back a pass, and a gzip file's reader the parcel it scans and its
+/// read alone, whatever else the archive holds.
+#[test]
+fn a_park_gives_back_the_pass_it_is_credited() {
+    use crate::RowWork::{Passed, Recorded, Replayed};
+    let (read, parcel) = (1, 10);
+    let (tasking, passing) = (EntryCharge::tasking(20, 100, 5), EntryCharge::passing(30, 5));
+    let mixed = tasking.most(passing);
+    let lends = |charge: EntryCharge| {
+        [Replayed, Passed, Recorded].map(|work| charge.memory(read, parcel, work).lends_pass())
+    };
+    assert_eq!(lends(tasking), [true, true, false]);
+    assert_eq!(lends(mixed), [true, true, false]);
+    assert_eq!(lends(passing), [true, false, false]);
+    assert_eq!(lends(EntryCharge::default().framed(3)), [false; 3], "nothing decoded");
+
+    for charge in [tasking, mixed] {
+        let [passed, recorded] = [Passed, Recorded].map(|work| charge.memory(read, parcel, work));
+        for jobs in 2..=24 {
+            assert_eq!(recorded.at(jobs), passed.at(jobs), "at {jobs}");
+            let credit = recorded.at(jobs) - recorded.past_parks(jobs, 1);
+            assert_eq!(credit, parcel + 1, "at {jobs}");
+        }
+        assert!(passed.at(4) - passed.past_parks(4, 1) >= 100);
+    }
+}
+
 /// **An archive with a compressed entry is recommended what the widest of its
 /// compressed streams allows** (`docs/design/decisions.md`, "D336"): one
 /// worker where none is indexed and no pass runs ahead, however long a zstd or

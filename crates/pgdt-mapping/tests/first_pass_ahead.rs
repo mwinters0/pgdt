@@ -2,9 +2,8 @@
 //! maps the same whatever its count**: its first pass decodes ahead of the scan
 //! where it has a thread to spare, and in its scan's reads where it has not or a
 //! block is only mapped (`docs/design/decisions.md`, "D295"). **What it gathers
-//! several readers share** where the pass is one decode, each taking a parcel as
-//! the pass files it, and fail as one reader does: of a dump, and of an archive's
-//! entry.
+//! several readers share**, each taking a parcel as the pass files it, and fail as
+//! one reader does: of a dump, and of an archive's entry.
 
 use std::num::NonZeroU64;
 use std::path::Path;
@@ -248,28 +247,29 @@ async fn a_compressed_tar_s_members_are_shared() {
     }
 }
 
-/// Each way an archive's entry is stored that one decode reads forward.
-const ENTRIES: [WideStored; 5] = [
+/// Each way an archive's entry is stored that a first pass reads forward.
+const ENTRIES: [WideStored; 6] = [
     WideStored::Custom(EntryMethod::Gzip),
     WideStored::Custom(EntryMethod::Lz4),
     WideStored::Custom(EntryMethod::Zstd),
     WideStored::Directory(".lz4"),
     WideStored::Directory(".zst"),
+    WideStored::Directory(".gz"),
 ];
 
-/// A `COPY` block's rows, and a run's, each some parcels of an entry.
-const WIDE: [(WideRows, u64); 2] = [(WideRows::Copy, 700_000), (WideRows::Inserts, 300_000)];
+/// A `COPY` block's rows, and a run's, each some parcels of an entry and more than
+/// one chunk of a gzip file.
+const WIDE: [(WideRows, u64); 2] = [(WideRows::Copy, 700_000), (WideRows::Inserts, 500_000)];
 
-/// **An archive's entry one decode reads forward is shared so too**, its `COPY`
+/// **An archive's entry a first pass reads forward is shared so too**, its `COPY`
 /// block or its `INSERT` run, and mapped as one worker maps it: by three jobs up,
 /// where its rows are gathered. **One stored as it is, in a file or a member of
-/// its own, is shared by any two.** A directory's gzip file, whose pass is tasks,
-/// stays one reader's, and a custom archive's uncompressed entry, whose places
-/// that read finds.
+/// its own, is shared by any two.** A custom archive's uncompressed entry stays
+/// one reader's, whose read finds its places.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_archive_s_entry_is_shared() {
     let bare = [WideStored::Directory(""), WideStored::Tar];
-    let one_s = [WideStored::Directory(".gz"), WideStored::Custom(EntryMethod::None)];
+    let one_s = [WideStored::Custom(EntryMethod::None)];
     for stored in ENTRIES.into_iter().chain(bare).chain(one_s) {
         for rows in WIDE {
             let dir = tempfile::tempdir().unwrap();
@@ -332,7 +332,7 @@ async fn an_archive_s_entry_fails_alike_whatever_the_count() {
 async fn a_file_of_inserts_short_of_its_end_condemns_its_own_table_at_any_count() {
     let rows = WIDE[1];
     let whole = rows.0.text(rows.1);
-    for suffix in ["", ".lz4", ".zst"] {
+    for suffix in ["", ".lz4", ".zst", ".gz"] {
         for lost in [1, 2, 3, 20, whole.len() / 2] {
             let text = &whole.as_bytes()[..whole.len() - lost];
             let made = |_| match suffix {
@@ -426,25 +426,36 @@ async fn a_first_parse_fails_alike_whatever_its_count() {
     }
 }
 
-/// **A gzip dump's pass and the readers of what it decodes keep no more threads
+/// **A gzip file's pass and the readers of what it decodes keep no more threads
 /// busy than the count**: they divide what the frontier leaves between scanning
-/// and inflating ahead, both at once, over a block and over a run.
+/// and inflating ahead, both at once, over a block and over a run, of a dump and of
+/// a directory's entry.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_gzip_dump_s_tasks_and_readers_divide_the_count() {
+async fn a_gzip_file_s_tasks_and_readers_divide_the_count() {
     for block in [true, false] {
-        let (_dir, path) =
+        let (_dir, dump) =
             written(one(block, 1_000_000, if block { "\\.\n" } else { "" }).as_bytes(), ".gz");
-        for jobs in [2, 3, 4, 8, 16] {
-            let opened = opened(&path, &CacheMode::DISABLED).await;
-            let holdings = opened.source.holdings().clone();
-            let request = StatisticsRequest::DATA;
-            let (run, ..) = read_as(opened, ReadOptions::default(), jobs, &request).await;
-            let (what, taken) = (format!("block: {block}, at {jobs}"), holdings.threads_taken());
-            assert!(run.is_ok(), "{what}");
-            assert!(taken.together <= jobs, "{what}: {taken:?}");
-            assert_eq!(taken.scanning > 1, jobs > 2, "{what}: {taken:?}");
-            assert!(taken.scanning < jobs && taken.tasks > 0, "{what}: {taken:?}");
-            assert_eq!(taken.beside_a_fold > 0, jobs > 2, "{what}: {taken:?}");
+        let dir = tempfile::tempdir().unwrap();
+        // Several chunks at the length one is of an archive's file.
+        let rows = if block { (WideRows::Copy, 2_500_000) } else { (WideRows::Inserts, 1_500_000) };
+        let stored = WideStored::Directory(".gz");
+        let archive = wide_archive(dir.path(), stored, rows, |stream| stream).await;
+        for (path, entry) in [(&dump, false), (&archive, true)] {
+            for jobs in [2, 3, 4, 8, 16] {
+                let opened = opened(path, &CacheMode::DISABLED).await;
+                let holdings = opened.source.holdings().clone();
+                let request = StatisticsRequest::DATA;
+                let (run, ..) = read_as(opened, ReadOptions::default(), jobs, &request).await;
+                let what = format!("entry: {entry}, block: {block}, at {jobs}");
+                let taken = holdings.threads_taken();
+                assert!(run.is_ok(), "{what}");
+                assert!(taken.together <= jobs, "{what}: {taken:?}");
+                assert_eq!(taken.scanning > 1, jobs > 2, "{what}: {taken:?}");
+                assert!(taken.scanning < jobs, "{what}: {taken:?}");
+                // A dump's text ahead of its first block is read in step, with tasks.
+                assert_eq!(taken.tasks > 0, jobs > 2 || !entry, "{what}: {taken:?}");
+                assert_eq!(taken.beside_a_fold > 0, jobs > 2, "{what}: {taken:?}");
+            }
         }
     }
 }

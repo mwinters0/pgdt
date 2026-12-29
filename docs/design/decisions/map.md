@@ -266,13 +266,13 @@ codec's checks unmet. Code: `source/entry/compressed.rs`, `source/directory/smal
 
 ### D333 An entry's index is the dump's once a read has finished the entry, and what a reader is charged covers either read
 `CompressedEntry` begins a first pass at its first read, which a leader's first cut sends alone, never at the advice,
-which a plan asks too (D7). It ends with the last run, or at a park whose ledger lends its memory (`Terms`): a replay's,
-or a gzip file's. One that failed is kept while a run is registered, refusing each read past its stop with the first
-error's kind (`Repeated`): a directory's cut file condemns its table alone. Once the dump holds the index, the pass's or
-a cache's, reads go by it. One charge covers an archive's readers (D308). Passes over one owner divide its runs' tasks.
-The last bytes are kept for the read past the rows (D306). Rejected: a partial index, a resume over which tells a
-stream's end unmet (D331); a pass ending at any park. Reopens the first: stopped parses of an entry costing more than
-its shared first parse. Code: `source/entry/compressed.rs`. Evidence:
+which a plan asks too (D7). It ends with the last run, or at a park lending its memory (`lending_pass`): a replay's, or
+a gzip file's, its rows only passed. One that failed is kept while a run is registered, refusing each read past its stop
+with the first error's kind (`Repeated`): a directory's cut file condemns its table alone. Once the dump holds the
+index, the pass's or a cache's, reads go by it. One charge covers an archive's readers (D308). Passes over one owner
+divide its runs' tasks. The last bytes are kept for a read past the rows (D306). Rejected: a partial index, a resume
+over which tells a stream's end unmet (D331); a pass ending at any park. Reopens the first: stopped parses of an entry
+costing more than its shared first parse. Code: `source/entry/compressed.rs`. Evidence:
 `a_pass_begins_at_a_read_and_lasts_while_a_run_reads`, `a_failed_pass_refuses_each_read_alike_while_a_run_reads`.
 
 ### D334 A custom archive's compressed entry is read by position through its chunks, entered where its first pass found its parcels

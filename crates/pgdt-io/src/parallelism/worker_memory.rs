@@ -42,6 +42,7 @@ pub struct WorkerMemory {
     pool_depth: usize,
     pass: OnePass,
     lends: Option<u64>,
+    lends_pass: bool,
 }
 
 /// **The cost of one first pass however many workers there are**, one of them
@@ -121,6 +122,7 @@ impl WorkerMemory {
             pool_depth: 0,
             pass: OnePass::NONE,
             lends: None,
+            lends_pass: false,
         }
     }
 
@@ -174,6 +176,14 @@ impl WorkerMemory {
         self
     }
 
+    /// State that a worker's term holds the first pass its reader reads by, which
+    /// its park gives back with the rest of it (`docs/design/decisions.md`,
+    /// "D333").
+    pub(crate) const fn lending_pass(mut self) -> Self {
+        self.lends_pass = true;
+        self
+    }
+
     /// State that `decoder` bytes of the per-worker term are one decode, which
     /// the floors cannot shrink — at most the per-worker term itself, and of
     /// one pass's, at most what the pass holds alone
@@ -220,10 +230,11 @@ impl WorkerMemory {
     /// **Of one pass it is a reader beside it**, the pass's own bytes being no
     /// reader's, nor its tasks'.
     pub const fn bytes_per_worker(self) -> u64 {
-        if let Some(reader) = self.lends {
-            return reader;
-        }
-        if self.per_worker > self.pass.reader { self.per_worker } else { self.pass.reader }
+        let each = match self.lends {
+            Some(reader) => reader,
+            None => self.per_worker,
+        };
+        if each > self.pass.reader { each } else { self.pass.reader }
     }
 
     /// The shared pool at `workers` readers: `pool_depth.max(workers) − 1`
@@ -248,21 +259,25 @@ impl WorkerMemory {
 
     /// What stays held of `workers` readers' cost once `parked` of them are:
     /// one pass and one reader at the least, **the parcels filed ahead staying
-    /// held however few read them**, as a pass's tasks are ([`Self::lending`]).
+    /// held however few read them**, as a pass's tasks are ([`Self::lending`]), and
+    /// of readers of either ([`Self::most`]) the larger.
     pub(crate) fn past_parks(self, workers: usize, parked: usize) -> u64 {
-        if let Some(reader) = self.lends {
-            let parked = parked.min(workers.saturating_sub(1)) as u64;
-            return self.at(workers).saturating_sub(reader.saturating_mul(parked));
-        }
         let fewest = if self.pass.is_none() { 0 } else { workers.min(2) };
-        self.at(workers.saturating_sub(parked).max(fewest))
+        let left = workers.saturating_sub(parked).max(fewest);
+        let each = match self.lends {
+            Some(reader) => {
+                let parked = parked.min(workers.saturating_sub(1)) as u64;
+                self.each_at(workers).saturating_sub(reader.saturating_mul(parked))
+            }
+            None => self.each_at(left),
+        };
+        each.max(self.pass.at(left))
     }
 
-    /// **Whether its readers read by one first pass whatever their count**, which
-    /// no park of one gives back ([`Self::past_parks`]), rather than by one each
-    /// or none.
-    pub(crate) const fn shares_one_pass(self) -> bool {
-        !self.pass.is_none() || self.lends.is_some()
+    /// **Whether a reader's park gives back the first pass it reads by**
+    /// ([`Self::lending_pass`]): what [`Self::past_parks`] credits it holds one.
+    pub(crate) const fn lends_pass(self) -> bool {
+        self.lends_pass
     }
 
     /// Whether this source states no cost at all, which is the declining
@@ -291,6 +306,7 @@ impl WorkerMemory {
                 (Some(one), Some(other)) => Some(one.min(other)),
                 (one, other) => one.or(other),
             },
+            lends_pass: self.lends_pass || other.lends_pass,
         }
     }
 

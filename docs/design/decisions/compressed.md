@@ -395,19 +395,19 @@ tasks sharing their threads (D346). A block's first piece reads what its leader 
 the read its bill holds. A failed frontier answers what lies before it, and what stopped it to each read past, a piece
 dropped perhaps the first. Why: a parcel filed is decoded, so a cut inside a pallet costs none. Rejected: a method on
 the source; pieces cut past what is filed, a reader held waiting each; the leader's text decoded again, its pallet with
-it. Left: a directory's `.gz` entry. Code: `partition.rs`, `first_pass/ahead.rs`, `run_region`. Evidence:
-`tests/first_pass_ahead.rs`, `first_pass/tests/ahead.rs`.
+it. Code: `partition.rs`, `first_pass/ahead.rs`, `run_region`. Evidence: `tests/first_pass_ahead.rs`,
+`first_pass/tests/ahead.rs`.
 
-### D346 A gzip dump's tasks and the readers of what they decode divide one count, a thread taken as it is wanted
+### D346 A gzip file's tasks and the readers of what they decode divide one count, a thread taken as it is wanted
 The frontier keeps one thread of the count, and the rest are its tasks' and the fold's pieces' (`Division`, the dump
 owner's). A piece takes one as it is cut, those whose own rows are read by then holding none; a task takes a free one
 until it is done; a piece refused is given the next. Why: the best split moves with the count and the rows' cost. Each
 worker is billed a task (D344), the frontier, its parcels ahead and a reader inside two; a park gives back a reader's
 parcel and read, never a task's. Rejected: a fixed split; the readers seated taken off, which leaves the tasks none; a
 thread given back between cuts, level in every reading; a method on the source, a tar's member being read through
-another (D327). Left: a directory's `.gz` entry; a file of one chunk, its bill holding no parcel. Reopens: gzip's pass
-billed what it holds. Code: `holdings/division.rs`, `run_region`, `Ahead::top_up`. Evidence:
-`a_gzip_dump_s_tasks_and_readers_divide_the_count`, `runs/51.9-gzip-fold/`.
+another (D327). Left: a file of one chunk, its bill holding no parcel but beside a longer in its archive. Reopens:
+gzip's pass billed what it holds. Code: `holdings/division.rs`, `run_region`, `Ahead::top_up`. Evidence:
+`a_gzip_file_s_tasks_and_readers_divide_the_count`, `runs/51.9-gzip-fold/`, `runs/51.9.2-gzip-entry/`.
 
 ### D347 A gzip task's text is copied into its parcel, a parcel being one slot whoever fills it
 The frontier copies what tasks decoded into the slot of the parcel it files, on the pass's thread. Why: a slot's length is

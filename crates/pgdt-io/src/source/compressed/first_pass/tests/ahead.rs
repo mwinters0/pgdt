@@ -219,7 +219,7 @@ async fn a_pass_runs_ahead_from_two_workers_under_its_own_bill() {
             let unrecorded = [crate::RowWork::Passed, crate::RowWork::Replayed];
             for work in unrecorded.map(|work| fresh().default_worker_memory(chunk, work).unwrap()) {
                 assert!((1..=24).all(|jobs| bill.at(jobs) == work.at(jobs)));
-                assert!(bill.shares_one_pass() && !work.shares_one_pass());
+                assert!(bill.past_parks(4, 1) > work.past_parks(4, 1), "its tasks go on");
             }
             assert!((1..=24).all(|jobs| bill.at(jobs) == jobs as u64 * bill.at(1)));
             continue;

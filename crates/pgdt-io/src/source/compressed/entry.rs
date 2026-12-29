@@ -116,7 +116,7 @@ impl EntryCodec {
             }
         };
         match sizing.each() {
-            Some(each) => EntryCharge::tasking(each, sizing.decoder_bytes),
+            Some(each) => EntryCharge::tasking(sizing.pass_bytes, each, sizing.decoder_bytes),
             None => EntryCharge::passing(sizing.pass_bytes, sizing.decoder_bytes),
         }
     }

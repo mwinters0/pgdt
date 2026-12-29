@@ -307,8 +307,8 @@ whatever was asked: it is expected, and says nothing is short. Where the
 `parse` gathers statistics or checks rows, scanning costs as much, and from
 `--jobs 3` a worker scans wherever text is ready for one and decompresses ahead
 wherever none is, so the two keep pace with each other at any count. A
-directory archive's `.gz` file is scanned by one reader either way. With no
-`--jobs`, a gzip file on disk
+directory archive's `.gz` files are read so too, where one of them is longer
+than 4 MiB. With no `--jobs`, a gzip file on disk
 takes one worker for each physical core among the CPUs this process may run
 on — on a machine with two hardware threads to a core, half its CPUs, the
 second thread of a core having bought nothing measured — and never more than
@@ -434,8 +434,8 @@ rows, `--jobs 2` lets it decompress ahead of the scan, if the memory allowance
 holds the text it keeps ready, and each worker past the second scans beside the
 first, until the parse takes about as long as decompressing alone would. A table's
 An archive's data is read so too, in a `--format=tar` archive compressed whole
-and, compressed, in a custom archive or a directory one's `.zst` or `.lz4` file.
-A directory's `.gz` file is read by one reader:
+and, compressed, in a custom archive or a directory one's `.zst` or `.lz4` file;
+its `.gz` file is read as a gzip dump is (above):
 
 ```
 $ pgdt parse --source mydump.sql.zst
@@ -612,14 +612,14 @@ lists the tables read so far and names each other one on stderr, until a `parse`
 
 **Reading one is not yet fast.** A table's data, compressed or in a
 `--format=custom` archive, is first read from its start: by one reader where it is not
-compressed, or is a directory's `.gz` file, whatever `--jobs` says, and otherwise as a zstd
-dump's is under a stated `--jobs` ("zstd and lz4 files", above). The cache then keeps where a
+compressed, whatever `--jobs` says, as a gzip dump's is in a directory's `.gz` file, and otherwise
+as a zstd dump's is under a stated `--jobs` ("zstd and lz4 files", above). The cache then keeps where a
 later read can begin, so a query of the table skips to the rows it needs and splits
 them among readers, as in a compressed dump; stopped before the table's end, it keeps
 nothing of it. **With no `--jobs`, an archive holding compressed data takes one count for
 every table**, from the one that can be split furthest: one worker until a table has been read, then
 the CPUs this process was given, or fewer where no table read has that many places to begin at. A
-directory's long `.gz` file is the exception, decompressed ahead the first time by a
+directory's long `.gz` file is the exception, read the first time by a
 worker for each physical core, as a gzip dump is. `parse` reads one
 table at a time. An interrupted one keeps every table it finished and reads the one it
 was in again. An uncompressed table's data in a

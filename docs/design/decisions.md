@@ -93,7 +93,7 @@ are `docs/process.md`, "The decision register".
 - **D292** A fetched seekable zstd file's pass is held to its table, read at open where it lists checksums
 - **D295** A first pass decodes ahead of its readers where their rows are gathered or checked, and inside its reader's read elsewhere
 - **D345** A stream still being indexed is cut as its pass files it, a parcel a piece, and the leader waits for the cut
-- **D346** A gzip dump's tasks and the readers of what they decode divide one count, a thread taken as it is wanted
+- **D346** A gzip file's tasks and the readers of what they decode divide one count, a thread taken as it is wanted
 - **D347** A gzip task's text is copied into its parcel, a parcel being one slot whoever fills it
 - **D296** Each codec's positioned read is a leaf crate of its own, its adapter the one production module of `pgdt-io` naming it
 - **D326** Every codec's first pass is one pass, generic over what each adapter reads of its leaf crate

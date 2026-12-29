@@ -226,10 +226,10 @@ impl Holdings {
         (scanning > 0).then(|| self.together().jobs().saturating_sub(scanning) / passes)
     }
 
-    /// **Whether a first pass of one decode goes ahead of its readers**, `passes`
-    /// running over this owner, it among them: rows are scanned, a thread is spare
-    /// beside those scanning them, and its share of the budget holds `bill`, what
-    /// it and its readers hold then ([`WorkerMemory::filing`];
+    /// **Whether a first pass goes ahead of its readers**, `passes` running over
+    /// this owner, it among them: rows are scanned, a thread is spare beside those
+    /// scanning them, and its share of the budget holds `bill`, what it and its
+    /// readers hold then, whatever tasks it runs ([`WorkerMemory::filing`];
     /// `docs/design/decisions.md`, "D295", "D344"). Asked by the pass, and ahead
     /// of one begun over an archive's entry ("D345").
     pub(in crate::source) fn decodes_ahead(&self, bill: WorkerMemory, passes: usize) -> bool {

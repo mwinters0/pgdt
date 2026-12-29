@@ -470,7 +470,18 @@ fn parking_leaves_a_pass_and_one_reader() {
     let gives = |memory| Terms::of(Parallelism::workers(4, 1000), Some(memory), 0).passes;
     assert!(!gives(tasks));
     assert!(!gives(filing) && !gives(WorkerMemory::one_pass(50, 1)));
-    assert!(gives(WorkerMemory::per_worker(50)), "a replay's reader gives back its own");
+    let own = WorkerMemory::per_worker(60).lending_pass();
+    assert!(gives(own), "a replay's reader gives back its own");
+    // Billed the most of either, a reader's park is credited the larger's, its
+    // pass with it.
+    let either = own.most(WorkerMemory::one_pass(50, 1)).plus_per_worker(5);
+    assert!(gives(either));
+    assert_eq!(falls(3, either), [0, 65, 65]);
+    // Of tasks beside one decode, the parcels of neither come back.
+    let either = tasks.most(filing);
+    assert_eq!((falls(3, either), either.at(3)), (vec![0, 11, 22], 150));
+    let decode = WorkerMemory::per_worker(20).lending(11).most(filing);
+    assert_eq!((falls(4, decode), decode.at(4)), (vec![0, 11, 22, 22], 114));
 }
 
 /// **What parking gives back is the carve's fall**: each reader's term
@@ -480,7 +491,7 @@ fn parking_leaves_a_pass_and_one_reader() {
 #[test]
 fn parking_gives_back_the_budget_s_fall() {
     let memory = Some(WorkerMemory::per_worker(100));
-    let terms = |falls: Vec<u64>, batch| Terms { falls, batch, passes: true };
+    let terms = |falls: Vec<u64>, batch| Terms { falls, batch, passes: false };
     assert_eq!(Terms::of(Parallelism::workers(3, 300), memory, 0), terms(vec![0, 100, 200], 0));
     assert_eq!(Terms::of(Parallelism::workers(3, 300), None, 50), Terms::default());
     assert_eq!(Terms::of(Parallelism::workers(4, 200), memory, 0), terms(vec![0, 0, 0, 100], 0));
