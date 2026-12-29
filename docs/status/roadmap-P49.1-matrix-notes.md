@@ -40,7 +40,5 @@ code moved but `MajorFloor::NEWEST` and the messages naming the supported majors
 - **`scripts/generate_archive_input.py`'s comment changed and its image did not**: it called 18 the newest major read.
   The file is hashed into its input's stamp, so the next sitting writes the same archives again.
 - **The README's "v13-v18"** is left for the wrap to tick.
-- **`a_run_s_piece_decodes_the_parcel_it_is_in_once`** (`crates/pgdt-mapping/tests/parcels_alive.rs`) fails in a whole
-  suite here, and does at `50832ad8` too: its arm of four readers over a source declining the read passes its limit of
-  three decodes more a pallet wherever the machine is busy. `runs/49.1-parcels-load/README.txt` has the counts and the
-  script. Alone it passes. Nothing else in the suite fails.
+- **`a_run_s_piece_decodes_the_parcel_it_is_in_once`** fails now and then in a whole suite, at `50832ad8` as here: `TBD1`
+  ([`roadmap-P49-postgres-19-merge.md`](../design/roadmap-P49-postgres-19-merge.md)). Nothing else in the suite fails.

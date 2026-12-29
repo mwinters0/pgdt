@@ -92,7 +92,8 @@ Spec: [`../design/roadmap-P49-postgres-19.md`](../design/roadmap-P49-postgres-19
 - [x] **49.1** 19 in the matrix: its fixtures and oracles, a flag set's greatest major, the tests' lists and pins,
   `MajorFloor::NEWEST`, the whole suite green ([notes](roadmap-P49.1-matrix-notes.md)).
 - [ ] **49.2** 19's new forms in fixtures: `regdatabase`, extended statistics' data, the new clauses, `--binary-upgrade`
-  over large objects.
+  over large objects. **`TBD1` is taken first**, a blocking out-of-band item
+  ([`roadmap-P49-postgres-19-merge.md`](../design/roadmap-P49-postgres-19-merge.md)).
 - [ ] **49.3** The invariants on what `pg_dump` writes, among I1 to I97, read at 19.0, and the compatibility matrix.
 - [ ] **49.4** The invariants on what the server reads and compares, the rest of I1 to I97, and the majors'
   differences, read at 19.0, and the manual.
