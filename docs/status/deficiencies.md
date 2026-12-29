@@ -676,7 +676,7 @@ than reading as a phase nobody has sliced.
 - **KD223** — a dump from a server or by a `pg_dump` newer than the newest
   supported major is read knowing nothing of that major, so a spelling it
   reads otherwise is read, or refused, as the supported majors read it, and no
-  invariant has been walked at it. **(b) owned by P49**. Detail:
+  invariant has been walked at it. **(b) owned by P49**, slice 49.6. Detail:
   `crates/pgdt-query/src/options.rs`.
 
 - **KD224** — a read is over a set of majors, every supported one or those

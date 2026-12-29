@@ -85,6 +85,20 @@ apparatus gate and no marker ([`../design/measurements.md`](../design/measuremen
 the comparison alone; `--count-span <base>..<tip>` counts a run of landed
 commits the same way, as the account their pairs must sum to.
 
+## P49 progress
+
+Spec: [`../design/roadmap-P49-postgres-19.md`](../design/roadmap-P49-postgres-19.md). Worked on branch `he`, beside P51.
+
+- [ ] **49.1** 19 in the matrix: its fixtures and oracles, a flag set's greatest major, the tests' lists and pins,
+  `MajorFloor::NEWEST`, the whole suite green.
+- [ ] **49.2** 19's new forms in fixtures: `regdatabase`, extended statistics' data, the new clauses, `--binary-upgrade`
+  over large objects.
+- [ ] **49.3** The invariants on what `pg_dump` writes, among I1 to I97, read at 19.0, and the compatibility matrix.
+- [ ] **49.4** The invariants on what the server reads and compares, the rest of I1 to I97, and the majors'
+  differences, read at 19.0, and the manual.
+- [ ] **49.5** `oid8` read as `UInt64`, filtered and ordered under both semantics, priced by `--count-pair`.
+- [ ] **49.6** `oid8`'s statistics, the cache format version raised, priced by `--count-pair` (`KD223`).
+
 ## Not started
 
 - **No phase is current.** P52 is next, to be grilled; P57, specified, follows P53, its checklist written
@@ -104,7 +118,7 @@ commits the same way, as the account their pairs must sum to.
   source recommends, a memory limit discovered and filled under the reserve
   and the margin, and a `parse` saying what it delivered rather than what it
   was asked for — is in [`../design/decisions.md`](../design/decisions.md).
-  Eighteen phases remain sketched — P52, P53, P58, P59, P49, P32, P34, P37,
+  Seventeen phases remain sketched — P52, P53, P58, P59, P32, P34, P37,
   P22, P21, P23, P26, P44, P24, P45, P39, P40, P46, in the roadmap table's schedule
   order; a `P<k>` is an identifier, so the numbers say nothing about the order
   they run in. Each gets its own full grilling when it

@@ -21,7 +21,7 @@ reused, including a struck phase's.
 | P57 — readings compared across sittings, so a few figures can be sat routinely | Specified; grilled again when taken up | [roadmap-P57-routine-sittings.md](roadmap-P57-routine-sittings.md), "Open" — after P53 |
 | P58 — the shape read against what it costs | Sketched; not grilled | this file, below; [inbox](roadmap-P58-cost-of-shape-inbox.md) — after P57 |
 | P59 — a Fedora COPR | Sketched; not grilled | this file, below; [inbox](roadmap-P59-fedora-copr-inbox.md) — after the next versioned release; the maintainer sets its order |
-| P49 — PostgreSQL 19 | Sketched; not grilled | this file, below — after every dump format and codec is at production level, by the maintainer's order |
+| P49 — PostgreSQL 19 | Current | [roadmap-P49-postgres-19.md](roadmap-P49-postgres-19.md); its checklist is [`STATUS.md`](../status/STATUS.md)'s — beside P51, by the maintainer's word |
 | P32 — the schema model: every object and property a dump declares | Sketched; not grilled | this file, below; [inbox](roadmap-P32-schema-model-inbox.md) — the maintainer sets its order |
 | P34 — macOS | Sketched; not grilled | this file, below; [inbox](roadmap-P34-macos-inbox.md) — the maintainer sets its order |
 | P37 — Parquet export as a Parquet-native writer leaves it | Sketched; not grilled | this file, below; [inbox](roadmap-P37-parquet-export-inbox.md) — the maintainer sets its order |
@@ -865,12 +865,12 @@ x86-64 under a standard builder's memory with thin LTO; arm64's build is untried
 
 ## P49 — PostgreSQL 19
 
-**19 joins the supported majors.** Every invariant walked at it, its `*_in`
-changes and the escapes of `COPY` text read against the codec and the manual's
-"Where PostgreSQL majors differ", the oracle and the fixtures' routine set
-extended, and `MajorFloor::NEWEST` moved, closing `KD223`. Until then a dump
-from a 19 server is read as the newest supported major reads it
-([`decisions.md`](decisions.md), "D282"). Sketched to corner-avoidance depth.
+Specified in [`roadmap-P49-postgres-19.md`](roadmap-P49-postgres-19.md) and sliced, its checklist
+[`../status/STATUS.md`](../status/STATUS.md)'s.
+
+**19 joins the supported majors**: the fixtures and oracles taken at it, every invariant read at it, its new types and
+dump forms covered, and `MajorFloor::NEWEST` moved, closing `KD223`. Until then a dump from a 19 server is read as the
+newest supported major reads it ([`decisions.md`](decisions.md), "D282").
 
 ## P32 — The schema model: every object and property a dump declares
 
