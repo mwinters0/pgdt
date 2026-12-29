@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD267 -->
+rather than being deleted. <!-- deficiency-watermark: KD268 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -842,3 +842,10 @@ than reading as a phase nobody has sliced.
   index would. **(c) unowned**; promoted by a run carved again as its pass ends,
   or by a user resuming such a dump's `parse` at another level. Detail:
   `crates/pgdt-mapping/src/whole_file.rs`.
+
+- **KD268** — an `INSERT` run already mapped is read again by one reader whatever
+  `--jobs` says, over a plain dump as over any other, where a `COPY` block read
+  again is split, so gathering statistics or checking rows over a finished map of
+  an `--inserts` dump takes as long as at one job. **(c) unowned**; promoted by a
+  user's back-fill of a large `--inserts` dump. Detail:
+  `crates/pgdt-mapping/src/backfill/run.rs`.

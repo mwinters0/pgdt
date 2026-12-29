@@ -176,6 +176,8 @@ first, and each thing it takes on rests on a named finding, cited where it is se
   parcel for rows of its own. *Rejected:* the piece uncounted at its last own pallet's end, a worker past the count with
   rows still to scan; a cut at the place before each pallet's start, every piece then beginning in the parcel before its
   own.
+- **An uncompressed custom entry's first read**, one reader's in a bare archive and in one compressed whole alike: it is
+  cut at places that read itself finds, and "D335" refuses a walk of their own for them.
 - **An indexed file's default.** "D2"'s refusal of a compressed ceiling is reworded as a block's part of `KD252` closes,
   the dip it rests on going, and the sitting's `.xz` column is filed to P58's inbox as the reading its `Reopens` asks
   for.
@@ -285,8 +287,10 @@ uses it. **Slice 1 exists to produce evidence**, and slices 13 and 14 are the tw
 7. **A pass decodes ahead on its kept thread and files its parcels**, none dropped untaken for one nobody wants; "one
    partition until the end" goes. Then 51.7.1, **a zstd, lz4 or entry's first pass billed what it holds**, the
    recommendation asked with the level (`KD235`): before 8, whose width the old bill would hold to one reader at four jobs.
-8. **The fold over an open stream**: zstd, lz4, an archive's entry, a tar's member; how far ahead the pass runs, read.
-9. **Gzip**: a task's text handed on, workers dividing themselves, the reach.
+8. **The fold over an open stream**: a zstd or lz4 dump, and the `COPY` blocks of a tar's member inside one. Then 51.8.1,
+   **an archive's entry whose pass is one decode**; 51.8.2, **how far ahead the pass runs**, read; and 51.8.3, **an
+   archive's `INSERT` run, first read**, a bare archive's with it, one loop serving a run whatever source holds it.
+9. **Gzip**: a task's text handed on, workers dividing themselves, the reach, over a directory's `.gz` entry as over a dump.
 10. **Counts and the rest of the bill**: the ceiling, gzip's pass, a piece out past the width.
 11. **A fetched source under a stated count.**
 12. **The figure re-taken**, one build: the archive's trigger read.

@@ -44,6 +44,12 @@ pub(super) const BACKFILL_READER: &str = "a back-fill's reader";
 /// its largest row excess, its first statement a read cannot take or its
 /// first holding a `\v` — is `moved`'s refusal. A field PostgreSQL refuses fails
 /// the read at its statement's end, as it fails the pass ("D183").
+///
+/// Deficiency register: `deficiency: KD268` — one reader reads it whatever the
+/// run's count, over every dump, where a `COPY` block read again is offered to
+/// the fold (`crate::interior`). **(c) unowned**; promoted by a back-fill of a
+/// large `--inserts` dump. Closing it offers the run as the mapping pass does
+/// (`scan_run`), what the fold answers then held to the record.
 pub(super) async fn reread_run(
     ctx: &ReadContext<'_>,
     (metadata, database): (Option<&Arc<DumpMetadata>>, Option<&str>),

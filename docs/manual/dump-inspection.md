@@ -427,8 +427,9 @@ one nowhere to start decompressing until the pass has been there, and with no
 `--jobs` the one worker scans too. Where `parse` gathers statistics or checks
 rows, `--jobs 2` lets it decompress ahead of the scan, if the memory allowance
 holds the text it keeps ready, and each worker past the second scans beside the
-first, until the parse takes about as long as decompressing alone would. An `.sql`
-file inside a compressed `.tar` is read so too. A compressed table's data in an
+first, until the parse takes about as long as decompressing alone would. A table's
+`COPY` data in a `--format=tar` archive compressed whole is read so too, its
+`INSERT` data by one reader. A compressed table's data in a custom or directory
 archive stays one reader's, decompressed ahead of it from `--jobs 2`:
 
 ```
@@ -1531,9 +1532,10 @@ reads the run alone until one of its statements has shown the layout its rows
 are written in, then hands the rest out a few pieces at a time, each started at
 the first line past its cut that opens a statement or a row, and a piece that
 started on a line that only looked like one is read again on its own. The
-answer is the same at every setting. `query` cuts a run only at the rows its
-cache records a later read can start at (the `checkpoints` `info --detail`
-prints, below).
+answer is the same at every setting. `parse` reads a run in an archive, or one
+it reads again for statistics or a check, with one worker. `query` cuts a run
+only at the rows its cache records a later read can start at (the `checkpoints`
+`info --detail` prints, below).
 
 A gzip file's first pass is one more until it ends: its scan is one reader
 whatever you set, and only its decompression runs on the workers (above,

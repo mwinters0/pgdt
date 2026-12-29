@@ -129,15 +129,24 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
   and the advice on an open stream the same formula, so the pass runs ahead from two stated jobs. Gzip's file behaves as it
   does at every count. What a run that back-fills after its pass loses by it is registered
   ([notes](roadmap-P51.7.1-one-pass-notes.md)).
-- [x] **51.8** The fold over a local zstd or lz4 dump still being indexed, and a tar's member inside one, wherever a
-  block's or a run's rows are gathered or checked: a piece a parcel its pass files, those the parcels the drop order
-  keeps, and what stopped a pass told to every reader that comes to it ([notes](roadmap-P51.8-open-fold-notes.md)).
-- [ ] **51.8.1** The same over an archive's compressed entry, custom or directory: where its pass places pieces, how far a
-  fold has come and where the entry ends passed on, and a pass others read outliving a park or one reader's error;
-  "D333" says what refuses an entry's partial index and what reopens it.
+- [x] **51.8** The fold over a local zstd or lz4 dump still being indexed, a block's or a run's, and over the `COPY` block
+  of a tar's member inside one, wherever its rows are gathered or checked: a piece a parcel its pass files, those the
+  parcels the drop order keeps, and what stopped a pass told to every reader that comes to it
+  ([notes](roadmap-P51.8-open-fold-notes.md)).
+- [ ] **51.8.1** The same over the `COPY` block of an archive's entry whose pass is one decode, zstd or lz4 in a custom or a
+  directory archive and a custom one's zlib: where its pass places pieces, how far a fold has come and where the entry
+  ends passed on. The pass begins at a first read, or at the first cut asked for with a run registered, and never at the
+  advice; it ends with the last run registered, or at a park where the ledger lends its memory; one that failed is kept
+  while a run is registered, refusing what comes to where it stopped. What stopped it keeps its kind for every reader, a
+  directory's cut file condemning its own table alone at any count. "D333" says that, and what refuses an entry's partial
+  index and what reopens it.
 - [ ] **51.8.2** How many parcels a pass keeps ahead, read by hand, and the least level with three kept (the spec, "What is
   checked").
-- [ ] **51.9** Gzip: a task's text handed on uncopied, its workers dividing themselves, a task's reach.
+- [ ] **51.8.3** An archive's `INSERT` run offered to the fold as it is first read, whichever archive holds it, each cache
+  the serial reader's over a custom, a directory and a tar one, and a directory's file of `INSERT`s cut short condemning
+  its own table alone.
+- [ ] **51.9** Gzip: a task's text handed on uncopied, its workers dividing themselves, a task's reach; a directory's `.gz`
+  entry shared as a gzip dump is, its block and its run.
 - [ ] **51.10** Counts and the rest of the bill: an open stream's ceiling, gzip's first pass billed what it holds, a piece
   out past the width what it holds (`KD262`, `KD263`).
 - [ ] **51.11** A fetched compressed dump shared under a stated count, its pass billed once (`KD235`).

@@ -1,7 +1,7 @@
 # P51.8 — The fold over a stream still being indexed: notes
 
-A gathering or checking parse of a local zstd or lz4 dump, or of a tar's member inside one, reads each `COPY` block and
-`INSERT` run by several readers as the first pass decodes it. The rules are "D345", "D295" and "D342"
+A gathering or checking parse of a local zstd or lz4 dump reads each `COPY` block and `INSERT` run by several readers as
+the first pass decodes it, and so each `COPY` block of a tar's member inside one. The rules are "D345", "D295" and "D342"
 ([`decisions.md`](../design/decisions.md)); the code is `first_pass/ahead.rs`, `partition.rs`'s `Placing` and
 `interior.rs`'s `run_region`.
 
@@ -21,7 +21,9 @@ A gathering or checking parse of a local zstd or lz4 dump, or of a tar's member 
 
 - **Gzip's file** is read as before at every count, its advice placing nothing: 51.9's.
 - **One job, two jobs and the metadata level**: two are the pass's thread and one reader.
-- **An archive's entry** is one reader's, 51.8.1's.
+- **An archive's compressed entry** is one reader's, 51.8.1's.
+- **An archive's `INSERT` run** is one reader's, a tar's inside a zstd file too, 51.8.3's: `read_unread` offers the fold a
+  `COPY` block alone.
 
 ## Evidence
 
@@ -43,6 +45,11 @@ A gathering or checking parse of a local zstd or lz4 dump, or of a tar's member 
   archive's zlib entry is one decode, so it places as zstd's does; a directory's `.gz` runs tasks and is 51.9's.
 - **51.8.1**: an uncompressed custom archive's entry inside a whole-file codec is walked by its first read, so nothing
   says where its pieces begin. It stays one reader's on a first parse, as it is in the bare archive.
+- **51.8.1**: a second reader come to where a pass stopped is told by text (`Again::Codec`), which `ends_inside` does not
+  know for a stream cut short, so a directory's cut file would be refused as damaged, failing the parse and not its table
+  alone ("D312"). An entry's one reader hears the error itself, so nothing meets this yet.
+- **51.8.1**: an entry's block is offered with nothing of it read, so one shorter than a chunk enters the fold too;
+  51.7.1's archive of 3,000 small tables is what reads that cost.
 - **51.8.2**: the inputs are `/mnt/ssd/fedora/scratch/pgdump_query/51.7-ahead/`, `mid.sql.{zst,lz4}` the dump of short
   blocks, and `runs/51.8-open-fold/walls.py` takes the walls. All of them are deletable after it.
 - **51.9**: `Shared::open_partitions` leaves gzip out by `Sizing::runs_tasks`, and `may_run_ahead` with it, so its

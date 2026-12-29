@@ -395,8 +395,8 @@ keeps, the read its bill holds. A failed frontier answers what lies before it, a
 piece dropped perhaps the first. Why: a parcel filed is decoded, so a cut inside a pallet costs none. Rejected: a method
 on the source, widening the read contract; pieces cut past what is filed, a reader held waiting each; the leader's text
 decoded again, its pallet with it for the check, a second decode unbilled. Left: a gzip file's, tasks and readers
-sharing its workers; an archive's entry (D333). Code: `partition.rs`, `first_pass/ahead.rs`, `run_region`. Evidence:
-`tests/first_pass_ahead.rs`, `first_pass/tests/ahead.rs`.
+sharing its workers; an archive's entry (D333) or `INSERT` run. Code: `partition.rs`, `first_pass/ahead.rs`,
+`run_region`. Evidence: `tests/first_pass_ahead.rs`, `first_pass/tests/ahead.rs`.
 
 ### D296 Each codec's positioned read is a leaf crate of its own, its adapter the one production module of `pgdt-io` naming it
 `pgdt-zstd-seek` and `pgdt-lz4-seek` sit beside `pgdt-gzip-seek` and `pgdt-xz-seek` beneath `pgdt-io`, by D127's rule,
