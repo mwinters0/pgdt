@@ -66,7 +66,7 @@ class FloorFilesTest(unittest.TestCase):
     def test_the_type_set_is_additive_across_majors(self) -> None:
         """A declarable type present at one major is present at the next.
 
-        True of 13-18 -- the six multirange types and the two BRIN summary
+        True of 13-19 -- the six multirange types and the two BRIN summary
         types arrive at 14 and nothing goes -- and the same property
         `oracle_differences.py` checks for the comparison oracle. A failure is
         a major that *removed* a declarable type, which is a thing to read

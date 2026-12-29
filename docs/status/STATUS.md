@@ -89,8 +89,8 @@ commits the same way, as the account their pairs must sum to.
 
 Spec: [`../design/roadmap-P49-postgres-19.md`](../design/roadmap-P49-postgres-19.md). Worked on branch `he`, beside P51.
 
-- [ ] **49.1** 19 in the matrix: its fixtures and oracles, a flag set's greatest major, the tests' lists and pins,
-  `MajorFloor::NEWEST`, the whole suite green.
+- [x] **49.1** 19 in the matrix: its fixtures and oracles, a flag set's greatest major, the tests' lists and pins,
+  `MajorFloor::NEWEST`, the whole suite green ([notes](roadmap-P49.1-matrix-notes.md)).
 - [ ] **49.2** 19's new forms in fixtures: `regdatabase`, extended statistics' data, the new clauses, `--binary-upgrade`
   over large objects.
 - [ ] **49.3** The invariants on what `pg_dump` writes, among I1 to I97, read at 19.0, and the compatibility matrix.

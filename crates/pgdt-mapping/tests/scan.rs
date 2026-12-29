@@ -107,7 +107,7 @@ async fn event_stream_is_independent_of_chunk_size() {
 
 #[tokio::test]
 async fn generated_fixtures_have_the_expected_structure() {
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let source = OwnedSource::from(
             LocalFileSource::open(edge_cases_fixture(version, "default")).unwrap(),
         );
@@ -142,7 +142,7 @@ async fn generated_fixtures_have_the_expected_structure() {
 /// The offsets an index records must actually point at what it claims.
 #[tokio::test]
 async fn recorded_offsets_address_the_right_bytes() {
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let path = edge_cases_fixture(version, "default");
         let bytes = std::fs::read(&path).unwrap();
         let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
@@ -171,7 +171,7 @@ async fn recorded_offsets_address_the_right_bytes() {
 /// dump's blocks being its `INSERT` runs alone.
 #[tokio::test]
 async fn dumps_without_copy_blocks_yield_no_copy_blocks() {
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         for variant in ["schema-only", "inserts", "column-inserts"] {
             let source = OwnedSource::from(
                 LocalFileSource::open(edge_cases_fixture(version, variant)).unwrap(),
@@ -186,7 +186,7 @@ async fn dumps_without_copy_blocks_yield_no_copy_blocks() {
 
 #[tokio::test]
 async fn data_only_dumps_carry_every_block() {
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let source = OwnedSource::from(
             LocalFileSource::open(edge_cases_fixture(version, "data-only")).unwrap(),
         );
@@ -209,7 +209,7 @@ async fn data_only_dumps_carry_every_block() {
 /// wrote, for every codepoint in the table.
 #[tokio::test]
 async fn copy_text_escaping_round_trips_through_postgres() {
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let source = OwnedSource::from(
             LocalFileSource::open(edge_cases_fixture(version, "default")).unwrap(),
         );
@@ -744,7 +744,7 @@ async fn version_header_at(path: &Path) -> u64 {
 #[tokio::test]
 async fn a_dump_without_connect_beside_another_is_refused_at_its_header() {
     let dir = tempfile::tempdir().unwrap();
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let plain = edge_cases_fixture(version, "default");
         let create = edge_cases_fixture(version, "create");
         let types = types_fixture(version, "default");

@@ -437,7 +437,7 @@ pub enum ComparisonDivergence {
     /// server's answer for the geometric types, so the row set is wrong:
     /// `box_eq` compares *areas*, calling `(1,1),(0,0)` and `(3,3),(2,2)`
     /// equal where the bytes differ (the committed oracle holds it,
-    /// `fixtures/<13-18>/oracle/comparisons.tsv`, `public.box_domain`), and
+    /// `fixtures/<13-19>/oracle/comparisons.tsv`, `public.box_domain`), and
     /// the announcement misses a type reached through a container (`box[]`).
     /// **(c) unowned.** Closing it means a comparison for each such type;
     /// which member is like `box` and which like `money` — whose `*_out` is

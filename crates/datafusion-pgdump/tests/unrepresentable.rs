@@ -6,7 +6,7 @@
 //! scan reaches — its partitions in each order ([`in_order`]), the map's
 //! statistics gathered and not, DataFusion's dynamic filters off, on, and on
 //! with `pgdump.dynamic_filter_rows` dropping the rows they reject — over
-//! majors 13, 16 and 18, and each must give the one outcome its mode
+//! the majors [`MAJORS`] names, and each must give the one outcome its mode
 //! promises:
 //!
 //! - **[`Mode::Null`]** answers as DataFusion answers the same SQL over the
@@ -52,7 +52,7 @@ use datafusion::prelude::{SessionConfig, SessionContext};
 use datafusion_pgdump::{PgDump, PgDumpOptions, PgDumpSettings, ready_session, register_dump};
 use pgdt_codec::{SchemaMode, UnrepresentableMode};
 use pgdt_dump::cache::{self, CacheStatus, OfflineCache};
-use pgdt_fixtures::{parsed_copy, ungathered};
+use pgdt_fixtures::{VERSIONS, parsed_copy, ungathered};
 use pgdt_mapping::statistics::{RowGroupSize, StatisticsRequest, StatisticsSizing};
 use pgdt_model::{Finding, Unrepresentable};
 use pgdt_query::TableSelector;
@@ -64,8 +64,8 @@ use in_order::{Order, RunScansInOrder};
 /// A sink for a registration whose findings this target is not about.
 fn ignore(_: &dyn Finding) {}
 
-/// The oldest major, the newest, and one between.
-const MAJORS: [u32; 3] = [13, 16, 18];
+/// The majors the cases run over.
+const MAJORS: [u32; 3] = pgdt_fixtures::SAMPLED_VERSIONS;
 
 /// The tables the cases read, each holding at least one value its typed
 /// column cannot: `NaN` on a `numeric(10,2)`; the infinities on a `date`, a
@@ -826,9 +826,6 @@ fn arrow_holds(value: &ArrayRef) -> Result<(), String> {
     Ok(())
 }
 
-/// Every major the fixture tree holds.
-const EVERY_MAJOR: [u32; 6] = [13, 14, 15, 16, 17, 18];
-
 /// The `types` fixture's extremes: each typed arm's least, greatest and
 /// special values, and the nested shapes holding one
 /// (`scripts/fixture_schema_types.sql`).
@@ -991,7 +988,7 @@ async fn extremes(major: u32) -> Extremes {
 #[test]
 fn every_extreme_is_held_by_arrow_or_recorded() {
     let results: Vec<_> = std::thread::scope(|scope| {
-        let workers: Vec<_> = EVERY_MAJOR
+        let workers: Vec<_> = VERSIONS
             .iter()
             .map(|&major| {
                 scope.spawn(move || {

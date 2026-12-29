@@ -168,7 +168,7 @@ async fn every_archive_s_map_lists_what_pg_restore_does() {
             }
         }
     }
-    assert_eq!(unplaced, 12, "each major's piped and cut archive");
+    assert_eq!(unplaced, 2 * pgdt_fixtures::VERSIONS.len(), "each major's piped and cut archive");
     assert!(tars > 50, "{tars} tars");
 }
 
@@ -249,7 +249,7 @@ async fn every_archive_s_map_is_its_plain_twin_s() {
 /// dump of the same load states all the archive's does.
 #[tokio::test]
 async fn an_archive_s_database_is_the_one_a_create_dump_states() {
-    for version in 13..=18 {
+    for version in pgdt_fixtures::VERSIONS {
         let index = contents(&archive_fixture(version, "edge_cases", "custom").0).await;
         let source = LocalFileSource::open(edge_cases_fixture(version, "create")).unwrap();
         let created = build_index(&source, &ScanOptions::default()).await.unwrap();

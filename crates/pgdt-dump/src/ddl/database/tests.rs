@@ -16,7 +16,7 @@ fn parse(stmt: &str) -> (String, Option<(LocaleProvider, String)>) {
     (name, collation.map(|DatabaseCollation { provider, locale }| (provider, locale)))
 }
 
-/// I114: every form `dumpDatabase` writes, as `pg_dump` 13 to 18 wrote them
+/// I114: every form `dumpDatabase` writes, as `pg_dump` 13 to 19 wrote them
 /// for databases created so, and each provider's own option taken over the
 /// `LOCALE` beside it, which orders nothing in an ICU or a built-in database.
 #[test]

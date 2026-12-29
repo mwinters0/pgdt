@@ -291,7 +291,7 @@ class Options(unittest.TestCase):
         self.assertEqual(len(problems), 1)
 
     def test_a_flag_set_counts_only_at_its_minimum_major_and_above(self):
-        schemas = {"s": {"default": [], "late": ("18", ["--statistics"]), "all": gf.Dumpall()}}
+        schemas = {"s": {"default": [], "late": gf.Majors(["--statistics"], first="18"), "all": gf.Dumpall()}}
         with unittest.mock.patch.object(gf, "SCHEMAS", schemas):
             self.assertNotIn("--statistics", er.flags_at("17")["pg_dump"])
             self.assertIn("--statistics", er.flags_at("18")["pg_dump"])

@@ -367,7 +367,7 @@ async fn a_nested_predicate_compares_structurally_when_the_column_is_typed() {
         ids
     }
 
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let path = types_fixture(version, "default");
         let matched = r#"{NULL,plain}"#;
         assert_eq!(
@@ -649,7 +649,7 @@ async fn a_long_nested_value_is_a_batch_of_its_own() {
 #[tokio::test]
 async fn escapes_table_round_trips_through_postgres_batched() {
     use pgdt_codec::SchemaMode;
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         for schema_mode in [SchemaMode::Typed, SchemaMode::Strings] {
             let options = QueryOptions { max_bytes: None, schema_mode, ..Default::default() };
             let (_, rows) = collect(

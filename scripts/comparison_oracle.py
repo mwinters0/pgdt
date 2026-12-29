@@ -352,7 +352,7 @@ TYPE_CASES: list[TypeCases] = [
     # reason no clause could fix, so the labels bought nothing, and they became
     # coverage the moment the trim made a `char(n)` compare under its own
     # collation. Labelling in a regeneration that was happening anyway cost
-    # nothing; labelling later would have cost a six-major run of its own.
+    # nothing; labelling later would have cost a run over every major of its own.
     *(
         TypeCases(
             "character(10)",

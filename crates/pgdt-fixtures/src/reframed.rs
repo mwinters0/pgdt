@@ -66,7 +66,7 @@ const INTEGER: usize = 5;
 /// of the length `cut` answers of what is left of them: the same table of
 /// contents, its method and each data offset alone changed. `places` is where
 /// each entry's data block starts, in the file's order, as the table of
-/// contents states them, and the archive one `pg_dump` 13 to 18 wrote
+/// contents states them, and the archive one `pg_dump` 13 to 19 wrote
 /// uncompressed or under gzip — from 16, where `to` is lz4 or zstd, which 1.14
 /// does not name.
 pub fn recompressed_archive(

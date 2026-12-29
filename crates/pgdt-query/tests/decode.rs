@@ -108,7 +108,7 @@ async fn try_rows_in(
 /// `SchemaMode::Strings`'s own text for every field, row for row.
 #[tokio::test]
 async fn round_trip_matches_strings_mode_for_every_always_decodable_table() {
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let path = types_fixture(version, "default");
         for table in [
             "public.t_int",
@@ -141,7 +141,7 @@ async fn round_trip_matches_strings_mode_for_every_always_decodable_table() {
 /// ranges read as a multirange, say) shows up here and nowhere else.
 #[tokio::test]
 async fn nested_columns_round_trip_against_strings_mode() {
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let path = types_fixture(version, "default");
         let mut tables = vec![
             "public.t_array",
@@ -195,7 +195,7 @@ async fn the_census_retypes_an_array_column_before_the_schema_commits() {
     use arrow::datatypes::{DataType, Field};
     use pgdt_codec::ColumnResolution;
 
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let path = types_fixture(version, "default");
         let typed = rows(&path, "public.t_array_shape", SchemaMode::Typed).await;
         let strings = rows(&path, "public.t_array_shape", SchemaMode::Strings).await;
@@ -410,7 +410,7 @@ async fn an_array_inside_a_composite_keeps_the_optimistic_path() {
 /// typed read nulls (`docs/design/decisions.md`, "D98", "D99"). `Strings`
 /// mode never looks at the DDL, so the value passes through as its text.
 async fn read_as_null_or_refused(table: &str, column: &str, declared: &str, value: &str) {
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let path = types_fixture(version, "default");
         let typed = rows(&path, table, SchemaMode::Typed).await;
         let strings = rows(&path, table, SchemaMode::Strings).await;
@@ -1732,6 +1732,6 @@ async fn an_escape_output_dump_reads_and_filters_as_its_hex_twin() {
             }
         }
     }
-    // Each of the three values, in both spellings, at six majors.
-    assert_eq!(matched, 3 * 2 * 6);
+    // Each of the three values, in both spellings, at every major.
+    assert_eq!(matched, 3 * 2 * common::VERSIONS.len());
 }

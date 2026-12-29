@@ -165,7 +165,7 @@ fn a_pushed_filter_keeps_the_rows_datafusion_keeps() {
         let mut compared = 0;
         let copy = parsed_copy(&fixture, dir.path(), &StatisticsRequest::DATA).await;
         // As text, every column is `Utf8View` and compared bytewise; one
-        // major's fixtures say as much as six.
+        // major's fixtures say as much as all.
         let modes: &[SchemaMode] = if fixture.starts_with(fixtures_root().join("18")) {
             &[SchemaMode::Typed, SchemaMode::Strings]
         } else {

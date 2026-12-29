@@ -33,7 +33,8 @@ pub fn bit_string(declared: &str, types: &[TypeDef]) -> BitString {
             BitString::Refused
         }
         name if REFUSING.contains(&name) => BitString::Refused,
-        // A name no supported major gives a built-in.
+        // A name no supported major gives a built-in, or a built-in no list
+        // names.
         _ => BitString::Unread,
     }
 }

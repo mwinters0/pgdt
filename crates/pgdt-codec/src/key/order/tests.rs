@@ -746,14 +746,14 @@ mod oracle {
                 }
             }
         }
-        // Floors, not counts: the scalar kinds of six majors.
+        // Floors, not counts: the scalar kinds of every major.
         assert!(kinds > 150, "only {kinds} declared types walked");
         assert!(triples > 50_000, "only {triples} triples asserted");
     }
 
     /// The persisted format version and the ordering digest it was pinned
     /// beside, re-pinned together (`golden_order_is_pinned_to_the_format_version`).
-    const GOLDEN_ORDER: (u32, u64) = (140, 18_361_034_400_210_632_537);
+    const GOLDEN_ORDER: (u32, u64) = (140, 7_059_038_323_231_674_039);
 
     /// **Every committed oracle value, sorted under its declared type's
     /// comparison kind and under each kind a set of its bounds is stored

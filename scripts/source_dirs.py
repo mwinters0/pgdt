@@ -53,8 +53,7 @@ class SourceDir:
 
 
 #: Every Postgres major a doc or a script reads the source of: the fixtures'
-#: (`generate_fixtures.ROUTINE_VERSIONS`), and 19, which the invariants read
-#: ahead of the fixtures.
+#: (`generate_fixtures.ROUTINE_VERSIONS`).
 POSTGRES_MAJORS = ("13", "14", "15", "16", "17", "18", "19")
 
 

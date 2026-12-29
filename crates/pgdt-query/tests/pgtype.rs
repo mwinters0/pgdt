@@ -71,7 +71,7 @@ fn range_struct(bound: DataType) -> DataType {
 #[tokio::test]
 async fn every_column_family_resolves_as_the_mapping_table_says() {
     use ColumnResolution::Mapped;
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let meta = metadata(&types_fixture(version, "default")).await;
         let m = |table: &str| resolutions(&meta, table);
         let v = version;
@@ -222,7 +222,7 @@ async fn every_column_family_resolves_as_the_mapping_table_says() {
 /// `every_column_family_resolves_as_the_mapping_table_says`'s outcomes.
 #[tokio::test]
 async fn the_container_families_resolve_to_the_arrow_types_the_mapping_table_names() {
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let meta = metadata(&types_fixture(version, "default")).await;
         let v = version;
 
@@ -347,7 +347,7 @@ async fn the_container_families_resolve_to_the_arrow_types_the_mapping_table_nam
 
 #[tokio::test]
 async fn enum_column_maps_to_a_dictionary_and_domain_to_its_base_type() {
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let meta = metadata(&types_fixture(version, "default")).await;
         let db = meta.databases.first().unwrap();
         let cols = vec!["v_mood".to_string(), "v_domain".to_string()];
@@ -376,7 +376,7 @@ async fn enum_column_maps_to_a_dictionary_and_domain_to_its_base_type() {
 /// unsigned digits.
 #[tokio::test]
 async fn an_oid_column_resolves_unsigned() {
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let meta = metadata(&types_fixture(version, "default")).await;
         let resolved = resolve_table(&meta, "public.t_oid");
         assert_eq!(resolved.schema().field(1).name(), "v_oid", "pg_dump {version}");
@@ -394,7 +394,7 @@ async fn an_oid_column_resolves_unsigned() {
 #[tokio::test]
 async fn the_canonical_extension_names_land_on_the_columns_that_claim_them() {
     const NAME: &str = "ARROW:extension:name";
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let meta = metadata(&types_fixture(version, "default")).await;
 
         let uuid = resolve_table(&meta, "public.t_uuid");
@@ -643,7 +643,7 @@ async fn a_type_name_needing_quotes_resolves_end_to_end() {
 #[tokio::test]
 async fn resolution_still_works_against_metadata_with_more_than_one_database() {
     use ColumnResolution::Mapped;
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let (_dir, path) = multidb_fixture(version);
         let meta = metadata(&path).await;
         assert_eq!(meta.databases.len(), 2, "pg_dump {version}");

@@ -720,7 +720,7 @@ async fn a_resumed_pass_lexes_under_the_strings_the_file_stated() {
 /// `pgdt parse` leaves every database `preamble_complete`.
 #[tokio::test]
 async fn a_full_scan_recovers_every_databases_ddl() {
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let fixture = common::edge_cases_fixture(version, "create");
         let content = std::fs::read_to_string(&fixture).unwrap();
         let dir = tempfile::tempdir().unwrap();
@@ -1909,7 +1909,7 @@ async fn assert_an_interrupt_inside(dump: &Path, second: &str, label: &str) {
 /// would answer wrongly rather than merely fall silent.
 #[tokio::test]
 async fn an_interrupt_inside_a_later_database_types_the_segments_it_finished() {
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         // Copied out of `fixtures/`, since the run writes a colocated cache.
         let fixture = common::edge_cases_fixture(version, "dumpall");
         let dir = tempfile::tempdir().unwrap();
@@ -1929,7 +1929,7 @@ async fn an_interrupt_inside_a_later_database_types_the_segments_it_finished() {
 /// whose segments share a schema it could not be caught at all.
 #[tokio::test]
 async fn one_table_name_in_two_databases_resolves_to_each_databases_own_types() {
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let dump = common::edge_cases_fixture(version, "dumpall");
         let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
         let index = map_file(
@@ -1997,7 +1997,7 @@ async fn one_table_name_in_two_databases_resolves_to_each_databases_own_types() 
 /// trailer, rather than one cluster's segments. Nothing else covers it.
 #[tokio::test]
 async fn an_interrupt_inside_a_later_database_of_a_concatenated_file_types_what_it_finished() {
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let (_dir, dump) = multidb(version);
         assert_an_interrupt_inside(&dump, "pgdt_2", &format!("pg_dump {version} concatenated"))
             .await;

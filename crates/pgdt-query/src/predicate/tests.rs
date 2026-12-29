@@ -2476,7 +2476,7 @@ fn a_multirange_is_sorted_coalesced_and_emptied_before_it_is_compared() {
 }
 
 /// The comparison register against the committed comparison oracle:
-/// every cell of `fixtures/<13-18>/oracle/comparisons.tsv`, answered by
+/// every cell of `fixtures/<13-19>/oracle/comparisons.tsv`, answered by
 /// the same `resolve_term`/`matches` path a `--filter` takes, and compared
 /// with what the server itself said (`docs/design/decisions.md`, "D71").
 ///
@@ -3286,7 +3286,7 @@ mod oracle {
 
     /// **Which kinds already order as DataFusion orders the emitted
     /// array**, over every value the server wrote for every declared type
-    /// the register compares as a scalar, on six majors: each pair's
+    /// the register compares as a scalar, at every major: each pair's
     /// key order ([`compare_keys`]) against [`arrow_against`]'s answer on the array
     /// a batch builds from the same texts, and each gathered group's
     /// stored bounds against the group's Arrow minimum and maximum.
@@ -3408,7 +3408,7 @@ mod oracle {
     /// **Under [`ComparisonSemantics::DataFusion`] every comparing operator
     /// answers as DataFusion does** ([`arrow_against`]) over the array a
     /// batch builds, over every value the server wrote for every declared
-    /// type the register compares as a scalar, on six majors, each value
+    /// type the register compares as a scalar, at every major, each value
     /// in turn the literal — and announces nothing. A nested column refuses
     /// every comparing operator instead.
     ///
@@ -3424,7 +3424,7 @@ mod oracle {
     ///
     /// **The set of bounds DataFusion's semantics reads is DataFusion's minimum
     /// and maximum**, gathered under its kind over every value and over
-    /// runs of three, on six majors; and an undivergent column reads its one set there
+    /// runs of three, at every major; and an undivergent column reads its one set there
     /// exactly where [`ARROW_AGREEMENT`] records that set agreeing —
     /// `macaddr` among them — and a second set everywhere else.
     #[tokio::test]
@@ -3619,7 +3619,7 @@ mod oracle {
 
     /// **Under PostgreSQL's semantics a column reports exactly what a term
     /// on it would announce**, under `=` and under `<` — the two operator
-    /// families — over every case the oracle holds on six majors. Both read
+    /// families — over every case the oracle holds at every major. Both read
     /// one derivation, `notes::announced`, so what this holds is the family
     /// the report reads it under: the widest the column answers, against
     /// what [`resolve_term`] refuses.
@@ -3930,7 +3930,7 @@ mod oracle {
 
     /// **The truth-set evaluator never rules out an answer a row gives**,
     /// over every value the server wrote for every declared type in the
-    /// committed oracle, on six majors: seeded random row groups — NULLs,
+    /// committed oracle, at every major: seeded random row groups — NULLs,
     /// repeats, no rows at all — with their statistics taken off the rows
     /// and then weakened the ways a stored statistic can be (a bound
     /// loosened to another value on its side, a count or a dictionary

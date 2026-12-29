@@ -432,7 +432,7 @@ async fn a_split_actually_happens() {
 /// blocks as well as inside them, and still comes back in file order.
 #[tokio::test]
 async fn a_multi_block_table_splits_across_and_inside_its_blocks() {
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let source = local(partitions_fixture(version, "default"));
         let cold = Cold { extent: pgdt_query::ScanExtent::Full, ..Cold::default() };
         let options = QueryOptions::default();

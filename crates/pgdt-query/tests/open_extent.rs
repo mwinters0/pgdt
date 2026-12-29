@@ -260,7 +260,7 @@ async fn archives(dir: &Path) -> Vec<PathBuf> {
         std::fs::copy(from, &to).unwrap();
         out.push(to);
     };
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         for set in ["custom", "custom-pipe", "custom-cut", "custom-uncompressed", "custom-inserts"]
         {
             copy(&archive_fixture(version, "edge_cases", set).0, format!("{version}-{set}.dump"));
@@ -269,7 +269,7 @@ async fn archives(dir: &Path) -> Vec<PathBuf> {
             copy(&tar_fixture(version, "edge_cases", set), format!("{version}-{set}.tar"));
         }
     }
-    for version in [16, 18] {
+    for version in [16, pgdt_fixtures::NEWEST_VERSION] {
         copy(&archive_fixture(version, "objects", "custom").0, format!("{version}-objects.dump"));
         copy(&tar_fixture(version, "objects", "tar"), format!("{version}-objects.tar"));
     }

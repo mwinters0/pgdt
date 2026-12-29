@@ -244,8 +244,8 @@ INSERT INTO public.t_text VALUES
 -- Do not "fix" either into an explicit clause: the absence is the fact under
 -- test.
 --
--- en_US.utf8 is the one genuinely non-bytewise collation available at all six
--- majors without generating a locale -- it is also the database's own
+-- en_US.utf8 is the one genuinely non-bytewise collation available at every
+-- major without generating a locale -- it is also the database's own
 -- collation (fixtures/<v>/oracle/meta.tsv, datcollate), and naming it
 -- explicitly still emits a clause, because pg_dump compares collation OIDs
 -- rather than semantics. ucs_basic earns its column for the opposite reason:
@@ -287,9 +287,9 @@ CREATE COLLATION public.c_collation FROM "C";
 -- written only under --binary-upgrade, so the collversion the server computed
 -- reaches exactly one flag set, and tests/preamble.rs's
 -- the_icu_collversion_reaches_binary_upgrade_alone_and_agrees_across_majors
--- asserts that shape plus six-way agreement on the value without naming it --
+-- asserts that shape plus every major agreeing on the value without naming it --
 -- so an image bump is a regeneration and a split between majors is a fault.
--- All six majors write this statement byte for byte alike, including the
+-- Every major writes this statement byte for byte alike, including the
 -- option order -- provider, determinism, locale -- which is dumpCollation's
 -- own append order and not this file's.
 --

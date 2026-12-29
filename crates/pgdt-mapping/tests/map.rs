@@ -317,7 +317,10 @@ async fn a_tablespace_among_the_globals_is_no_table() {
             );
         }
     }
-    assert!(walked >= 6, "a pg_dumpall fixture holding a tablespace at every major");
+    assert!(
+        walked >= pgdt_fixtures::VERSIONS.len(),
+        "a pg_dumpall fixture holding a tablespace at every major"
+    );
 }
 
 /// The `objects` fixture is the one place large objects (I12) and every
@@ -348,7 +351,7 @@ async fn objects_fixture_with_dollar_quoted_function_bodies_tiles_exactly() {
 /// merged span, not two.
 #[tokio::test]
 async fn the_large_object_region_is_one_data_span_on_every_routine_version() {
-    for version in [13, 14, 15, 16, 17, 18] {
+    for version in pgdt_fixtures::VERSIONS {
         let path = objects_fixture(version, "default");
         let (spans, size) = map_of(&path).await;
         assert!(check_tiling(&spans, size).is_empty(), "pg_dump {version}");
@@ -958,7 +961,7 @@ async fn an_insert_run_holding_a_dollar_pair_keeps_every_row() {
 /// block the file holds, that table's two rows included.
 #[tokio::test]
 async fn a_dollar_outside_a_body_hides_no_block_on_any_routine_version() {
-    for version in [13, 14, 15, 16, 17, 18] {
+    for version in pgdt_fixtures::VERSIONS {
         for flavor in ["default", "verbose"] {
             let path = objects_fixture(version, flavor);
             let text = std::fs::read_to_string(&path).unwrap();

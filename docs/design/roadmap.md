@@ -869,8 +869,7 @@ Specified in [`roadmap-P49-postgres-19.md`](roadmap-P49-postgres-19.md) and slic
 [`../status/STATUS.md`](../status/STATUS.md)'s.
 
 **19 joins the supported majors**: the fixtures and oracles taken at it, every invariant read at it, its new types and
-dump forms covered, and `MajorFloor::NEWEST` moved, closing `KD223`. Until then a dump from a 19 server is read as the
-newest supported major reads it ([`decisions.md`](decisions.md), "D282").
+dump forms covered, and `MajorFloor::NEWEST` moved, closing `KD223`.
 
 ## P32 — The schema model: every object and property a dump declares
 

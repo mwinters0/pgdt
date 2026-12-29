@@ -1,0 +1,231 @@
+;
+; Archive created at 2026-12-29 01:42:54 UTC
+;     dbname: pgdt_fixture
+;     TOC Entries: 129
+;     Compression: none
+;     Dump Version: 1.16-0
+;     Format: TAR
+;     Integer: 4 bytes
+;     Offset: 8 bytes
+;     Dumped from database version: 19.0 (Debian 19.0-2.pgdg13+1)
+;     Dumped by pg_dump version: 19.0 (Debian 19.0-2.pgdg13+1)
+;
+;
+; Selected TOC Entries:
+;
+3773; 0 0 ENCODING - ENCODING 
+3774; 0 0 STDSTRINGS - STDSTRINGS 
+3775; 0 0 SEARCHPATH - SEARCHPATH 
+3776; 1262 17984 DATABASE - pgdt_fixture postgres
+2350; 3456 18105 COLLATION public c_collation postgres
+3173; 3456 18106 COLLATION public nd_collation postgres
+1052; 1247 18265 DOMAIN public intarr postgres
+1055; 1247 18268 TYPE public arr_holder postgres
+;	depends on: 1052
+921; 1247 18002 DOMAIN public base_domain postgres
+1023; 1247 18211 DOMAIN public box_domain postgres
+997; 1247 18166 TYPE public point2d postgres
+1061; 1247 18273 TYPE public boxed_point postgres
+;	depends on: 997
+973; 1247 18104 TYPE public collated_pair postgres
+1073; 1247 18294 TYPE public dated postgres
+924; 1247 18004 DOMAIN public derived_domain postgres
+;	depends on: 921
+1003; 1247 18172 TYPE public empty_comp postgres
+918; 1247 18000 TYPE public empty_enum postgres
+915; 1247 17986 TYPE public mood postgres
+1017; 0 0 SHELL TYPE public mybase postgres
+265; 1255 18199 FUNCTION public mybase_in(cstring) postgres
+;	depends on: 1017
+266; 1255 18200 FUNCTION public mybase_out(public.mybase) postgres
+;	depends on: 1017
+1016; 1247 18198 TYPE public mybase postgres
+;	depends on: 266 265
+1029; 1247 18223 TYPE public myrange postgres
+1058; 1247 18270 DOMAIN public pointdom postgres
+;	depends on: 997
+1064; 1247 18275 DOMAIN public rangedom postgres
+;	depends on: 1029
+1015; 1247 18197 TYPE public shellonly postgres
+1000; 1247 18169 TYPE public tagged postgres
+970; 1247 18101 DOMAIN public text_c postgres
+1039; 1247 18241 TYPE public textrange postgres
+244; 1259 18140 TABLE public t_array postgres
+;	depends on: 915
+245; 1259 18148 TABLE public t_array_shape postgres
+246; 1259 18156 TABLE public t_array_spelling postgres
+253; 1259 18202 TABLE public t_base_type postgres
+;	depends on: 1016 1016
+235; 1259 18070 TABLE public t_bit postgres
+236; 1259 18078 TABLE public t_bytea postgres
+240; 1259 18107 TABLE public t_collate postgres
+;	depends on: 973 2350 970 3173
+250; 1259 18173 TABLE public t_composite postgres
+;	depends on: 997 1000 1003 997
+251; 1259 18181 TABLE public t_composite_matrix postgres
+;	depends on: 1000
+230; 1259 18038 TABLE public t_date postgres
+254; 1259 18212 TABLE public t_delimiter postgres
+;	depends on: 1023 1023
+243; 1259 18134 TABLE public t_enum_domain postgres
+;	depends on: 918 915 924
+261; 1259 18284 TABLE public t_extremes postgres
+263; 1259 18295 TABLE public t_extremes_nested postgres
+;	depends on: 1073
+229; 1259 18032 TABLE public t_float postgres
+225; 1259 18006 TABLE public t_int postgres
+227; 1259 18018 TABLE public t_int2vector postgres
+233; 1259 18056 TABLE public t_interval postgres
+241; 1259 18118 TABLE public t_json postgres
+257; 1259 18256 TABLE public t_multirange postgres
+;	depends on: 1029
+260; 1259 18276 TABLE public t_nested_array postgres
+;	depends on: 1064 1052 1055 1058 1058 1061 1029
+242; 1259 18126 TABLE public t_net postgres
+228; 1259 18024 TABLE public t_numeric postgres
+226; 1259 18012 TABLE public t_oid postgres
+252; 1259 18189 TABLE public t_range postgres
+238; 1259 18092 TABLE public t_text postgres
+256; 1259 18248 TABLE public t_text_range postgres
+;	depends on: 1039
+232; 1259 18050 TABLE public t_time postgres
+231; 1259 18044 TABLE public t_timestamp postgres
+234; 1259 18062 TABLE public t_type_spelling postgres
+255; 1259 18230 TABLE public t_user_range postgres
+;	depends on: 1029
+237; 1259 18086 TABLE public t_uuid postgres
+264; 1259 18303 TABLE public t_v18_columns postgres
+3777; 0 0 COMMENT public CONSTRAINT t_v18_named_present ON t_v18_columns postgres
+;	depends on: 264
+3756; 0 18140 TABLE DATA public t_array postgres
+;	depends on: 244
+3757; 0 18148 TABLE DATA public t_array_shape postgres
+;	depends on: 245
+3758; 0 18156 TABLE DATA public t_array_spelling postgres
+;	depends on: 246
+3762; 0 18202 TABLE DATA public t_base_type postgres
+;	depends on: 253
+3748; 0 18070 TABLE DATA public t_bit postgres
+;	depends on: 235
+3749; 0 18078 TABLE DATA public t_bytea postgres
+;	depends on: 236
+3752; 0 18107 TABLE DATA public t_collate postgres
+;	depends on: 240
+3759; 0 18173 TABLE DATA public t_composite postgres
+;	depends on: 250
+3760; 0 18181 TABLE DATA public t_composite_matrix postgres
+;	depends on: 251
+3743; 0 18038 TABLE DATA public t_date postgres
+;	depends on: 230
+3763; 0 18212 TABLE DATA public t_delimiter postgres
+;	depends on: 254
+3755; 0 18134 TABLE DATA public t_enum_domain postgres
+;	depends on: 243
+3768; 0 18284 TABLE DATA public t_extremes postgres
+;	depends on: 261
+3769; 0 18295 TABLE DATA public t_extremes_nested postgres
+;	depends on: 263
+3742; 0 18032 TABLE DATA public t_float postgres
+;	depends on: 229
+3738; 0 18006 TABLE DATA public t_int postgres
+;	depends on: 225
+3740; 0 18018 TABLE DATA public t_int2vector postgres
+;	depends on: 227
+3746; 0 18056 TABLE DATA public t_interval postgres
+;	depends on: 233
+3753; 0 18118 TABLE DATA public t_json postgres
+;	depends on: 241
+3766; 0 18256 TABLE DATA public t_multirange postgres
+;	depends on: 257
+3767; 0 18276 TABLE DATA public t_nested_array postgres
+;	depends on: 260
+3754; 0 18126 TABLE DATA public t_net postgres
+;	depends on: 242
+3741; 0 18024 TABLE DATA public t_numeric postgres
+;	depends on: 228
+3739; 0 18012 TABLE DATA public t_oid postgres
+;	depends on: 226
+3761; 0 18189 TABLE DATA public t_range postgres
+;	depends on: 252
+3751; 0 18092 TABLE DATA public t_text postgres
+;	depends on: 238
+3765; 0 18248 TABLE DATA public t_text_range postgres
+;	depends on: 256
+3745; 0 18050 TABLE DATA public t_time postgres
+;	depends on: 232
+3744; 0 18044 TABLE DATA public t_timestamp postgres
+;	depends on: 231
+3747; 0 18062 TABLE DATA public t_type_spelling postgres
+;	depends on: 234
+3764; 0 18230 TABLE DATA public t_user_range postgres
+;	depends on: 255
+3750; 0 18086 TABLE DATA public t_uuid postgres
+;	depends on: 237
+3770; 0 18303 TABLE DATA public t_v18_columns postgres
+;	depends on: 264
+3556; 2606 18147 CONSTRAINT public t_array t_array_pkey postgres
+;	depends on: 244
+3558; 2606 18155 CONSTRAINT public t_array_shape t_array_shape_pkey postgres
+;	depends on: 245
+3560; 2606 18163 CONSTRAINT public t_array_spelling t_array_spelling_pkey postgres
+;	depends on: 246
+3568; 2606 18209 CONSTRAINT public t_base_type t_base_type_pkey postgres
+;	depends on: 253
+3540; 2606 18077 CONSTRAINT public t_bit t_bit_pkey postgres
+;	depends on: 235
+3542; 2606 18085 CONSTRAINT public t_bytea t_bytea_pkey postgres
+;	depends on: 236
+3548; 2606 18117 CONSTRAINT public t_collate t_collate_pkey postgres
+;	depends on: 240
+3564; 2606 18188 CONSTRAINT public t_composite_matrix t_composite_matrix_pkey postgres
+;	depends on: 251
+3562; 2606 18180 CONSTRAINT public t_composite t_composite_pkey postgres
+;	depends on: 250
+3530; 2606 18043 CONSTRAINT public t_date t_date_pkey postgres
+;	depends on: 230
+3570; 2606 18219 CONSTRAINT public t_delimiter t_delimiter_pkey postgres
+;	depends on: 254
+3554; 2606 18139 CONSTRAINT public t_enum_domain t_enum_domain_pkey postgres
+;	depends on: 243
+3582; 2606 18302 CONSTRAINT public t_extremes_nested t_extremes_nested_pkey postgres
+;	depends on: 263
+3580; 2606 18291 CONSTRAINT public t_extremes t_extremes_pkey postgres
+;	depends on: 261
+3528; 2606 18037 CONSTRAINT public t_float t_float_pkey postgres
+;	depends on: 229
+3524; 2606 18023 CONSTRAINT public t_int2vector t_int2vector_pkey postgres
+;	depends on: 227
+3520; 2606 18011 CONSTRAINT public t_int t_int_pkey postgres
+;	depends on: 225
+3536; 2606 18061 CONSTRAINT public t_interval t_interval_pkey postgres
+;	depends on: 233
+3550; 2606 18125 CONSTRAINT public t_json t_json_pkey postgres
+;	depends on: 241
+3576; 2606 18263 CONSTRAINT public t_multirange t_multirange_pkey postgres
+;	depends on: 257
+3578; 2606 18283 CONSTRAINT public t_nested_array t_nested_array_pkey postgres
+;	depends on: 260
+3552; 2606 18133 CONSTRAINT public t_net t_net_pkey postgres
+;	depends on: 242
+3526; 2606 18031 CONSTRAINT public t_numeric t_numeric_pkey postgres
+;	depends on: 228
+3522; 2606 18017 CONSTRAINT public t_oid t_oid_pkey postgres
+;	depends on: 226
+3566; 2606 18196 CONSTRAINT public t_range t_range_pkey postgres
+;	depends on: 252
+3546; 2606 18099 CONSTRAINT public t_text t_text_pkey postgres
+;	depends on: 238
+3574; 2606 18255 CONSTRAINT public t_text_range t_text_range_pkey postgres
+;	depends on: 256
+3534; 2606 18055 CONSTRAINT public t_time t_time_pkey postgres
+;	depends on: 232
+3532; 2606 18049 CONSTRAINT public t_timestamp t_timestamp_pkey postgres
+;	depends on: 231
+3538; 2606 18069 CONSTRAINT public t_type_spelling t_type_spelling_pkey postgres
+;	depends on: 234
+3572; 2606 18237 CONSTRAINT public t_user_range t_user_range_pkey postgres
+;	depends on: 255
+3544; 2606 18091 CONSTRAINT public t_uuid t_uuid_pkey postgres
+;	depends on: 237
+3584; 2606 18314 CONSTRAINT public t_v18_columns t_v18_columns_pkey postgres
+;	depends on: 264

@@ -109,7 +109,7 @@ async fn resume_inside_a_block_naming_no_columns() {
 /// of a fully-flushed block) resumes cleanly with no in-progress block state.
 #[tokio::test]
 async fn resume_at_a_block_boundary() {
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let path = edge_cases_fixture(version, "default");
         let options = QueryOptions { max_bytes: None, ..Default::default() };
         let plan = plan(&path, "public.escapes", options).await;
@@ -214,7 +214,7 @@ async fn all_rows(path: impl AsRef<Path>, table: &str) -> Vec<Vec<Option<String>
 /// instead of unioning two unrelated tables' rows.
 #[tokio::test]
 async fn querying_a_table_name_shared_by_two_databases_errors_without_a_database_selector() {
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let (_dir, path) = multidb_fixture(version);
         let err = Cold::default()
             .table(open(&path), "public.widgets", SchemaMode::Typed)
@@ -245,7 +245,7 @@ async fn querying_a_table_name_shared_by_two_databases_errors_without_a_database
 /// resolves it with no extra scan needed.
 #[tokio::test]
 async fn database_selector_resolves_the_ambiguity_to_the_first_databases_rows() {
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let single_rows = all_rows(edge_cases_fixture(version, "create"), "public.widgets").await;
         assert!(!single_rows.is_empty(), "pg_dump {version}");
 
@@ -277,7 +277,7 @@ async fn database_selector_resolves_the_ambiguity_to_the_first_databases_rows() 
 /// same rows through the untyped path.
 #[tokio::test]
 async fn selecting_a_later_databases_table_types_it_on_a_cold_query() {
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let (_dir, path) = multidb_fixture(version);
         let cold = Cold { database: Some("pgdt_fixture_2".to_string()), ..Cold::default() };
 
@@ -319,7 +319,7 @@ async fn selecting_a_later_databases_table_types_it_on_a_cold_query() {
 /// (`docs/design/decisions.md`, "D48").
 #[tokio::test]
 async fn a_partition_root_name_yields_every_partitions_rows() {
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         for flag_set in ["default", "load-via-partition-root"] {
             let path = partitions_fixture(version, flag_set);
             let mut stream = stream(&path, "public.feel", QueryOptions::default()).await;
@@ -346,7 +346,7 @@ async fn a_partition_root_name_yields_every_partitions_rows() {
 /// (`Block::partition_root`).
 #[tokio::test]
 async fn partition_root_is_recorded_only_on_marked_blocks() {
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let path = partitions_fixture(version, "default");
         let source = LocalFileSource::open(&path).unwrap();
         let index = pgdt_fixtures::build_index(&source, &ScanOptions::default()).await.unwrap();
@@ -701,7 +701,7 @@ async fn a_block_naming_no_columns_copies_rows_of_no_fields() {
 /// (`docs/design/decisions.md`, "D328").
 #[tokio::test]
 async fn a_cold_query_answers_before_the_dump_without_connect_is_found() {
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let plain = edge_cases_fixture(version, "default");
         let expected = all_rows(&plain, "public.widgets").await;
         let dir = tempfile::tempdir().unwrap();

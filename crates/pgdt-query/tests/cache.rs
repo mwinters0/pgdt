@@ -1412,7 +1412,7 @@ async fn a_query_stopping_inside_a_block_fails_on_the_block_s_check() {
 /// The persisted format version and the digest of every fixture's persisted
 /// index it was pinned beside, re-pinned together
 /// (`persisted_index_is_pinned_to_the_format_version`).
-const PERSISTED_INDEX: (u32, u64) = (140, 15_238_644_864_860_982_097);
+const PERSISTED_INDEX: (u32, u64) = (140, 13_940_985_123_756_003_065);
 
 /// **Every fixture's persisted [`DumpIndex`](pgdt_model::DumpIndex)
 /// digests to the value pinned beside `CACHE_FORMAT_VERSION`.** A cache saved
@@ -1477,7 +1477,7 @@ async fn persisted_index_is_pinned_to_the_format_version() {
         fnv(&mut digest, &(bytes.len() as u64).to_le_bytes());
         fnv(&mut digest, &bytes);
     }
-    // A floor, not a count: six majors of every schema's flag sets.
+    // A floor, not a count: every major's, every schema's flag sets.
     assert!(files.len() > 250, "only {} fixtures mapped", files.len());
     assert_eq!(
         (CACHE_FORMAT_VERSION, digest),

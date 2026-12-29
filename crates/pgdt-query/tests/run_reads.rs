@@ -34,7 +34,10 @@ use pgdt_query::{
 };
 use tokio_util::sync::CancellationToken;
 
-use common::{INSERT_FLAG_SETS, VERSIONS, arranged, fixture, fixtures_root, mapped, sweep_request};
+use common::{
+    INSERT_FLAG_SETS, NEWEST_VERSION, VERSIONS, arranged, fixture, fixtures_root, mapped,
+    sweep_request,
+};
 
 /// The generated `INSERT` sets, each beside its schema's `COPY` reference.
 fn insert_sets() -> Vec<(u32, String, PathBuf)> {
@@ -561,7 +564,7 @@ async fn read_split(
 #[tokio::test]
 async fn a_run_is_cut_at_its_checkpoints_by_a_partitioned_replay() {
     let mut cut = 0;
-    for version in [VERSIONS[0], 18] {
+    for version in [VERSIONS[0], NEWEST_VERSION] {
         for set in INSERT_FLAG_SETS {
             let path = fixture(version, "statistics", set);
             let dump = grouped(&path, 256).await;
@@ -835,7 +838,7 @@ async fn a_vertical_tab_run_reads_under_a_floor_of_17() {
         };
         assert_eq!(*line, line_of(&text, vt), "{refused}");
     }
-    for major in [17, 18] {
+    for major in [17, NEWEST_VERSION] {
         let mut cut = false;
         for jobs in [1, 2, 4] {
             let (read, streams) = read_split(&t, floor(major), jobs).await.unwrap();
@@ -858,7 +861,7 @@ async fn a_vertical_tab_run_reads_under_a_floor_of_17() {
 /// [`MajorFloor`]'s bounds with it.
 #[test]
 fn a_floor_spans_the_majors_the_fixtures_are_generated_at() {
-    let (oldest, newest) = (VERSIONS[0], VERSIONS[VERSIONS.len() - 1]);
+    let (oldest, newest) = (VERSIONS[0], NEWEST_VERSION);
     assert_eq!((MajorFloor::OLDEST.major(), MajorFloor::NEWEST.major()), (oldest, newest));
     assert_eq!(MajorFloor::default(), MajorFloor::OLDEST);
     for major in VERSIONS {

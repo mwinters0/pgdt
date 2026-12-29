@@ -49,7 +49,7 @@ fn a_built_in_is_classed_by_its_casts_from_int4_int8_and_numeric() {
         ("regprocedure", BareNumber::Oid),
         ("regrole", BareNumber::Oid),
         ("REGTYPE", BareNumber::Oid),
-        // v19's, which no supported major gives a built-in.
+        // v19's, which no list names.
         ("regdatabase", BareNumber::Unread),
         ("integer[]", BareNumber::Refused),
         ("text ARRAY", BareNumber::Refused),

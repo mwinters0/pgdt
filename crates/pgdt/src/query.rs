@@ -190,7 +190,7 @@ pub(crate) struct QueryArgs {
     )]
     inheritance: Inheritance,
     /// The oldest PostgreSQL major the dump is restored on, from 13, the
-    /// default, which names every supported major, to 18: a spelling the
+    /// default, which names every supported major, to 19: a spelling the
     /// majors from it read alike is read so. From 17, an `INSERT`
     /// statement's escape string `E'…\v…'` reads `\v` as a vertical tab,
     /// as 17 does, where 13 to 16 read `v`; below, a table holding one is

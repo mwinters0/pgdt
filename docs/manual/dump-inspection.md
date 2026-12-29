@@ -575,7 +575,7 @@ pgdt query --source mydb.dir --table public.widgets    # reads that table alone
 pgdt parse --source mydb.tar.zst                       # reads them all
 ```
 
-Every archive `pg_dump` 13 to 18 writes is read, its rows as `COPY` data or as
+Every archive `pg_dump` 13 to 19 writes is read, its rows as `COPY` data or as
 `INSERT` statements, and its data compressed by gzip, lz4 or zstd or not at all; a
 tar's never is. The cache sits beside the archive, and beside a directory rather than
 in it: `mydb.dir.pgdt`.
@@ -720,7 +720,7 @@ These are refused, each by name. Of one at a URL or compressed whole, it is `par
 | A directory archive packed with `tar`, `tar czf mydb.tar.gz mydb.dir/`, or any other tar not opening with `toc.dat` | Extract it and give the directory holding `toc.dat`. |
 | The `toc.dat` of a directory archive | Give the directory itself. |
 | A file of a directory archive that is a symbolic link to one, or otherwise not a regular file | Put the file itself there. |
-| An archive of another version | Dump it again with a `pg_dump` from 13 to 18. |
+| An archive of another version | Dump it again with a `pg_dump` from 13 to 19. |
 | A damaged table of contents | Nothing after it can be found. |
 
 Large objects are accounted for and not read, as in a plain dump.

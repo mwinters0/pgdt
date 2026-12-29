@@ -92,7 +92,7 @@ impl fmt::Display for ArchiveRefusal {
             Self::Version((major, minor, revision)) => write!(
                 f,
                 "a `pg_dump` archive of format version {major}.{minor}.{revision} is not read: \
-                 versions 1.14 to 1.16 are, which `pg_dump` 13 to 18 write"
+                 versions 1.14 to 1.16 are, which `pg_dump` 13 to 19 write"
             ),
             Self::Format(format) => write!(
                 f,

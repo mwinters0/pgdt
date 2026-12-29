@@ -19,7 +19,7 @@
 --   2. NO FLAG AT ALL. `forcePartitionRootLoad()` turns the mode on by
 --      itself for a table hash-partitioned on an enum column, because the
 --      hash codes depend on enum value OIDs that don't survive a
---      dump-and-reload. Present in all six routine majors (13-18), so the
+--      dump-and-reload. Present in every routine major (13-19), so the
 --      `default` flag set produces the multi-block shape on every one.
 --      That is `feel` below.
 --

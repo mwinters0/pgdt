@@ -79,7 +79,7 @@ pub const SOURCE_HELP: &str = "Register a pg_dump file as catalogs, one per data
     reads each table's own rows alone, as `FROM ONLY` would, and the default, `descendants`, \
     reads every table inheriting from it or partitioning it too; :restoring-major-floor=MAJOR, \
     the oldest PostgreSQL major the dump is restored on, from 13, the default, every supported \
-    major, to 18, from 17 reading an INSERT statement's escape string `\\v` as a vertical tab \
+    major, to 19, from 17 reading an INSERT statement's escape string `\\v` as a vertical tab \
     where a lower floor refuses its table; and :strict-identity=TERMS, \
     which states this dump's strictness where --strict-identity would. Repeatable";
 
@@ -437,7 +437,7 @@ mod tests {
         }
         for refused in [
             "koji.dump:restoring-major-floor=12",
-            "koji.dump:restoring-major-floor=19",
+            "koji.dump:restoring-major-floor=20",
             "koji.dump:restoring-major-floor=",
             "koji.dump:restoring-major-floor=17:restoring-major-floor=18",
         ] {

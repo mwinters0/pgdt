@@ -96,16 +96,20 @@ class CommittedSchemas(unittest.TestCase):
                 for database in cluster.databases:
                     self.assertIn(f'CREATE DATABASE "{database}"', text)
 
-    def test_a_flag_set_runs_from_its_minimum_major(self):
+    def test_a_flag_set_runs_from_its_first_major_to_its_last(self):
         self.assertNotIn("stats", dict(gf.flag_sets("objects", "17")))
         self.assertEqual(dict(gf.flag_sets("objects", "18"))["stats"], ["--statistics"])
+        off = "standard-conforming-strings-off"
+        self.assertIsInstance(dict(gf.flag_sets("emitters", "18"))[off], gf.Setting)
+        self.assertNotIn(off, dict(gf.flag_sets("emitters", "19")))
         self.assertEqual(dict(gf.flag_sets("objects", "13"))["verbose"], ["--verbose"])
 
     def test_a_setting_variant_names_one_setting_and_carries_no_flags(self):
         settings = [
             spec
             for sets in gf.SCHEMAS.values()
-            for spec in sets.values()
+            for named in sets.values()
+            for spec in [named.flags if isinstance(named, gf.Majors) else named]
             if isinstance(spec, gf.Setting)
         ]
         self.assertTrue(settings)
@@ -118,7 +122,7 @@ class CommittedSchemas(unittest.TestCase):
         # A `.sql.gz`, `.sql.lz4` or `.sql.zst` is outside every `*.sql` sweep, the
         # generator's own register join and `pgdt_fixtures::all_fixtures` both.
         compressing = [
-            (schema, name, gf.compression_method(spec[1] if isinstance(spec, tuple) else spec))
+            (schema, name, gf.compression_method(spec.flags if isinstance(spec, gf.Majors) else spec))
             for schema, sets in gf.SCHEMAS.items()
             for name, spec in sets.items()
         ]
@@ -196,14 +200,14 @@ class Archives(unittest.TestCase):
     def test_only_an_archive_whose_offsets_are_unset_is_cut(self):
         # An interrupted `pg_dump` never rewrote its table of contents.
         for name, spec in gf.CONTAINER_FLAG_SETS.items():
-            archive = spec[1] if isinstance(spec, tuple) else spec
+            archive = spec.flags if isinstance(spec, gf.Majors) else spec
             with self.subTest(flag_set=name):
                 self.assertTrue(archive.piped or not archive.cut)
                 self.assertTrue(archive.format == "custom" or not archive.piped)
 
     def test_a_tar_is_given_no_compression_which_pg_dump_refuses_it(self):
         for name, spec in {**gf.ARCHIVE_FLAG_SETS, **gf.CONTAINER_FLAG_SETS}.items():
-            archive = spec[1] if isinstance(spec, tuple) else spec
+            archive = spec.flags if isinstance(spec, gf.Majors) else spec
             if archive.format == "tar":
                 with self.subTest(flag_set=name):
                     self.assertFalse([f for f in archive.flags if f.startswith("--compress")])

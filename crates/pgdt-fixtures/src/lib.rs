@@ -152,12 +152,19 @@ pub fn statistics_fixture(version: u32, flag_set: &str) -> PathBuf {
 /// swept for are ones the dump format holds identically across all of them
 /// (I25 for the array literal shape, say) — running the same assertions on
 /// each is what says so.
-pub const VERSIONS: [u32; 6] = [13, 14, 15, 16, 17, 18];
+pub const VERSIONS: [u32; 7] = [13, 14, 15, 16, 17, 18, 19];
+
+/// The newest of [`VERSIONS`].
+pub const NEWEST_VERSION: u32 = VERSIONS[VERSIONS.len() - 1];
+
+/// The oldest of [`VERSIONS`], the newest, and one between: what a test
+/// reading some majors for them all reads.
+pub const SAMPLED_VERSIONS: [u32; 3] = [VERSIONS[0], 16, NEWEST_VERSION];
 
 /// The majors of [`VERSIONS`] whose `pg_dump --compress` names a method other
 /// than gzip, lz4 and zstd arriving in 16: those an [`lz4_fixture`] and a
 /// [`zstd_fixture`] are generated at.
-pub const COMPRESS_METHOD_VERSIONS: [u32; 3] = [16, 17, 18];
+pub const COMPRESS_METHOD_VERSIONS: [u32; 4] = [16, 17, 18, NEWEST_VERSION];
 
 /// The flag sets writing a table's data as `INSERT` statements, which every
 /// generated schema runs, TimescaleDB's at some of its pins
@@ -177,7 +184,7 @@ pub fn holds_inserts(path: &Path) -> bool {
 
 /// Every plain, uncompressed `pg_dump` output file the fixture generator
 /// produced, across
-/// all six routine versions and every schema — read off the tree rather
+/// every routine version and schema — read off the tree rather
 /// than listed, so a new schema or flag set is swept the moment the generator
 /// writes it. Includes the degenerate shapes the design doc calls out by
 /// name: `data-only`, `schema-only`, `inserts`/`column-inserts` (no `COPY`

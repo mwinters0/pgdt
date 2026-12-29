@@ -51,11 +51,11 @@ from pathlib import Path
 import container_runtime
 import generate_perf_data as perf
 
-#: The server and the `pg_dump` that write the archive, the newest major this
-#: project reads. **Not `generate_fixtures.ROUTINE_VERSIONS`' pin**, though it
-#: began as it: moving this one is a decision about which archive the figure is
-#: taken on, and this file is what `measurement.inputs.input_stamp` hashes, so
-#: moving it here regenerates the input.
+#: The server and the `pg_dump` that write the archive. **Not
+#: `generate_fixtures.ROUTINE_VERSIONS`' pin**, though it began as 18's: moving
+#: this one is a decision about which archive the figure is taken on, and this
+#: file is what `measurement.inputs.input_stamp` hashes, so moving it here
+#: regenerates the input.
 IMAGE = "docker.io/library/postgres:18.7-trixie"
 
 #: Each method and the byte an archive's header names it by

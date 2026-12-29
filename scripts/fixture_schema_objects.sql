@@ -26,7 +26,7 @@
 --     DDL object this phase's inventory is about.
 --   - STATISTICS DATA: only emitted under --statistics (PG18+ -- see
 --     generate_fixtures.py's version-conditional "stats" flag set for this
---     schema, objects/stats.sql, v18 only).
+--     schema, objects/stats.sql, v18 on).
 --
 -- FOREIGN DATA WRAPPER / SERVER / USER MAPPING use postgres_fdw, which
 -- object creation never actually dials out for -- only querying through it

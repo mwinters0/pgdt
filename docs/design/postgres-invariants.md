@@ -6845,8 +6845,9 @@ its size.
 their buffers fill.
 
 **Verified against:** v13.23, v14.25, v15.20, v16.16, v17.12, v18.7, v19.0
-(source); the gzip and uncompressed archives of 13 to 18 under `fixtures/`
-(`scripts/test_custom_archive.py`, `test_i111_…`), v19's unobserved.
+(source); the custom archives of 13 to 19 under `fixtures/`
+(`scripts/test_custom_archive.py`, `test_i111_…`), none of v19's holding an entry
+past one chunk.
 
 **Relied on by:** [`decisions.md`](decisions.md), "D304", an
 offset found by walking, and "D334" and "D335", by walking from a place a first

@@ -120,7 +120,7 @@ pub fn bare_number(declared: &str, types: &[TypeDef]) -> BareNumber {
 
 /// The other built-in types a column is declared, as [`builtin_name`]
 /// spells them: no assignment or implicit cast reaches one from `int4`,
-/// `int8` or `numeric` (`pg_cast.dat`, 13 through 18). The internal ones a
+/// `int8` or `numeric` (`pg_cast.dat`, 13 through 19). The internal ones a
 /// column can still be declared — `pg_node_tree`, `gtsvector`, a catalog's
 /// row type and the like — are not listed, and read `Unread`.
 pub(crate) const REFUSING: [&str; 52] = [

@@ -174,7 +174,7 @@ async fn an_archive_not_read_is_refused_by_what_it_is() {
         assert_eq!(why, ArchiveRefusal::Version((major, minor, revision)));
         let said = why.to_string();
         assert!(said.contains(&format!("{major}.{minor}.{revision}")), "{said}");
-        assert!(said.contains("13 to 18"), "{said}");
+        assert!(said.contains("13 to 19"), "{said}");
     }
     let toc_dat = refused(&with(10, 3)).await;
     assert_eq!(toc_dat, ArchiveRefusal::ContentsAlone { directory: None });

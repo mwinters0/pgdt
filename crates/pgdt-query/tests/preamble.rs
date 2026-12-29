@@ -51,7 +51,7 @@ fn find_type<'a>(db: &'a DatabaseMetadata, name: &str) -> &'a TypeDef {
 
 #[tokio::test]
 async fn default_dump_declares_every_mapped_column_type() {
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let db = single_database(&types_fixture(version, "default")).await;
         assert!(db.preamble_complete);
         assert_eq!(db.name, None, "pg_dump {version}: no --create, no \\connect");
@@ -257,7 +257,7 @@ async fn default_dump_declares_every_mapped_column_type() {
 /// dump emits the pair at all, which is why this test reads the fixture.
 #[tokio::test]
 async fn a_completed_base_type_leaves_one_entry_and_the_shell_does_not_win() {
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let db = single_database(&types_fixture(version, "default")).await;
 
         let mybase: Vec<&TypeDef> = db.types.iter().filter(|t| t.name == "public.mybase").collect();
@@ -286,7 +286,7 @@ async fn a_completed_base_type_leaves_one_entry_and_the_shell_does_not_win() {
 
 #[tokio::test]
 async fn binary_upgrade_dump_yields_the_same_enum_labels_via_alter_type() {
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let db = single_database(&types_fixture(version, "binary-upgrade")).await;
         assert_eq!(
             find_type(&db, "public.mood").kind,
@@ -311,7 +311,7 @@ async fn binary_upgrade_dump_yields_the_same_enum_labels_via_alter_type() {
 
 #[tokio::test]
 async fn data_only_dump_has_no_ddl_but_still_reports_versions() {
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let db = single_database(&types_fixture(version, "data-only")).await;
         assert!(db.tables.is_empty(), "pg_dump {version}: --data-only has no DDL at all");
         assert!(db.types.is_empty(), "pg_dump {version}");
@@ -326,8 +326,8 @@ async fn data_only_dump_has_no_ddl_but_still_reports_versions() {
 /// This is where the *displaced* clause is asserted. `pg_dump` appends
 /// `COLLATE` after `DEFAULT`/`GENERATED` and after `NOT NULL` (I37), whatever
 /// the input said, so a parser that read the token following the type words
-/// would find `DEFAULT` on `v_text_def` and `GENERATED` on `v_gen_nn`. All
-/// six majors write these twelve lines byte for byte alike.
+/// would find `DEFAULT` on `v_text_def` and `GENERATED` on `v_gen_nn`. Every
+/// major writes these twelve lines byte for byte alike.
 ///
 /// **`v_gen_nn` can be asserted nowhere else.** It is `STORED` generated, so
 /// its DDL is written and the `COPY` column list omits it — a declared column
@@ -431,13 +431,13 @@ async fn v18_s_column_shapes_keep_their_type_and_their_displaced_collation() {
 /// So the pair is the whole of what a dump can state: `public.c_collation` is
 /// `libc`, which the server refuses to make anything but deterministic, and
 /// `public.nd_collation` is `provider = icu, deterministic = false`, which no
-/// other provider can spell. All six majors write both statements byte for
+/// other provider can spell. Every major writes both statements byte for
 /// byte alike, option order included — provider, determinism, locale — which
 /// is `dumpCollation`'s own append order rather than the fixture's.
 ///
 /// **Neither line carries a `version =`** — the append is inside
 /// `if (dopt->binary_upgrade)` (I42), which is why an ICU collation could
-/// enter the tree at all. Which flag set does carry it, and that the six
+/// enter the tree at all. Which flag set does carry it, and that the
 /// majors agree on the value, is
 /// [`the_icu_collversion_reaches_binary_upgrade_alone_and_agrees_across_majors`]
 /// rather than a claim made here.
@@ -475,8 +475,8 @@ async fn the_types_schema_declares_one_deterministic_and_one_non_deterministic_c
 ///
 /// **The assertion is agreement, never the literal**, which is what
 /// `scripts/oracle_differences.py` already demands of `default_collversion`.
-/// All six majors read one version because all six image pins are `-trixie`
-/// and so resolve to one libicu; the documented drift is *across* base images
+/// Every major reads one version because every image pin is `-trixie`
+/// and so resolves to one libicu; the documented drift is *across* base images
 /// (`und-x-icu` is `153.128` on `13.23-alpine` against `153.136` on
 /// `18.6-alpine`), so a split here means the pins have drifted apart, which is
 /// the fault worth reporting. Naming the value would instead fire on every
@@ -562,7 +562,7 @@ fn the_icu_collversion_reaches_binary_upgrade_alone_and_agrees_across_majors() {
 
 #[tokio::test]
 async fn edge_cases_default_dump_declares_widgets_and_the_dropped_generated_tables() {
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let db = single_database(&edge_cases_fixture(version, "default")).await;
         assert_eq!(
             db.tables.get("public.widgets").map(|t| &t.columns).unwrap(),
@@ -712,7 +712,7 @@ async fn typed_schema(path: &Path, table: &str) -> ResolvedSchema {
 
 #[tokio::test]
 async fn edge_cases_binary_upgrade_dump_recreates_the_dropped_column_as_a_dummy() {
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let db = single_database(&edge_cases_fixture(version, "binary-upgrade")).await;
         let cols = db.tables.get("public.dropped_column").map(|t| &t.columns).unwrap();
         assert_eq!(cols[0], not_null(ColumnDef::new("id", "integer")));
@@ -729,7 +729,7 @@ async fn edge_cases_binary_upgrade_dump_recreates_the_dropped_column_as_a_dummy(
 /// `crates/pgdt-dump/src/ddl/tests.rs`'s unit tests.
 #[tokio::test]
 async fn concatenated_create_dumps_yield_two_named_databases_each_fully_parsed() {
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let (_dir, path) = multidb_fixture(version);
         let source = LocalFileSource::open(&path).unwrap();
         let index = build_index(&source, &ScanOptions::default()).await.unwrap();
@@ -1080,7 +1080,8 @@ async fn a_reconnect_after_database_properties_continues_its_database() {
 /// declaring a canonical function, the domain declaring a `CHECK`, the parent's `CHECK`
 /// and the child's, inherited by default and re-declared under
 /// `--binary-upgrade` — and nothing in any other table. A `--data-only` dump
-/// declares no table, so no field of any is checked.
+/// declares no table, and a `--binary-upgrade` one from 19 none for the
+/// catalog whose rows it writes, so no field of either is checked.
 #[tokio::test]
 async fn a_strict_parse_names_what_it_leaves_unchecked_in_the_emitters_schema() {
     use pgdt_codec::grammar::Unchecked;
@@ -1102,7 +1103,7 @@ async fn a_strict_parse_names_what_it_leaves_unchecked_in_the_emitters_schema() 
                     index.metadata.as_deref(),
                     database,
                 );
-                if flag_set == "data-only" {
+                if flag_set == "data-only" || table == "pg_catalog.pg_shdepend" {
                     assert!(!unchecked.declared, "{label}: {table}");
                     assert_eq!(
                         unchecked,

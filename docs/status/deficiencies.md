@@ -673,10 +673,10 @@ than reading as a phase nobody has sliced.
   promoted by P58 finding why a gzip dump of many tables reads slower
   narrowed. Detail: `crates/pgdt-io/src/parallelism.rs`.
 
-- **KD223** — a dump from a server or by a `pg_dump` newer than the newest
-  supported major is read knowing nothing of that major, so a spelling it
-  reads otherwise is read, or refused, as the supported majors read it, and no
-  invariant has been walked at it. **(b) owned by P49**, slice 49.6. Detail:
+- **KD223** — 19's two new types, `oid8` and `regdatabase`, are read as ones
+  this build does not know: as text, compared by its bytes, an ordering under
+  PostgreSQL's semantics refused; and the invariants before I98, which a
+  reading at 19 rests on, are not yet read there. **(b) owned by P49**, slice 49.6. Detail:
   `crates/pgdt-query/src/options.rs`.
 
 - **KD224** — a read is over a set of majors, every supported one or those

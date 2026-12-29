@@ -107,7 +107,7 @@ CREATE EXTERNAL TABLE build STORED AS PGDUMP LOCATION 'koji.dump'
 | `pgdump.unrepresentable` | `null` (the default), reading a value a typed column cannot hold as NULL, `text`, reading a column holding one as its text, or `refuse`. |
 | `pgdump.postgres_invalid_values` | `default`, refusing a value PostgreSQL refuses for its column's type, or `ignore`, reading it as `:postgres-invalid-values=ignore` does. |
 | `pgdump.inheritance` | `descendants` (the default), reading the table with its descendants' rows, or `only`, its own alone ([tables with descendants](descendants.md)). |
-| `pgdump.restoring_major_floor` | The oldest PostgreSQL major the dump is restored on, `13` (the default, every supported major) to `18`, as `:restoring-major-floor=` reads it. |
+| `pgdump.restoring_major_floor` | The oldest PostgreSQL major the dump is restored on, `13` (the default, every supported major) to `19`, as `:restoring-major-floor=` reads it. |
 | `pgdump.strict_identity` | This dump's `--strict-identity` terms, in place of the session's (below). |
 
 A mode is read in any case, `Strings` as `strings`, and

@@ -556,7 +556,10 @@ async fn every_typed_value_is_the_one_the_server_reads() {
                 );
             }
             let refused = common::refused_field(&path);
-            for (table, columns) in &tables {
+            // From 19 `--binary-upgrade` writes a catalog's rows, which no
+            // `CREATE TABLE` types and the oracle does not read.
+            let read = tables.iter().filter(|(table, _)| *table != "pg_catalog.pg_shdepend");
+            for (table, columns) in read {
                 for column in columns {
                     let key = (table.clone(), column.clone());
                     let read = read_column(&path, table, column).await;

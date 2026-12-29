@@ -154,7 +154,7 @@ async fn a_repeated_name_is_refused_without_reading_the_file() {
 /// strings`, and it leaves every other column typed.
 #[tokio::test]
 async fn projecting_a_column_away_escapes_its_decode_failure() {
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let path = types_fixture(version, "default");
 
         let run = async |options: QueryOptions| {

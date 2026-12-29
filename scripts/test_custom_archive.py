@@ -86,13 +86,19 @@ class Committed(unittest.TestCase):
                         expected = (ac.OFFSET_SET, at[e.dump_id])
                     self.assertEqual((e.offset_state, e.offset), expected, e)
 
-    def test_i111_gzip_s_chunks_are_4_kib_but_the_last_and_an_uncompressed_row_is_one(self):
-        split = set()
+    def test_i111_a_chunk_is_a_row_or_4_kib_to_18_and_a_whole_entry_from_19(self):
+        split, whole = set(), set()
         for version, _, flags, path, archive in each("custom"):
             with self.subTest(archive=path):
                 for block in archive.blocks:
                     for stream in block.streams:
-                        if archive.method == "gzip" and block.complete:
+                        if version >= 19:
+                            # Every entry here is under the 128 KiB a chunk holds.
+                            self.assertEqual(len(stream.chunks), int(block.complete))
+                            # Rows, and not the end alone, whose three newlines close the entry.
+                            if archive.method == "none" and stream.chunks[0].count(b"\n") > 4:
+                                whole.add(version)
+                        elif archive.method == "gzip" and block.complete:
                             self.assertEqual({len(c) for c in stream.chunks[:-1]} - {4096}, set())
                             if len(stream.chunks) > 1:
                                 split.add(version)
@@ -102,7 +108,8 @@ class Committed(unittest.TestCase):
                         elif archive.method == "none" and archive.entry(block.dump_id).desc == "TABLE DATA":
                             self.assertEqual(stream.chunks[-1], b"\\.\n\n\n")
                             self.assertTrue(all(c.count(b"\n") == 1 for c in stream.chunks[:-1]))
-        self.assertEqual(split, {int(v) for v in gf.ROUTINE_VERSIONS})
+        self.assertEqual(split, {int(v) for v in gf.ROUTINE_VERSIONS if int(v) < 19})
+        self.assertEqual(whole, {int(v) for v in gf.ROUTINE_VERSIONS if int(v) >= 19})
 
     def test_i112_a_stream_is_one_zlib_stream_or_one_frame_its_own(self):
         magic = {"gzip": b"\x78\x9c", "lz4": b"\x04\x22\x4d\x18\x40\x40", "zstd": b"\x28\xb5\x2f\xfd\x00"}

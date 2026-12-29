@@ -1064,7 +1064,7 @@ and an `--inserts` dump's number in it refuses the table's read.
 ## Where PostgreSQL majors differ
 
 A dump is read the same way whichever major wrote it, a `pg_dump` newer than
-18 included, under the same restoring-major floor. Where a newer
+19 included, under the same restoring-major floor. Where a newer
 PostgreSQL accepts a value an older one refused, the newer reading applies to
 every dump, since an older server could not have written the value. `oid`,
 `line`, `xid`, `xid8`, `cid`, `numeric`, the date and time types and
@@ -1248,7 +1248,7 @@ negative years read one less than the BC year.
 
 Where each column comes from:
 
-- **PostgreSQL**: values PostgreSQL 13 to 18 accept, held in our `types` test
+- **PostgreSQL**: values PostgreSQL 13 to 19 accept, held in our `types` test
   fixture.
 - **Arrow**: the storage range of the Arrow type the column maps to, per
   Arrow's format specification.

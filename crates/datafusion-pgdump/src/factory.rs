@@ -158,7 +158,7 @@ impl ExtensionOptions for TableOptions {
             entry(
                 "restoring_major_floor",
                 Some(self.open.restoring_major_floor.to_string()),
-                "The oldest PostgreSQL major the dump is restored on, `13` (every supported major) to `18`; from `17` an INSERT statement's `\\v` reads as a vertical tab.",
+                "The oldest PostgreSQL major the dump is restored on, `13` (every supported major) to `19`; from `17` an INSERT statement's `\\v` reads as a vertical tab.",
             ),
             entry(
                 "strict_identity",
@@ -324,7 +324,7 @@ mod tests {
         options.set("pgdump.restoring_major_floor", "17").unwrap();
         assert_eq!(options.open.restoring_major_floor, MajorFloor::new(17).unwrap());
         assert_eq!(floor(&options).as_deref(), Some("17"));
-        for refused in ["12", "19", "seventeen", ""] {
+        for refused in ["12", "20", "seventeen", ""] {
             let err = options.set("pgdump.restoring_major_floor", refused).unwrap_err();
             assert!(err.to_string().contains("pgdump.restoring_major_floor"), "{err}");
         }

@@ -399,7 +399,7 @@ async fn the_large_objects_are_answered_for_by_their_files() {
         let run = parsed(&path).await.unwrap_or_else(|e| panic!("{version}: {e}"));
         assert_eq!(run.index.unread().count(), 0, "{version}");
     }
-    for version in [16, 18] {
+    for version in [16, pgdt_fixtures::NEWEST_VERSION] {
         let (_whole_dir, whole) =
             decompressed_directory(&directory_fixture(version, "objects", "directory"), "a.dir");
         let tables = parsed(&whole).await.unwrap().index.blocks().count();

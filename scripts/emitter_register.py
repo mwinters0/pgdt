@@ -1804,14 +1804,8 @@ def flags_at(major: str) -> dict[str, list[str]]:
     """Every argument some flag set of `SCHEMAS` passes each program at this
     major, and those every run does."""
     out: dict[str, list[str]] = {"pg_dump": list(gf.PG_DUMP_ARGS), "pg_dumpall": list(gf.PG_DUMPALL_ARGS)}
-    for sets in gf.SCHEMAS.values():
-        for value in sets.values():
-            if isinstance(value, tuple):
-                minimum, flags = value
-                if int(major) < int(minimum):
-                    continue
-            else:
-                flags = value
+    for schema in gf.SCHEMAS:
+        for _, flags in gf.flag_sets(schema, major):
             if isinstance(flags, list):
                 out["pg_dump"].extend(flags)
             elif isinstance(flags, gf.Dumpall):

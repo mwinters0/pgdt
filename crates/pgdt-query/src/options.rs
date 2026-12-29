@@ -270,10 +270,11 @@ impl MajorFloor {
     // where that major refuses it, and no surface can name an exact major.
     pub const OLDEST: Self = Self(13);
     /// The newest supported major.
-    // deficiency: KD223 — a dump from a newer server or `pg_dump`, 19's today,
-    // is read knowing nothing of that major (D282): its `*_in` changes are
-    // unread and no invariant has been walked at it.
-    pub const NEWEST: Self = Self(18);
+    // deficiency: KD223 — 19's new types, `oid8` and `regdatabase`, are read
+    // as ones this build does not know: as text, compared by its bytes, an
+    // ordering under PostgreSQL's semantics refused. The invariants before
+    // I98, which a reading at 19 rests on, are not yet read there.
+    pub const NEWEST: Self = Self(19);
 
     /// The floor at `major`, which names a supported major.
     pub fn new(major: u32) -> std::result::Result<Self, String> {

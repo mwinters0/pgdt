@@ -95,7 +95,7 @@ fn local(path: &Path) -> OwnedSource {
 #[tokio::test]
 async fn every_table_of_a_wrapped_archive_reads_as_its_plain_twin_s() {
     let (mut tables, mut read) = (0, 0);
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let custom = archive_fixture(version, "edge_cases", "custom-uncompressed").0;
         let bytes = std::fs::read(&custom).unwrap();
         let tar = |flag_set| std::fs::read(tar_fixture(version, "edge_cases", flag_set)).unwrap();

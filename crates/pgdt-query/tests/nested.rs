@@ -121,7 +121,7 @@ fn assert_round_trips(kind: Kind, value: &str, context: &str) {
 
 #[tokio::test]
 async fn every_nested_fixture_value_round_trips_byte_for_byte() {
-    for version in [13, 14, 15, 16, 17, 18] {
+    for version in pgdt_fixtures::VERSIONS {
         let path = types_fixture(version, "default");
         let mut seen = 0;
         for (table, column, kind, min_version) in NESTED_COLUMNS {
@@ -145,7 +145,7 @@ async fn every_nested_fixture_value_round_trips_byte_for_byte() {
 /// still gets wrong.
 #[tokio::test]
 async fn a_nested_layer_round_trips_through_the_other_conventions_codec() {
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let path = types_fixture(version, "default");
 
         // `public.point2d[]` — `array_out` (backslash) around `record_out`
@@ -196,7 +196,7 @@ async fn a_nested_layer_round_trips_through_the_other_conventions_codec() {
 /// arity is the caller's join and not a check made here.
 #[tokio::test]
 async fn a_zero_field_composite_is_indistinguishable_from_a_one_field_null() {
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let path = types_fixture(version, "default");
         let values = column_values(&path, "public.t_composite", "v_empty_comp").await;
         assert_eq!(values, vec!["()".to_string(), "()".to_string()], "pg_dump {version}");
@@ -217,7 +217,7 @@ async fn a_zero_field_composite_is_indistinguishable_from_a_one_field_null() {
 /// type after the domain walk, because nothing downstream of it can tell.
 #[tokio::test]
 async fn the_delimiter_trap_round_trips_while_splitting_on_the_wrong_character() {
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let path = types_fixture(version, "default");
         let values = column_values(&path, "public.t_delimiter", "v_box_domain_array").await;
         assert_eq!(
@@ -236,7 +236,7 @@ async fn the_delimiter_trap_round_trips_while_splitting_on_the_wrong_character()
 /// them at all (I21).
 #[tokio::test]
 async fn the_fixture_carries_the_array_shapes_the_census_will_have_to_report() {
-    for version in [13, 16, 18] {
+    for version in pgdt_fixtures::SAMPLED_VERSIONS {
         let path = types_fixture(version, "default");
         let ndims = |values: &[String]| -> Vec<usize> {
             values.iter().map(|v| decode_array(v).unwrap().ndim()).collect()
@@ -272,7 +272,7 @@ async fn the_fixture_carries_the_array_shapes_the_census_will_have_to_report() {
 }
 
 /// The input grammars against the committed comparison oracle: every literal
-/// row of `fixtures/<13-18>/oracle/literals.tsv` whose declared type resolves
+/// row of `fixtures/<13-19>/oracle/literals.tsv` whose declared type resolves
 /// to a nested one, put to `parse_*` and compared with whether the server
 /// itself accepted it (`docs/design/decisions.md`, "D71").
 ///

@@ -1,0 +1,31 @@
+;
+; Archive created at 2026-12-29 01:41:42 UTC
+;     dbname: pgdt_fixture
+;     TOC Entries: 10
+;     Compression: gzip
+;     Dump Version: 1.16-0
+;     Format: CUSTOM
+;     Integer: 4 bytes
+;     Offset: 8 bytes
+;     Dumped from database version: 19.0 (Debian 19.0-2.pgdg13+1)
+;     Dumped by pg_dump version: 19.0 (Debian 19.0-2.pgdg13+1)
+;
+;
+; Selected TOC Entries:
+;
+3505; 0 0 ENCODING - ENCODING 
+3506; 0 0 STDSTRINGS - STDSTRINGS 
+3507; 0 0 SEARCHPATH - SEARCHPATH 
+3508; 1262 16384 DATABASE - pgdt_fixture postgres
+3497; 0 16386 TABLE DATA public widgets postgres
+;	depends on: 226
+3499; 0 16402 TABLE DATA logs events postgres
+;	depends on: 228
+3501; 0 16425 TABLE DATA public dropped_column postgres
+;	depends on: 230
+3498; 0 16394 TABLE DATA public empty_table postgres
+;	depends on: 227
+3500; 0 16416 TABLE DATA public escapes postgres
+;	depends on: 229
+3502; 0 16433 TABLE DATA public generated_column postgres
+;	depends on: 231

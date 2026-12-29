@@ -115,7 +115,7 @@ RUNTIME = container_runtime.container()
 HOST_PORT = 55432
 
 # Routine version set: the latest minor release of every PostgreSQL major
-# from 13 to 18, 13 the oldest this project reads, each an exact
+# from 13 to 19, 13 the oldest this project reads, each an exact
 # minor on `-trixie` (docs/design/decisions.md, "D69"). This dict is the one
 # place the pins are stated: a floating tag drifts to whatever minor it
 # resolves to that day, and the unsuffixed `postgres:16` has already moved
@@ -133,6 +133,7 @@ ROUTINE_VERSIONS = {
     "16": "docker.io/library/postgres:16.16-trixie",
     "17": "docker.io/library/postgres:17.12-trixie",
     "18": "docker.io/library/postgres:18.7-trixie",
+    "19": "docker.io/library/postgres:19.0-trixie",
 }
 
 DB_NAME = "pgdt_fixture"
@@ -162,9 +163,8 @@ TABLESPACE_DIR = "/var/lib/postgresql/fixture_tablespace"
 # over the schema's database, with its own flags -- see dump_flag_set.
 #
 # A flag-set value is normally a plain flags list (or a `Dumpall`, above). It
-# can also be a `(min_version, flags)` pair restricting the run to versions >=
-# min_version -- introduced for objects/stats: `--statistics` (TOC_PREFIX_STATS,
-# I18) is PG18+ only, and the routine matrix runs versions 13-18.
+# can also be a [`Majors`], a flag set run only at the majors it names:
+# `--statistics` (TOC_PREFIX_STATS, I18) is PG18+ only.
 #
 # A third shape is a **session-setting variant**, [`Setting`]: a plain `pg_dump`
 # run while the schema's database carries one setting `pg_dump` does not pin
@@ -226,6 +226,23 @@ class Archive:
 
 FlagSet = list[str] | Dumpall | Setting | Archive
 
+
+@dataclass(frozen=True)
+class Majors:
+    """A flag set run only at some majors: not before `first` nor after
+    `last`, whichever is stated, as an option or a setting has a first major
+    or a last one."""
+
+    flags: FlagSet
+    first: str | None = None
+    last: str | None = None
+
+    def at(self, major: str) -> bool:
+        return (self.first is None or int(major) >= int(self.first)) and (
+            self.last is None or int(major) <= int(self.last)
+        )
+
+
 # The `INSERT` shapes `pg_dump` writes a table's data in, run by every schema
 # a `COPY` dump of which is the reference its runs read against: one row a
 # statement, its columns named, two rows a statement (and a last statement
@@ -252,23 +269,23 @@ ARCHIVE_FLAG_SETS: dict[str, Archive] = {
     "directory": Archive("default", format="directory"),
     "tar": Archive("default", format="tar"),
 }
-CONTAINER_FLAG_SETS: dict[str, Archive | tuple[str, Archive]] = {
+CONTAINER_FLAG_SETS: dict[str, Archive | Majors] = {
     "custom-uncompressed": Archive("default", ("--compress=0",)),
-    "custom-lz4": ("16", Archive("default", ("--compress=lz4",))),
-    "custom-zstd": ("16", Archive("default", ("--compress=zstd",))),
+    "custom-lz4": Majors(Archive("default", ("--compress=lz4",)), first="16"),
+    "custom-zstd": Majors(Archive("default", ("--compress=zstd",)), first="16"),
     "custom-pipe": Archive("default", piped=True),
     "custom-cut": Archive("default", piped=True, cut=True),
     "custom-inserts": Archive("inserts", ("--inserts",)),
     "custom-data-only": Archive("data-only", ("--data-only",)),
     "custom-schema-only": Archive("schema-only", ("--schema-only",)),
     "directory-uncompressed": Archive("default", ("--compress=0",), "directory"),
-    "directory-lz4": ("16", Archive("default", ("--compress=lz4",), "directory")),
-    "directory-zstd": ("16", Archive("default", ("--compress=zstd",), "directory")),
+    "directory-lz4": Majors(Archive("default", ("--compress=lz4",), "directory"), first="16"),
+    "directory-zstd": Majors(Archive("default", ("--compress=zstd",), "directory"), first="16"),
     "directory-inserts": Archive("inserts", ("--inserts",), "directory"),
     "tar-inserts": Archive("inserts", ("--inserts",), "tar"),
 }
 
-SCHEMAS: dict[str, dict[str, FlagSet | tuple[str, FlagSet]]] = {
+SCHEMAS: dict[str, dict[str, FlagSet | Majors]] = {
     "edge_cases": {
         "default": [],
         **ARCHIVE_FLAG_SETS,
@@ -290,12 +307,12 @@ SCHEMAS: dict[str, dict[str, FlagSet | tuple[str, FlagSet]]] = {
         "compress": ["--compress=6"],
         # The same as one lz4 frame, `compress-lz4.sql.lz4`: what the lz4
         # source reads, a method `pg_dump` takes from 16.
-        "compress-lz4": ("16", ["--compress=lz4"]),
+        "compress-lz4": Majors(["--compress=lz4"], first="16"),
         # And as one zstd frame, at the default level and in long mode, whose
         # window is the widest `pg_dump` declares: `compress-zstd.sql.zst`
         # and `compress-zstd-long.sql.zst`.
-        "compress-zstd": ("16", ["--compress=zstd"]),
-        "compress-zstd-long": ("16", ["--compress=zstd:long"]),
+        "compress-zstd": Majors(["--compress=zstd"], first="16"),
+        "compress-zstd-long": Majors(["--compress=zstd:long"], first="16"),
     },
     "types": {
         "default": [],
@@ -315,7 +332,7 @@ SCHEMAS: dict[str, dict[str, FlagSet | tuple[str, FlagSet]]] = {
         "default": [],
         **ARCHIVE_FLAG_SETS,
         "verbose": ["--verbose"],
-        "stats": ("18", ["--statistics"]),
+        "stats": Majors(["--statistics"], first="18"),
         # The foreign table's rows, which no other flag set dumps.
         "include-foreign-data": ["--include-foreign-data=objects_files"],
         # Every other `pg_dump` option that moves output bytes, each passed by
@@ -345,23 +362,23 @@ SCHEMAS: dict[str, dict[str, FlagSet | tuple[str, FlagSet]]] = {
             "--attribute-inserts",
         ],
         "sections": ["--section=pre-data", "--section=post-data", "--restrict-key=pgdtfixture"],
-        "extension": ("14", ["--extension=file_fdw", "--no-toast-compression"]),
-        "no-table-access-method": ("15", ["--schema=objects", "--no-table-access-method"]),
-        "large-objects": (
-            "16",
+        "extension": Majors(["--extension=file_fdw", "--no-toast-compression"], first="14"),
+        "no-table-access-method": Majors(["--schema=objects", "--no-table-access-method"], first="15"),
+        "large-objects": Majors(
             [
                 "--schema=objects",
                 "--large-objects",
                 "--exclude-table-and-children=objects.events",
                 "--exclude-table-data-and-children=objects.orders",
             ],
+            first="16",
         ),
-        "table-and-children": ("16", ["--table-and-children=objects.events", "--no-large-objects"]),
+        "table-and-children": Majors(["--table-and-children=objects.events", "--no-large-objects"], first="16"),
         # The filter file is written by the schema's own script.
-        "filter": ("17", ["--filter=/tmp/objects_filter.txt", "--exclude-extension=postgres_fdw"]),
-        "no-data": ("18", ["--no-data", "--no-policies", "--no-statistics", "--sequence-data"]),
-        "no-schema": ("18", ["--no-schema"]),
-        "statistics-only": ("18", ["--statistics-only"]),
+        "filter": Majors(["--filter=/tmp/objects_filter.txt", "--exclude-extension=postgres_fdw"], first="17"),
+        "no-data": Majors(["--no-data", "--no-policies", "--no-statistics", "--sequence-data"], first="18"),
+        "no-schema": Majors(["--no-schema"], first="18"),
+        "statistics-only": Majors(["--statistics-only"], first="18"),
         **INSERT_FLAG_SETS,
     },
     # A literal of `pg_dump`'s emitters no other schema reaches
@@ -376,8 +393,8 @@ SCHEMAS: dict[str, dict[str, FlagSet | tuple[str, FlagSet]]] = {
         "data-only": ["--data-only", "--disable-triggers", "--superuser=postgres"],
         # `_doSetFixedOutputState`'s `escape_string_warning`, and every string
         # literal written as `appendStringLiteralAH` writes one without
-        # standard strings (I50).
-        "standard-conforming-strings-off": Setting("standard_conforming_strings", "off"),
+        # standard strings (I50). A server from 19 on refuses the setting.
+        "standard-conforming-strings-off": Majors(Setting("standard_conforming_strings", "off"), last="18"),
         "dumpall": Dumpall(),
         "dumpall-clean": Dumpall(("--clean", "--if-exists", "--exclude-database=postgres")),
         "dumpall-binary-upgrade": Dumpall(("--binary-upgrade",)),
@@ -416,19 +433,17 @@ SCHEMAS: dict[str, dict[str, FlagSet | tuple[str, FlagSet]]] = {
         "dumpall-globals-only": Dumpall(("--globals-only", "--verbose")),
         "dumpall-roles-only": Dumpall(("--roles-only",)),
         "dumpall-tablespaces-only": Dumpall(("--tablespaces-only",)),
-        "dumpall-no-toast-compression": ("14", Dumpall(("--schema-only", "--no-toast-compression"))),
-        "dumpall-no-table-access-method": (
-            "15",
-            Dumpall(("--schema-only", "--no-table-access-method")),
+        "dumpall-no-toast-compression": Majors(Dumpall(("--schema-only", "--no-toast-compression")), first="14"),
+        "dumpall-no-table-access-method": Majors(
+            Dumpall(("--schema-only", "--no-table-access-method")), first="15"
         ),
         # The filter file is written by the schema's own script.
-        "dumpall-filter": ("17", Dumpall(("--filter=/tmp/emitters_dumpall_filter.txt",))),
-        "dumpall-no-data": (
-            "18",
-            Dumpall(("--no-data", "--no-policies", "--no-statistics", "--sequence-data")),
+        "dumpall-filter": Majors(Dumpall(("--filter=/tmp/emitters_dumpall_filter.txt",)), first="17"),
+        "dumpall-no-data": Majors(
+            Dumpall(("--no-data", "--no-policies", "--no-statistics", "--sequence-data")), first="18"
         ),
-        "dumpall-statistics": ("18", Dumpall(("--no-schema", "--statistics"))),
-        "dumpall-statistics-only": ("18", Dumpall(("--statistics-only",))),
+        "dumpall-statistics": Majors(Dumpall(("--no-schema", "--statistics")), first="18"),
+        "dumpall-statistics-only": Majors(Dumpall(("--statistics-only",)), first="18"),
         **INSERT_FLAG_SETS,
     },
     # decisions.md's "D48": the one shape where a single `COPY <name>` header
@@ -1244,20 +1259,18 @@ def flag_sets(
     schema: str, version: str, only: frozenset[str] | None = None
 ) -> list[tuple[str, FlagSet]]:
     """The flag sets `schema` runs at `version`, each by name: every one but
-    those whose minimum major is above it, and with `only`, those it names.
+    a [`Majors`] not run there, and with `only`, those it names.
     The archives come last, each being held to its twin as it is written
     ([`dump_archive`])."""
     sets = []
     for flag_name, flag_spec in SCHEMAS[schema].items():
         if only is not None and flag_name not in only:
             continue
-        if isinstance(flag_spec, tuple):
-            min_version, flags = flag_spec
-            if int(version) < int(min_version):
+        if isinstance(flag_spec, Majors):
+            if not flag_spec.at(version):
                 continue
-        else:
-            flags = flag_spec
-        sets.append((flag_name, flags))
+            flag_spec = flag_spec.flags
+        sets.append((flag_name, flag_spec))
     return sorted(sets, key=lambda named: isinstance(named[1], Archive))
 
 

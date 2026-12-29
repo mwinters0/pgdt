@@ -170,7 +170,7 @@ fn parses_a_range_type() {
     );
 }
 
-/// PG14+ real output (`fixtures/{14..18}/types/default.sql`): multi-line
+/// PG14+ real output (`fixtures/{14..19}/types/default.sql`): multi-line
 /// body, multi-word subtype, and the `multirange_type_name` parameter
 /// naming the auto-created companion type nothing else in the dump ever
 /// declares (I10).
