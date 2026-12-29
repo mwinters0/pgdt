@@ -183,9 +183,9 @@ pub enum Placed {
     Over,
     /// Not known yet, the pass decoding it now.
     Coming,
-    /// Not known, and the pass is decoding nothing: its readers have yet to come
-    /// for what it filed, it has failed there, or its run no longer affords it a
-    /// thread. With no reader out, only a read of it goes on.
+    /// Not known, and the pass is decoding nothing: no read has begun it, its
+    /// readers have yet to come for what it filed, it has failed there, or its run
+    /// no longer affords it a thread. With no reader out, only a read of it goes on.
     Resting,
 }
 

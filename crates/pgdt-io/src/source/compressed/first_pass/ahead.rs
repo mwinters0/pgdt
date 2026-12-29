@@ -119,8 +119,8 @@ impl<C: PassCodec> Shared<C> {
     /// Have the parcel beginning at `at`, past every one filed, filed where the
     /// pass runs ahead: by its driver where that is running, and by this read
     /// where not. `true` where the read is to look again, and `false` where it is
-    /// to decode for itself; what stopped the frontier is the error of the first
-    /// read to come to it.
+    /// to decode for itself; what stopped the frontier is the error of each read to
+    /// come to it.
     fn file_for(
         self: &Arc<Self>,
         stream: &Arc<dyn Positioned>,
@@ -165,7 +165,7 @@ impl<C: PassCodec> Shared<C> {
 
     /// Decode the parcel beginning where the frontier stands under the locked
     /// `pass`, and file it, handing over where the stream ends: what stops it is
-    /// kept for the read that comes to it, past what was decoded before.
+    /// kept for each read that comes to it, past what was decoded before.
     fn file_next(
         &self,
         pass: &mut Pass<C>,
@@ -253,7 +253,7 @@ impl<C: PassCodec> Shared<C> {
 
     /// How many readers scan the text it decodes, among the passes running.
     fn readers(&self) -> usize {
-        self.holdings.scanned_by().div_ceil(self.holdings.passes().max(1)).max(1)
+        self.holdings.scanned_each(self.holdings.passes().max(1))
     }
 
     /// Whether a parcel more is to be filed ahead of the readers.
@@ -288,19 +288,17 @@ impl<C: PassCodec> Shared<C> {
     /// ([`Shared::open_memory`]), and holds its parcels inside those of the
     /// threads it keeps busy, its reader's among them, its tasks taking the rest.
     pub(super) fn runs_ahead(&self) -> Option<usize> {
-        let scanning = self.holdings.scanned_by();
-        if scanning == 0 || self.is_fetched() {
+        let passes = self.holdings.passes().max(1);
+        let ahead = self.filing(self.budget.pool.slot_bytes());
+        if self.is_fetched() {
             return None;
         }
-        let together = self.holdings.together();
-        let passes = self.holdings.passes().max(1);
-        let spare = together.jobs().checked_sub(scanning)? / passes;
-        let tasks = spare.checked_sub(1)?;
-        let budget = together.memory_bytes()?;
-        let ahead = self.filing(self.budget.pool.slot_bytes());
         if !self.sizing.runs_tasks() {
-            return (ahead.at(self.readers() + 1) <= budget / passes as u64).then_some(0);
+            return self.holdings.decodes_ahead(ahead, passes).then_some(0);
         }
+        let spare = self.holdings.spare_threads(passes)?;
+        let together = self.holdings.together();
+        let (tasks, budget) = (spare.checked_sub(1)?, together.memory_bytes()?);
         let billed = budget / together.jobs() as u64 * (spare as u64 + 1);
         let left = billed.checked_sub(ahead.at(2))?;
         let held = left

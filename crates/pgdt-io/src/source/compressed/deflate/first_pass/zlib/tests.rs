@@ -116,8 +116,9 @@ async fn a_pass_fails_where_the_stream_does() {
             assert_eq!(super::super::super::ends_inside(&error), inside, "{what}: {error}");
             assert_eq!(pass.read_at_most(0, 10).await.unwrap()[..], payload[..10], "{what}");
             let end = payload.len() as u64;
-            let after = pass.read_at_most(end, 10).await.expect_err(what).to_string();
-            assert!(after.contains("does not continue past a failure"), "{what}: {after}");
+            let after = pass.read_at_most(end, 10).await.expect_err(what);
+            assert_eq!(after.to_string(), error.to_string(), "{what}");
+            assert_eq!(super::super::super::ends_inside(&after), inside, "{what}: {after}");
         }
     }
 }

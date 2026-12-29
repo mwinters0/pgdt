@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
-use crate::parallelism::Parallelism;
+use crate::parallelism::{Parallelism, WorkerMemory};
 
 use super::compressed::parcels::DecodeBudget;
 use super::pool::BufferPool;
@@ -192,6 +192,30 @@ impl Holdings {
     /// How many readers scan rows so now.
     pub(in crate::source) fn scanned_by(&self) -> usize {
         self.owned.scanning.load(Ordering::Relaxed)
+    }
+
+    /// How many readers scan the text each of `passes` first passes decodes.
+    pub(in crate::source) fn scanned_each(&self, passes: usize) -> usize {
+        self.scanned_by().div_ceil(passes).max(1)
+    }
+
+    /// How many threads the runs registered count beside their readers scanning
+    /// rows, for each of `passes` first passes, `None` where none scans.
+    pub(in crate::source) fn spare_threads(&self, passes: usize) -> Option<usize> {
+        let scanning = self.scanned_by();
+        (scanning > 0).then(|| self.together().jobs().saturating_sub(scanning) / passes)
+    }
+
+    /// **Whether a first pass of one decode goes ahead of its readers**, `passes`
+    /// running over this owner, it among them: rows are scanned, a thread is spare
+    /// beside those scanning them, and its share of the budget holds `bill`, what
+    /// it and its readers hold then ([`WorkerMemory::filing`];
+    /// `docs/design/decisions.md`, "D295", "D344"). Asked by the pass, and ahead
+    /// of one begun over an archive's entry ("D345").
+    pub(in crate::source) fn decodes_ahead(&self, bill: WorkerMemory, passes: usize) -> bool {
+        let budget = self.together().memory_bytes().map(|budget| budget / passes as u64);
+        self.spare_threads(passes).is_some_and(|spare| spare > 0)
+            && budget.is_some_and(|budget| bill.at(self.scanned_each(passes) + 1) <= budget)
     }
 
     /// How many first passes run over this owner now.

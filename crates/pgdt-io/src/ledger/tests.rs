@@ -462,6 +462,9 @@ fn parking_leaves_a_pass_and_one_reader() {
     assert_eq!(falls(4, filing), [0, 11, 22, 22]);
     assert_eq!(falls(2, filing), [0, 0]);
     assert_eq!(falls(3, WorkerMemory::one_pass(50, 1)), [0, 1, 1]);
+    let gives = |memory| Terms::of(Parallelism::workers(4, 1000), Some(memory), 0).passes;
+    assert!(!gives(filing) && !gives(WorkerMemory::one_pass(50, 1)));
+    assert!(gives(WorkerMemory::per_worker(50)), "a replay's reader gives back its own");
 }
 
 /// **What parking gives back is the carve's fall**: each reader's term
@@ -471,7 +474,7 @@ fn parking_leaves_a_pass_and_one_reader() {
 #[test]
 fn parking_gives_back_the_budget_s_fall() {
     let memory = Some(WorkerMemory::per_worker(100));
-    let terms = |falls: Vec<u64>, batch| Terms { falls, batch };
+    let terms = |falls: Vec<u64>, batch| Terms { falls, batch, passes: true };
     assert_eq!(Terms::of(Parallelism::workers(3, 300), memory, 0), terms(vec![0, 100, 200], 0));
     assert_eq!(Terms::of(Parallelism::workers(3, 300), None, 50), Terms::default());
     assert_eq!(Terms::of(Parallelism::workers(4, 200), memory, 0), terms(vec![0, 0, 0, 100], 0));

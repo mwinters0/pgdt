@@ -234,6 +234,12 @@ impl WorkerMemory {
         self.at(workers.saturating_sub(parked).max(fewest))
     }
 
+    /// **Whether it bills one first pass whatever the count**, which no reader's
+    /// park gives back ([`Self::past_parks`]), rather than one a reader or none.
+    pub(crate) const fn bills_one_pass(self) -> bool {
+        !self.pass.is_none()
+    }
+
     /// Whether this source states no cost at all, which is the declining
     /// default: such a source is bounded by the caller's own count and by
     /// nothing here.

@@ -522,7 +522,7 @@ impl Holder {
     /// (`docs/design/decisions.md`, "D163").
     pub async fn park(&mut self, source: &OwnedSource, kept: u64) {
         let Some(shared) = self.ledger.shared.clone() else { return };
-        let _parked = ParkedReader::park(source);
+        let _parked = ParkedReader::giving(source, shared.limits.terms.passes);
         let mut parking = Parking { shared: &shared, id: self.id, kept };
         poll_fn(|cx| parking.poll(cx)).await;
     }

@@ -285,6 +285,8 @@ mod parsed;
 mod pool;
 mod reframed;
 mod refused;
+#[cfg(feature = "mapping")]
+mod widened;
 pub use answers::{Answer, Answers, Reading, answers, answers_path};
 #[cfg(feature = "mapping")]
 pub use eager::{Oracle, backfill_block, build_index, build_map};
@@ -299,6 +301,8 @@ pub use reframed::{
 pub use refused::{REFUSED_FIELDS, RefusedField, refused_field};
 #[cfg(feature = "mapping")]
 pub use refused::{past_refused, sweep_request};
+#[cfg(feature = "mapping")]
+pub use widened::{WIDE_TABLE, WideStored, wide_archive};
 
 /// Remove the cache at `cache`, the map beside it while no parse has finished
 /// among it, where there is either: one left alone is refused.

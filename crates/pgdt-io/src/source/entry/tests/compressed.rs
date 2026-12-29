@@ -206,8 +206,8 @@ async fn a_read_of_an_entry_read_before_enters_at_its_rows() {
 }
 
 /// **A read stopped inside an entry keeps nothing of it**, neither index nor
-/// places: its last reader's reads over, or parked, the next read begins at the
-/// entry's start and finds both.
+/// places: its last reader's reads over, or one parked that gives back a pass of
+/// its own, the next read begins at the entry's start and finds both.
 #[tokio::test]
 async fn a_read_stopped_short_leaves_no_places() {
     let plain = plaintext(WIDE);
@@ -223,7 +223,7 @@ async fn a_read_stopped_short_leaves_no_places() {
             assert!(half[..] == plain[..WIDE / 2], "{codec:?}");
             assert_eq!(archive.holdings().passes(), 1, "{codec:?}");
             match parked {
-                true => drop(ParkedReader::park(&own)),
+                true => drop(ParkedReader::giving(&own, true)),
                 false => drop(reading),
             }
             assert_eq!(archive.holdings().passes(), 0, "{codec:?}, {parked}");

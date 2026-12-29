@@ -428,9 +428,9 @@ one nowhere to start decompressing until the pass has been there, and with no
 rows, `--jobs 2` lets it decompress ahead of the scan, if the memory allowance
 holds the text it keeps ready, and each worker past the second scans beside the
 first, until the parse takes about as long as decompressing alone would. A table's
-`COPY` data in a `--format=tar` archive compressed whole is read so too, its
-`INSERT` data by one reader. A compressed table's data in a custom or directory
-archive stays one reader's, decompressed ahead of it from `--jobs 2`:
+`COPY` data is read so too in a `--format=tar` archive compressed whole, and,
+compressed, in a custom archive or a directory one's `.zst` or `.lz4` file. Its
+`INSERT` data, and a directory's `.gz` file, are read by one reader:
 
 ```
 $ pgdt parse --source mydump.sql.zst

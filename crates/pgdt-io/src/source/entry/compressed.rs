@@ -7,7 +7,7 @@ use std::future::Future;
 use std::io::{Error as IoError, ErrorKind};
 use std::ops::Range;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
 use bytes::Bytes;
 use tokio::runtime::Handle;
@@ -17,7 +17,7 @@ use pgdt_core::{ArchiveRefusal, ChunkPlace, EntryName, Error, Result};
 
 use crate::ledger::RunFloor;
 use crate::parallelism::{RowWork, WorkerMemory};
-use crate::partition::Partitioning;
+use crate::partition::{PartitionRead, Partitioning, Placing, RetainedUnit};
 
 use super::super::compressed::{CompressedFileSource, HeldIn, Named, ends_inside};
 use super::super::holdings::{EntryCharge, Holdings, OwnedSource, Readers};
@@ -29,6 +29,10 @@ use super::super::{
 };
 use super::chunks::ChunkedStream;
 use super::walk::FRAMED_READ;
+
+mod cuts;
+
+use self::cuts::Cuts;
 
 impl HeldIn {
     /// What a reader running a first pass over an entry is charged
@@ -56,15 +60,19 @@ const TAIL: usize = 64;
 /// end they are read by a first pass over its stream, begun at the first of
 /// them, and from then on by the index that pass filed with the dump, or a
 /// cache's, through the compressed source a compressed dump is read by. So a
-/// read of one indexed enters at its rows and is split among readers.
+/// read of one indexed enters at its rows, and either is split among readers.
 ///
 /// **Every read of its stream is a positioned one, whatever it is stored in**,
 /// the bytes in a custom archive's chunks found by the places a pass kept
 /// (`ChunkedStream`).
 ///
 /// **A pass's index is the dump's only once it is whole**: one left short of
-/// the entry's end, its last reader's reading over or parked, is dropped with
-/// the index it was building, and the next read begins another.
+/// the entry's end is dropped with the index it was building, and the next read
+/// begins another. It is dropped as the last run reading the entry ends, or as a
+/// reader parks whose ledger lends its memory: a replay's, billed a pass of its
+/// own, or any of a gzip file, billed a task a worker. **One that failed is kept
+/// while a run reads the entry**, refusing each read come to where it stopped
+/// with what stopped it.
 ///
 /// **What the archive's readers are is the archive's**: what one is
 /// recommended and charged, and what a run tells it. A test holds it to
@@ -89,7 +97,7 @@ struct Reading {
     /// The source over its index, once the dump holds one.
     indexed: OnceLock<CompressedFileSource>,
     passing: Mutex<Passing>,
-    /// The readers reading it, whose last's end drops a pass short of the
+    /// The runs reading it, whose last's end drops a pass short of the
     /// entry's.
     seats: Seats,
 }
@@ -100,6 +108,10 @@ struct Passing {
     pass: Option<Arc<dyn ByteRangeSource>>,
     /// The run's floor, where it has a limit.
     floor: Option<RunFloor>,
+    /// How far a fold over the entry has come, while there is one.
+    folded: Option<u64>,
+    /// The cuts leaders asked for before one began, which it is to place.
+    asked: Vec<Weak<Cuts>>,
     /// The entry's last bytes and where they begin, a pass over whose last read
     /// held them: what a reader of every row reads next, to where the entry's
     /// checks are (`pgdt_dump`'s `read_out`), without decoding their parcel
@@ -229,11 +241,22 @@ impl Reading {
         }))
     }
 
-    /// The pass over it, begun where none runs.
-    fn pass(&self) -> Result<Arc<dyn ByteRangeSource>> {
+    /// Whether a pass over it runs tasks ahead of its frontier, each worker billed
+    /// one: a gzip file's.
+    fn runs_tasks(&self) -> bool {
+        self.codec == EntryCodec::Gzip && self.held() == HeldIn::File
+    }
+
+    /// The pass over it, begun where none runs, `None` where the dump holds its
+    /// index: one handing over between a read's finding none and its asking here
+    /// leaves it.
+    fn pass(&self) -> Result<Option<Arc<dyn ByteRangeSource>>> {
         let mut passing = self.passing();
         if let Some(pass) = &passing.pass {
-            return Ok(Arc::clone(pass));
+            return Ok(Some(Arc::clone(pass)));
+        }
+        if self.indexed().is_some() {
+            return Ok(None);
         }
         let spacing = self.holdings.dump().windows().spacing().get();
         let named = Named::entry(self.origin.clone(), Arc::clone(&self.name), spacing);
@@ -244,7 +267,37 @@ impl Reading {
         }
         let pass = self.codec.first_pass(self.held(), named, stream, &self.holdings, decoder)?;
         pass.hint_floor(passing.floor.clone());
-        Ok(Arc::clone(passing.pass.insert(pass)))
+        if passing.folded.is_some() {
+            pass.hint_folded(passing.folded);
+        }
+        for cuts in passing.asked.drain(..).filter_map(|cuts| cuts.upgrade()) {
+            cuts.placed_by(&*pass);
+        }
+        Ok(Some(Arc::clone(passing.pass.insert(pass))))
+    }
+
+    /// A leader's cuts of `range`, placed by the pass over it, or by the one a read
+    /// begins.
+    fn cuts(&self, range: Range<u64>, chunk: usize, budget: u64) -> Arc<Cuts> {
+        let cuts = Arc::new(Cuts::of(range, chunk, budget));
+        let mut passing = self.passing();
+        match &passing.pass {
+            Some(pass) => cuts.placed_by(&**pass),
+            None => {
+                passing.asked.retain(|asked| asked.strong_count() > 0);
+                passing.asked.push(Arc::downgrade(&cuts));
+            }
+        }
+        cuts
+    }
+
+    /// **Whether a pass over it goes ahead of its readers**, holding `bill` with
+    /// them ([`Holdings::decodes_ahead`]): one running, or one a first read begins.
+    /// One handing over as this is asked is counted no longer.
+    fn decodes_ahead(&self, bill: WorkerMemory) -> bool {
+        let running = self.passing().pass.is_some();
+        let passes = self.holdings.passes() + usize::from(!running);
+        self.holdings.decodes_ahead(bill, passes.max(1))
     }
 
     /// Up to `len` bytes at `offset`, on the calling thread, a pass's tasks
@@ -253,13 +306,14 @@ impl Reading {
         // Where a pass finds the runtime its tasks run on, and a stream one its
         // archive's reads are awaited on.
         let _entered = runtime.map(Handle::enter);
-        if let Some(indexed) = self.indexed() {
+        let pass = if self.indexed().is_some() { None } else { self.pass()? };
+        let Some(pass) = pass else {
             if let Some(held) = self.passing().tail_from(offset, len) {
                 return Ok(held);
             }
+            let indexed = self.indexed().expect("an entry no pass is begun over is indexed");
             return blocking(indexed).read_at_most(offset, len);
-        }
-        let pass = self.pass()?;
+        };
         let read = blocking(&*pass).read_at_most(offset, len);
         match &read {
             Ok(read) => {
@@ -269,8 +323,10 @@ impl Reading {
                     self.passing().over(offset, read, indexed.plaintext_size());
                 }
             }
-            // One that failed does not go on: the next read begins again.
-            Err(_) => self.drop_pass(),
+            // With no run reading it, nobody comes to where it stopped: the next
+            // read begins again.
+            Err(_) if self.seats.reading() == 0 => self.drop_pass(),
+            Err(_) => {}
         }
         read
     }
@@ -343,8 +399,8 @@ impl Readers for Reading {
         });
     }
 
-    fn park(&self, parked: bool) {
-        if parked {
+    fn park(&self, pass: bool) {
+        if pass || self.runs_tasks() {
             self.drop_pass();
         }
     }
@@ -434,20 +490,37 @@ impl ByteRangeSource for CompressedEntry {
         Some(Arc::new(self.read(Handle::try_current().ok())))
     }
 
-    /// Open until the dump holds its index, which states it.
+    /// The indexed source's, and until there is one its pass's, open until that
+    /// meets the end; at nothing where none runs.
     fn extent(&self) -> Pin<Box<dyn Future<Output = Result<Extent>> + Send + '_>> {
-        match self.entry.indexed() {
-            Some(indexed) => indexed.extent(),
-            None => Box::pin(std::future::ready(Ok(Extent::Open { at_least: 0 }))),
-        }
+        Box::pin(async move {
+            let pass = self.entry.passing().pass.clone();
+            match (self.entry.indexed(), pass) {
+                (Some(indexed), _) => indexed.extent().await,
+                (None, Some(pass)) => pass.extent().await,
+                (None, None) => Ok(Extent::Open { at_least: 0 }),
+            }
+        })
     }
 
-    /// The indexed source's, and until there is one a single partition, all of
-    /// it one reader's, each more passing over it from its start, priced as the
-    /// archive's reader is.
+    /// The indexed source's. **Until there is one, where its pass places a
+    /// leader's pieces**, a run reading it and a pass of one decode going ahead of
+    /// its readers (`Cuts`; `docs/design/decisions.md`, "D345"): asking begins no
+    /// pass, the first piece's read does, a plan asking as much of an entry it may
+    /// never read ("D7"). Elsewhere a single partition, all of it one reader's,
+    /// each more passing over it from its start, priced as the archive's reader is.
     fn partitions(&self, range: Range<u64>, chunk: usize, budget: u64) -> Partitioning {
         if let Some(indexed) = self.entry.indexed() {
             return indexed.partitions(range, self.read_into(chunk), budget);
+        }
+        let bill = self.entry.holdings.dump().entry_filing(chunk);
+        let read = self.entry.seats.reading() > 0 && !self.entry.runs_tasks();
+        if read && self.entry.decodes_ahead(bill) {
+            return Partitioning::at(Vec::new(), 0)
+                .costing(bill)
+                .retaining(RetainedUnit::Partition)
+                .reading(PartitionRead::Whole { starts: Arc::default() })
+                .placed_by(Placing::of(self.entry.cuts(range, chunk, budget)));
         }
         let memory = self.archive.default_worker_memory(chunk, RowWork::Replayed);
         Partitioning::single(0).costing(memory.unwrap_or_default()).by_one_reader()
@@ -481,9 +554,19 @@ impl ByteRangeSource for CompressedEntry {
         self.archive.hint_cancellation(cancel);
     }
 
-    /// The indexed source's, which alone is cut among readers.
+    /// The indexed source's, and until there is one its pass's, one begun after the
+    /// fold among them.
     fn hint_folded(&self, through: Option<u64>) {
-        self.entry.indexed().into_iter().for_each(|indexed| indexed.hint_folded(through));
+        let pass = {
+            let mut passing = self.entry.passing();
+            passing.folded = through;
+            passing.pass.clone()
+        };
+        match (self.entry.indexed(), pass) {
+            (Some(indexed), _) => indexed.hint_folded(through),
+            (None, Some(pass)) => pass.hint_folded(through),
+            (None, None) => {}
+        }
     }
 
     /// Its own, and its archive's: the check of the pallet a read left its

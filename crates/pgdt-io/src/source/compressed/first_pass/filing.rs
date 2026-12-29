@@ -5,7 +5,7 @@
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use bytes::Bytes;
-use pgdt_core::Error;
+use pgdt_core::{Error, internal::Repeated};
 use tokio::sync::Notify;
 
 use crate::source::compressed::parcels::OpenParcels;
@@ -115,7 +115,7 @@ pub(super) struct Ahead {
 pub(super) struct Driver {
     pub(super) run: Run,
     /// What stopped it ([`Driver::refusal`]).
-    refused: Option<Refused>,
+    refused: Option<Repeated>,
     /// Whether the pass's source is gone.
     pub(super) over: bool,
 }
@@ -162,29 +162,10 @@ impl Ahead {
     }
 }
 
-/// What stopped a pass's decode: the error as it was met, for the first read to
-/// come to it, and what a later one is told, that first being perhaps a piece's
-/// read past the end of its block, which nobody hears.
-struct Refused {
-    met: Option<Error>,
-    again: Option<Again>,
-}
-
-/// An error of the two kinds a decode is stopped by, said once more.
-enum Again {
-    Codec { codec: &'static str, said: String },
-    Io { kind: std::io::ErrorKind, said: String },
-}
-
 impl Driver {
     /// `error` stopped the decode.
     pub(super) fn refuse(&mut self, error: Error) {
-        let again = match &error {
-            Error::Codec { codec, cause } => Some(Again::Codec { codec, said: cause.to_string() }),
-            Error::Io(cause) => Some(Again::Io { kind: cause.kind(), said: cause.to_string() }),
-            _ => None,
-        };
-        self.refused = Some(Refused { met: Some(error), again });
+        self.refused = Some(Repeated::of(error));
     }
 
     /// Whether the decode was stopped, by an error or with its source.
@@ -192,18 +173,10 @@ impl Driver {
         self.refused.is_some() || self.over
     }
 
-    /// What stopped it, for a read come to where it did, the text before it
-    /// filed and read first: `None` where nothing has, or where it is said to
-    /// one read alone, which the pass then refuses as it does any past a failure.
-    pub(super) fn refusal(&mut self) -> Option<Error> {
-        let refused = self.refused.as_mut()?;
-        refused.met.take().or_else(|| {
-            Some(match refused.again.as_ref()? {
-                Again::Codec { codec, said } => {
-                    Error::codec(codec, std::io::Error::other(said.clone()))
-                }
-                Again::Io { kind, said } => Error::Io(std::io::Error::new(*kind, said.clone())),
-            })
-        })
+    /// What stopped it, for each read come to where it did, the text before it
+    /// filed and read first: the first is perhaps a piece's read past the end of
+    /// its block, which nobody hears.
+    pub(super) fn refusal(&self) -> Option<Error> {
+        self.refused.as_ref().map(Repeated::again)
     }
 }

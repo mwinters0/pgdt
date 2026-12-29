@@ -83,7 +83,8 @@ deflate, lz4, zstd or `.xz` block.
   file no cache has indexed is read through until it hands over to the arms,
   with the one pass it runs for every codec, over a trait gzip's, lz4's and zstd's
   adapters each answer (D326), its decode ahead of its readers, filed
-  in the parcel cache under the pass until the index is built (D295) and placing a leader's pieces (D345), the one download a fetched
+  in the parcel cache under the pass until the index is built (D295) and placing a leader's pieces (D345), an archive's
+  entry's asked for before its pass has begun, the one download a fetched
   file's frontier and tasks read, and where it keeps its windows, the file
   `open`'s caller offers or one of its own, read back beside a resumed index's.
   Recognition reads past a file's leading skippable frames to the magic
@@ -197,9 +198,10 @@ and polls it, and a whole file's hands it to a source whose wait is a request.
 The library's vocabulary of failure, and how a front end says it
 ([`decisions.md`](decisions.md), "D74", "D107").
 
-- **pgdt-core** — `error/`: every crate fails in it, and a dependency's
-  error is a cause it carries opaquely; an insufficient-memory refusal's
-  vocabulary and sentence beside it, read by every layer that refuses one.
+- **pgdt-core** — `error/`, `repeated/`: every crate fails in it, and a
+  dependency's error is a cause it carries opaquely; an insufficient-memory
+  refusal's vocabulary and sentence beside it, read by every layer that refuses
+  one; and one error told to each of several in its own kind.
 - **datafusion-pgdump** — `error.rs`: the provider's refusals, carrying
   what a front end needs to spell their remedies, and the `Spelling` a front
   end hands at construction, which every refusal of what it built carries
@@ -716,7 +718,7 @@ fixtures on, and the hand-written dumps
 ([`decisions.md`](decisions.md), "D68", "D69", "D293").
 
 - **pgdt-fixtures** — `lib.rs`, `refused.rs`, `parsed.rs`, `eager.rs`,
-  `answers.rs`, `pool.rs`, `reframed.rs`, `open_extent.rs`: a member only a dev-dependency reaches, so every crate's tests share one copy
+  `answers.rs`, `pool.rs`, `reframed.rs`, `widened.rs`, `open_extent.rs`: a member only a dev-dependency reaches, so every crate's tests share one copy
   with the graph one-way; the sweep's request builders, which name the
   statistics request, a fixture mapped beside its cache, the file whose end
   is not known, and the eager pass —

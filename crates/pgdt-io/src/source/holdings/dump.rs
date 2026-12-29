@@ -239,8 +239,20 @@ impl OpenedDump {
         }
         let read = charge.beside(chunk);
         let indexed = self.known.streams.entries().worker_memory(read as u64);
-        let parcel = parcel_slot(self.windows().spacing().get());
-        Some(charge.memory(read, parcel, work).most(indexed.unwrap_or_default()))
+        Some(charge.memory(read, self.entry_parcel(), work).most(indexed.unwrap_or_default()))
+    }
+
+    /// What a first pass of one decode over an entry holds going ahead of its
+    /// readers, each reading `chunk` bytes at a time, them among it
+    /// (`docs/design/decisions.md`, "D344").
+    pub(in crate::source) fn entry_filing(&self, chunk: usize) -> WorkerMemory {
+        let charge = self.entry_charge();
+        charge.filing(charge.beside(chunk) as u64, self.entry_parcel())
+    }
+
+    /// The slot a first pass over an entry decodes a parcel into.
+    fn entry_parcel(&self) -> u64 {
+        parcel_slot(self.windows().spacing().get())
     }
 
     /// **Tell how many chunks a first pass over each of `entries` is cut into**

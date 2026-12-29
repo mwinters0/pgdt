@@ -46,6 +46,10 @@ pub(crate) struct Terms {
     /// The span each reader's term holds for its batch: the most a parked
     /// reader's batch keeps takes off its credit.
     pub(super) batch: u64,
+    /// Whether a parked reader gives back a first pass of its own, as one of a
+    /// replay does: a mapping pass runs one for all its readers, and no park lends
+    /// it (`docs/design/decisions.md`, "D344").
+    pub(super) passes: bool,
 }
 
 impl Terms {
@@ -60,7 +64,7 @@ impl Terms {
         let (jobs, budget) = (parallelism.jobs(), parallelism.budget_bytes());
         let holds = |parked: usize| memory.past_parks(jobs, parked).min(budget);
         let falls = (0..jobs).map(|parked| holds(0) - holds(parked)).collect();
-        Self { falls, batch }
+        Self { falls, batch, passes: !memory.bills_one_pass() }
     }
 
     /// What `parked` readers are scheduled to give back.

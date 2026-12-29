@@ -38,7 +38,7 @@ impl EntryMethod {
     /// zlib one at the default level for gzip, an lz4 frame of 64 KiB linked
     /// blocks, a zstd one streamed, neither frame stating a size or a check
     /// (I112).
-    fn written(self, plain: Vec<u8>) -> Vec<u8> {
+    pub fn written(self, plain: Vec<u8>) -> Vec<u8> {
         match self {
             Self::None => plain,
             Self::Gzip => {

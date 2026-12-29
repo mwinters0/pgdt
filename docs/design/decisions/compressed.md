@@ -389,14 +389,14 @@ elsewhere, a scan no longer a small share: a zstd decode made much cheaper (D286
 
 ### D345 A stream still being indexed is cut as its pass files it, a parcel a piece, and the leader waits for the cut
 Where a first pass of one decode runs ahead (D295), its advice places a leader's pieces (`Placing`), each ending where
-the parcel it begins in does. The leader waits for the next beside the pieces out, on no thread. `N` workers seat `N -
-1` readers, the decode the other's (D344). A block's first piece reads what its leader read in step from a copy the pass
-keeps, the read its bill holds. A failed frontier answers what lies before it, and what stopped it to each read past, a
-piece dropped perhaps the first. Why: a parcel filed is decoded, so a cut inside a pallet costs none. Rejected: a method
-on the source, widening the read contract; pieces cut past what is filed, a reader held waiting each; the leader's text
-decoded again, its pallet with it for the check, a second decode unbilled. Left: a gzip file's, tasks and readers
-sharing its workers; an archive's entry (D333) or `INSERT` run. Code: `partition.rs`, `first_pass/ahead.rs`,
-`run_region`. Evidence: `tests/first_pass_ahead.rs`, `first_pass/tests/ahead.rs`.
+the parcel it begins in does; an archive's entry's is begun by a first piece, one read alone (D333). The leader waits
+for the next beside the pieces out, on no thread. `N` workers seat `N - 1` readers, the decode the other's (D344). A
+block's first piece reads what its leader read in step from a copy the pass keeps, the read its bill holds. A failed
+frontier answers what lies before it, and what stopped it to each read past, a piece dropped perhaps the first. Why: a
+parcel filed is decoded, so a cut inside a pallet costs none. Rejected: a method on the source; pieces cut past what is
+filed, a reader held waiting each; the leader's text decoded again, its pallet with it. Left: a gzip file's, tasks and
+readers sharing its workers; an archive's `INSERT` run. Code: `partition.rs`, `first_pass/ahead.rs`, `run_region`.
+Evidence: `tests/first_pass_ahead.rs`, `first_pass/tests/ahead.rs`.
 
 ### D296 Each codec's positioned read is a leaf crate of its own, its adapter the one production module of `pgdt-io` naming it
 `pgdt-zstd-seek` and `pgdt-lz4-seek` sit beside `pgdt-gzip-seek` and `pgdt-xz-seek` beneath `pgdt-io`, by D127's rule,

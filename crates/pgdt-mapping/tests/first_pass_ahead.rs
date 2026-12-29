@@ -3,7 +3,8 @@
 //! where it has a thread to spare, and in its scan's reads where it has not or a
 //! block is only mapped (`docs/design/decisions.md`, "D295"). **What it gathers
 //! several readers share** where the pass is one decode, each taking a parcel as
-//! the pass files it, and fail as one reader does.
+//! the pass files it, and fail as one reader does: of a dump, and of an archive's
+//! entry.
 
 use std::num::NonZeroU64;
 use std::path::Path;
@@ -11,12 +12,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use pgdt_dump::ReadOptions;
-use pgdt_dump::cache::{CacheMode, Opened};
+use pgdt_dump::cache::{CacheMode, Held, Opened};
+use pgdt_fixtures::{EntryMethod, WIDE_TABLE, WideStored, wide_archive};
 use pgdt_io::internal::{Told, zstd_first_pass_spaced};
 use pgdt_io::{Allowance, Arrangement, ArrangementRequest, Origin, RowWork, WaitPolicy};
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_mapping::{MapRun, map_file};
-use pgdt_model::PostgresInvalidValues;
+use pgdt_model::{EntryData, PostgresInvalidValues};
 use tokio_util::sync::CancellationToken;
 
 /// A `COPY` block and an `INSERT` run by turns, two of each, their text wide
@@ -220,6 +222,87 @@ async fn a_compressed_tar_s_members_are_shared() {
                 most = most.max(shared);
             }
             assert_eq!(most > 0, std::ptr::eq(request, &checked), "{suffix}: {most} shared");
+        }
+    }
+}
+
+/// Each way an archive's entry is stored that one decode reads forward.
+const ENTRIES: [WideStored; 5] = [
+    WideStored::Custom(EntryMethod::Gzip),
+    WideStored::Custom(EntryMethod::Lz4),
+    WideStored::Custom(EntryMethod::Zstd),
+    WideStored::Directory(".lz4"),
+    WideStored::Directory(".zst"),
+];
+
+/// **An archive's entry one decode reads forward is shared so too**, and mapped as
+/// one worker maps it: by three jobs up, where its rows are gathered. A
+/// directory's gzip file, whose pass is tasks, stays one reader's.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_archive_s_entry_is_shared() {
+    let gzip = [WideStored::Directory(".gz")];
+    for stored in ENTRIES.into_iter().chain(gzip) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = wide_archive(dir.path(), stored, 700_000, |stream| stream).await;
+        for request in [StatisticsRequest::DATA, StatisticsRequest::METADATA] {
+            let (serial, _, split) = parsed(&path, &CacheMode::DISABLED, 1, &request).await;
+            let serial = serial.unwrap().index;
+            assert_eq!(split, 0, "{stored:?}");
+            for jobs in [2, 3, 16] {
+                let what = format!("{stored:?} at {jobs}, {request:?}");
+                let (run, _, shared) = parsed(&path, &CacheMode::DISABLED, jobs, &request).await;
+                assert!(run.unwrap().index == serial, "{what}");
+                let shares = jobs > 2 && request == StatisticsRequest::DATA && stored != gzip[0];
+                assert_eq!(shared > 0, shares, "{what}: {shared} shared");
+            }
+        }
+    }
+}
+
+/// **What stops an archive's entry stops it alike at any count**, at any place in
+/// it: a custom one's fails the parse in one reader's words, and a directory's
+/// file cut short leaves its own table unread and maps every other.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_archive_s_entry_fails_alike_whatever_the_count() {
+    let request = StatisticsRequest::DATA;
+    for stored in ENTRIES {
+        for part in [2, 5, 9] {
+            for damaged in [false, true] {
+                let what = format!("{stored:?}, {part} tenths, damaged: {damaged}");
+                let dir = tempfile::tempdir().unwrap();
+                let path = wide_archive(dir.path(), stored, 700_000, |mut stream| {
+                    let at = stream.len() * part / 10;
+                    match damaged {
+                        true => stream[at..at + 4000].fill(0xFF),
+                        false => stream.truncate(at),
+                    }
+                    stream
+                });
+                let path = path.await;
+                let condemns = matches!(stored, WideStored::Directory(_)) && !damaged;
+                let said = async |jobs| {
+                    let mode = CacheMode::enabled(dir.path().join(format!("{jobs}.pgdt")));
+                    let (run, ..) = parsed(&path, &mode, jobs, &request).await;
+                    let error = run.expect_err(&what).to_string();
+                    let kept = match mode.open(&Origin::local(&path)).await.unwrap().cache {
+                        Held::Loaded(kept) if condemns => Some(kept.index),
+                        _ => None,
+                    };
+                    (error, kept)
+                };
+                let serial = said(1).await;
+                if condemns {
+                    let index = serial.1.as_ref().expect("it is kept");
+                    let entries = &index.archive.as_ref().unwrap().entries;
+                    let mut cut = entries.iter().filter(|entry| entry.data == EntryData::Cut);
+                    let named = cut.next().and_then(|entry| entry.name.table.as_deref());
+                    assert_eq!((named, cut.count()), (Some(WIDE_TABLE), 0), "{what}");
+                    assert!(serial.0.contains(WIDE_TABLE), "{what}: {}", serial.0);
+                }
+                for jobs in [2, 3, 16] {
+                    assert!(said(jobs).await == serial, "{what} at {jobs}");
+                }
+            }
         }
     }
 }

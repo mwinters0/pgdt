@@ -119,8 +119,8 @@ impl<C: PassCodec> FirstPass<C> {
     /// pulled stream's may be.
     ///
     /// **A file's index is the dump's from here on, as far as the pass has
-    /// got; an entry's only once the pass has read it whole**, a read stopped
-    /// inside one keeping nothing of it (`docs/design/decisions.md`, "D333").
+    /// got; an entry's only once the pass has read it whole**, one dropped
+    /// inside it keeping nothing of it (`docs/design/decisions.md`, "D333").
     pub(crate) fn over(
         named: Named,
         feed: Feed,

@@ -18,6 +18,7 @@ mod header;
 mod identifier;
 pub mod instrument;
 mod position;
+mod repeated;
 
 pub use amount::parse_bytes;
 pub use copy::{
@@ -64,5 +65,6 @@ pub mod internal {
     pub use crate::instrument::statistics::{
         StatisticsScope, growth_charged, statistics_account_updated,
     };
+    pub use crate::repeated::Repeated;
     pub use crate::{row_evaluated, timed};
 }

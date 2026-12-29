@@ -1,4 +1,6 @@
+use std::fmt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use thiserror::Error as ThisError;
 
@@ -879,11 +881,13 @@ impl Error {
 
     /// The cause an [`Error::Codec`] carries, as the type it is — what a
     /// caller telling one codec failure from another matches on, an
-    /// `pgdt_xz_seek::Error` for `.xz`.
+    /// `pgdt_xz_seek::Error` for `.xz` — one told to several readers
+    /// (`crate::repeated`) among them.
     pub fn codec_cause<E: std::error::Error + 'static>(&self) -> Option<&E> {
-        match self {
-            Error::Codec { cause, .. } => cause.downcast_ref(),
-            _ => None,
+        let Error::Codec { cause, .. } = self else { return None };
+        match cause.downcast_ref::<Shared>() {
+            Some(shared) => shared.0.codec_cause(),
+            None => cause.downcast_ref(),
         }
     }
 }
@@ -1121,6 +1125,33 @@ impl std::fmt::Display for RowEndingRefusal {
             Self::LiteralCarriageReturn => "literal carriage return found in data",
             Self::LiteralNewline => "literal newline found in data",
         })
+    }
+}
+
+/// The cause of an error raised to several (`crate::repeated`), which each holds:
+/// what its variant carries, or the error itself where it carries none.
+#[derive(Debug)]
+pub(crate) struct Shared(pub(crate) Arc<Error>);
+
+impl Shared {
+    fn cause(&self) -> &(dyn std::error::Error + 'static) {
+        match &*self.0 {
+            Error::Codec { cause, .. } | Error::Join(cause) => &**cause,
+            Error::Io(cause) | Error::File { cause, .. } => cause,
+            other => other,
+        }
+    }
+}
+
+impl fmt::Display for Shared {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self.cause(), f)
+    }
+}
+
+impl std::error::Error for Shared {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.cause().source()
     }
 }
 

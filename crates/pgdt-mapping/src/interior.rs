@@ -546,9 +546,9 @@ enum On<Ask> {
 /// **A stream still being indexed is cut as its pass places it**
 /// ([`pgdt_io::Placing`]), a piece the parcel it begins in: the fold waits, beside
 /// the pieces out, for the one its next begins in to be decoded, and so hands no
-/// reader text to wait for but its last line's. Where nothing is decoding it, the
-/// pass having failed there or lost its thread, a piece is one read, alone, whose
-/// reader decodes it or meets the failure.
+/// reader text to wait for but its last line's. Where nothing is decoding it, no
+/// read having begun the pass, or it having failed there or lost its thread, a
+/// piece is one read, alone, whose reader decodes it or meets the failure.
 ///
 /// **The piece past the width holds no reader's charge**: neither a parcel nor
 /// a decoder while it waits, its read being dropped before the next one, and

@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use flate2::write::GzEncoder;
 
 use super::*;
+use crate::partition::{Placed, Places as _};
 use crate::source::directory::CONTENTS_FILE;
 use crate::test_support::lz4_frame;
 use crate::{
@@ -246,7 +247,12 @@ async fn an_entry_s_pass_ends_ahead_of_its_reader() {
                 let read = entry.read_at_most(from as u64, len).await.unwrap();
                 assert!(read[..] == plain[from..(from + len).min(WIDE)], "{what}: at {from}");
                 let started = std::time::Instant::now();
-                while gathers && from > near && archive.dump().compression_indexes().is_empty() {
+                // The pass's thread files the index, and then is counted no more.
+                let passes = || {
+                    archive.dump().compression_indexes().is_empty()
+                        || archive.holdings().passes() > 0
+                };
+                while gathers && from > near && passes() {
                     assert!(started.elapsed().as_secs() < 20, "{what}: no index at {from}");
                     tokio::task::yield_now().await;
                 }
@@ -263,8 +269,29 @@ async fn an_entry_s_pass_ends_ahead_of_its_reader() {
     }
 }
 
+/// **An advice asked as the pass hands over is answered**, the pass there still and
+/// counted among those running no longer: cuts it places none of, each a piece
+/// read alone.
+#[tokio::test]
+async fn an_advice_is_answered_as_a_pass_hands_over() {
+    let plain = plaintext(WIDE);
+    let (_dir, archive) = directory(&[(7, &file_stream(EntryCodec::Zstd, &plain))]);
+    let entry = Arc::new(entry(&archive, 7, EntryCodec::Zstd).await);
+    let own = OwnedSource::built(Arc::clone(&entry));
+    let _reading = ReadingRun::new(Parallelism::workers(8, 4 << 30)).register(&own);
+    entry.read_at_most(0, 1 << 10).await.unwrap();
+    let pass = entry.entry.passing().pass.clone().expect("a read begins it");
+    assert!(whole(&entry, 1 << 20).await.unwrap() == plain);
+    assert_eq!(archive.holdings().passes(), 0);
+    entry.entry.passing().pass = Some(pass);
+    let _scanning = own.holdings().scanning();
+    assert!(entry.entry.decodes_ahead(archive.dump().entry_filing(64 << 10)));
+    let cuts = entry.entry.cuts(0..WIDE as u64, 64 << 10, 1 << 20);
+    assert_eq!(cuts.piece_end(0), Placed::Resting);
+}
+
 /// **A read stopped inside an entry keeps nothing of it**: its last reader's
-/// reads over, or parked, the pass is dropped and no index is the dump's; the
+/// reads over, or one parked that gives back a pass of its own, the pass is dropped and no index is the dump's; the
 /// next read begins at the entry's start and reads it whole.
 #[tokio::test]
 async fn a_read_stopped_short_leaves_no_index() {
@@ -280,7 +307,7 @@ async fn a_read_stopped_short_leaves_no_index() {
             assert!(entry.entry.passing().pass.is_some(), "{codec:?}");
             assert_eq!(archive.holdings().passes(), 1, "{codec:?}");
             match parked {
-                true => drop(ParkedReader::park(&own)),
+                true => drop(ParkedReader::giving(&own, true)),
                 false => drop(reading),
             }
             assert!(entry.entry.passing().pass.is_none(), "{codec:?}, {parked}");
@@ -289,6 +316,165 @@ async fn a_read_stopped_short_leaves_no_index() {
         }
         assert!(whole(&entry, 1 << 20).await.unwrap() == plain, "{codec:?}");
         assert_eq!(archive.dump().compression_indexes().len(), 1, "{codec:?}");
+    }
+}
+
+/// Where the piece of `advice` beginning at `start` ends, once a pass decoding it
+/// has said.
+async fn placed(advice: &Partitioning, start: u64) -> Placed {
+    let placing = advice.placing().expect("its pass places its pieces");
+    loop {
+        let moved = placing.moved();
+        match placing.piece_end(start) {
+            Placed::Coming => {
+                let wait = std::time::Duration::from_secs(20);
+                tokio::time::timeout(wait, moved).await.expect("the pass moves");
+            }
+            placed => return placed,
+        }
+    }
+}
+
+/// **A pass begins at a read, never at the advice nor at a cut, places the pieces
+/// of a leader that asked before it, and lasts as long as a run reads the entry**: a mapping reader's park leaves it,
+/// one giving back a pass of its own drops it, and so does the last run's end. A
+/// gzip file's, billed a task a worker, places none, and any park drops it
+/// (`docs/design/decisions.md`, "D333", "D345").
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pass_begins_at_a_read_and_lasts_while_a_run_reads() {
+    let plain = plaintext(WIDE);
+    for codec in CODECS {
+        let (_dir, archive) = directory(&[(7, &file_stream(codec, &plain))]);
+        let entry = Arc::new(entry(&archive, 7, codec).await);
+        let own = OwnedSource::built(Arc::clone(&entry));
+        let passes = || archive.holdings().passes();
+        let run = ReadingRun::new(Parallelism::workers(4, 4 << 30));
+
+        let scanning = own.holdings().scanning();
+        assert!(advice(&entry, WIDE).placing().is_none(), "{codec:?}: a plan's asking");
+        let reading = run.register(&own);
+        drop(scanning);
+        assert!(advice(&entry, WIDE).placing().is_none(), "{codec:?}: rows only passed");
+        let _scanning = own.holdings().scanning();
+        let cut = advice(&entry, WIDE);
+        assert_eq!((passes(), entry.entry.passing().pass.is_some()), (0, false), "{codec:?}");
+        if codec == EntryCodec::Gzip {
+            assert!(cut.placing().is_none() && cut.is_one_readers());
+            entry.read_at_most(0, 1000).await.unwrap();
+            assert!(entry.entry.passing().pass.is_some());
+            drop(ParkedReader::park(&own));
+            assert!(entry.entry.passing().pass.is_none(), "its tasks' memory is lent");
+            continue;
+        }
+
+        assert_eq!(placed(&cut, 0).await, Placed::Resting, "{codec:?}: a read is to begin it");
+        assert_eq!((passes(), entry.entry.passing().pass.is_some()), (0, false), "{codec:?}");
+        entry.read_at_most(0, 1000).await.unwrap();
+        let Placed::At(end) = placed(&cut, 0).await else { panic!("{codec:?}: no piece") };
+        assert!((SPACING.get()..WIDE as u64).contains(&end), "{codec:?}: {end}");
+        let Placed::At(next) = placed(&cut, end).await else { panic!("{codec:?}: no second") };
+        assert!(next > end, "{codec:?}");
+        assert_eq!(passes(), 1, "{codec:?}");
+        let begun = entry.entry.passing().pass.clone().expect("the read began it");
+        drop(ParkedReader::park(&own));
+        let rows = entry.read_at_most(end - 10, 20).await.unwrap();
+        assert!(rows[..] == plain[end as usize - 10..end as usize + 10], "{codec:?}");
+        match entry.extent().await.unwrap() {
+            Extent::Open { at_least } => assert!(at_least >= end, "{codec:?}: {at_least}"),
+            Extent::Exact(whole) => assert_eq!(whole, WIDE as u64, "{codec:?}"),
+        }
+        let kept = entry.entry.passing().pass.clone().expect("a mapping reader's park leaves it");
+        assert!(Arc::ptr_eq(&begun, &kept), "{codec:?}");
+        drop((begun, kept, ParkedReader::giving(&own, true)));
+        assert!(entry.entry.passing().pass.is_none(), "{codec:?}");
+
+        entry.read_at_most(0, 1000).await.unwrap();
+        assert!(entry.entry.passing().pass.is_some(), "{codec:?}");
+        let late = advice(&entry, WIDE);
+        assert_eq!(placed(&late, 0).await, Placed::At(end), "{codec:?}: one running places them");
+        drop(reading);
+        assert!(entry.entry.passing().pass.is_none(), "{codec:?}");
+    }
+}
+
+/// **A pass that failed is kept while a run reads the entry**, answering what lies
+/// before where it stopped and refusing each read past it as it refused the first,
+/// and dropped as that run ends; with none reading, at once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_pass_refuses_each_read_alike_while_a_run_reads() {
+    let plain = plaintext(WIDE);
+    let cut_short = |read: Result<Bytes>, what: &str| match read {
+        Err(Error::ArchiveRefused(ArchiveRefusal::EntryCut(name))) => assert_eq!(name, named(7)),
+        other => panic!("{what}: {:?}", other.map(|read| read.len())),
+    };
+    for codec in CODECS {
+        for gathers in [false, true] {
+            let what = format!("{codec:?}, {gathers}");
+            let stream = file_stream(codec, &plain);
+            let (_dir, archive) = directory(&[(7, &stream[..stream.len() / 2])]);
+            let entry = Arc::new(entry(&archive, 7, codec).await);
+            let own = OwnedSource::built(Arc::clone(&entry));
+            let reading = ReadingRun::new(Parallelism::workers(4, 4 << 30)).register(&own);
+            let _scanning = gathers.then(|| own.holdings().scanning());
+            cut_short(entry.read_at_most(0, WIDE).await, &what);
+            let failed = entry.entry.passing().pass.clone().expect("it is kept");
+            for _ in 0..3 {
+                cut_short(entry.read_at_most(WIDE as u64 - 10, 10).await, &what);
+            }
+            let head = entry.read_at_most(1000, 5000).await.unwrap();
+            assert!(head[..] == plain[1000..6000], "{what}");
+            let kept = entry.entry.passing().pass.clone().expect("it is kept still");
+            assert!(Arc::ptr_eq(&failed, &kept), "{what}");
+            drop(reading);
+            assert!(entry.entry.passing().pass.is_none(), "{what}");
+            cut_short(entry.read_at_most(0, WIDE).await, &what);
+            assert!(entry.entry.passing().pass.is_none(), "{what}: with no run reading");
+        }
+    }
+}
+
+/// Fails one read of the stream each time it is told to.
+struct Failing {
+    stream: Arc<dyn Positioned>,
+    next: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Positioned for Failing {
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<usize> {
+        match self.next.swap(false, Ordering::Relaxed) {
+            true => Err(std::io::Error::other("the disk is away")),
+            false => self.stream.read_at(offset, buf),
+        }
+    }
+
+    fn size(&self) -> std::io::Result<Option<u64>> {
+        self.stream.size()
+    }
+}
+
+/// **A read whose stream fails it alone leaves the pass to the next**, which goes
+/// on from where the decode stands.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_read_failing_alone_leaves_the_pass() {
+    let plain = plaintext(WIDE);
+    for codec in CODECS {
+        let (_dir, archive) = directory(&[(7, &file_stream(codec, &plain))]);
+        let mut entry = entry(&archive, 7, codec).await;
+        let next = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let reading = Arc::get_mut(&mut entry.entry).unwrap();
+        reading.stream =
+            Arc::new(Failing { stream: Arc::clone(&reading.stream), next: Arc::clone(&next) });
+        let entry = Arc::new(entry);
+        let own = OwnedSource::built(Arc::clone(&entry));
+        let _reading = ReadingRun::new(Parallelism::workers(1, 64 << 20)).register(&own);
+        entry.read_at_most(0, 1000).await.unwrap();
+        let begun = entry.entry.passing().pass.clone().expect("a read began it");
+        next.store(true, Ordering::Relaxed);
+        let failed = entry.read_at_most(1000, WIDE).await.unwrap_err();
+        assert!(failed.to_string().contains("the disk is away"), "{codec:?}: {failed}");
+        let kept = entry.entry.passing().pass.clone().expect("it is left");
+        assert!(Arc::ptr_eq(&begun, &kept), "{codec:?}");
+        assert!(whole(&entry, 1 << 20).await.unwrap() == plain, "{codec:?}");
     }
 }
 

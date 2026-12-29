@@ -50,7 +50,8 @@
 //! [`an_lz4_dump_writes_one_cache_however_its_first_pass_ran`] over an lz4
 //! frame, whose serial pass builds one too,
 //! [`a_zstd_dump_writes_one_cache_however_its_first_pass_ran`] over a zstd
-//! frame, and
+//! frame, [`an_archive_writes_one_cache_however_its_entry_was_shared`] over an
+//! archive's entries, and
 //! [`a_bgzf_dump_writes_the_serial_cache_at_every_stated_parallelism`] over
 //! BGZF, whose index is walked off its members' headers, and
 //! [`a_seekable_zstd_dump_writes_the_serial_cache_at_every_stated_parallelism`]
@@ -721,6 +722,28 @@ async fn a_zstd_dump_writes_one_cache_however_its_first_pass_ran() {
         }
     }
     assert_a_shared_first_pass_writes_the_serial_cache(&dump, dir.path(), 25 << 20).await;
+}
+
+/// **An archive writes one cache however many readers share the pass over its
+/// widest entry**, byte for byte, that entry's index and where a read enters its
+/// chunks among it (`docs/design/decisions.md`, "D345").
+#[tokio::test]
+async fn an_archive_writes_one_cache_however_its_entry_was_shared() {
+    use pgdt_fixtures::{EntryMethod, WideStored, wide_archive};
+    let gzip = WideStored::Custom(EntryMethod::Gzip);
+    for stored in [gzip, WideStored::Custom(EntryMethod::Zstd), WideStored::Directory(".lz4")] {
+        let dir = tempfile::tempdir().unwrap();
+        // Past two pallets, so that each index holds a place inside its entry.
+        let path = wide_archive(dir.path(), stored, 3_000_000, |stream| stream).await;
+        let data = |jobs: &str| {
+            let out = dir.path().join(format!("{jobs}.pgdt"));
+            parse_cache(&path, &out, &["--statistics-level", "data"], &["--jobs", jobs])
+        };
+        let reference = data("1");
+        for jobs in ["2", "3", "8"] {
+            assert_same_cache(&data(jobs), &reference, &path, &["data", "--jobs", jobs]);
+        }
+    }
 }
 
 /// **`--checkpoint-budget none` leaves out every place that takes any of the

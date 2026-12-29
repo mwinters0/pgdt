@@ -25,7 +25,7 @@
 
 use std::sync::Arc;
 
-use pgdt_core::{Error, Result};
+use pgdt_core::{Error, Result, internal::Repeated};
 
 use super::PassWindows;
 use super::codec::{Decode, ForwardDecode, Lift, PalletDecode, PassCodec, PassIndex, Step};
@@ -79,10 +79,8 @@ pub(crate) struct Pass<C: PassCodec> {
     frontier: Option<Feeding<C::Frontier>>,
     /// The complete index, once the frontier has reached the end.
     ended: Option<C::Index>,
-    /// The index as far as a frontier decode got before it failed, which
-    /// nothing continues, and where it stood: what lies before there is read
-    /// as it was.
-    stopped: Option<(C::Index, u64)>,
+    /// Where a frontier decode failed, which nothing continues.
+    stopped: Option<Stopped<C>>,
     /// How many checkpoints the frontier's pass holds: the next it places is
     /// this one.
     placed: usize,
@@ -102,6 +100,15 @@ pub(crate) struct Pass<C: PassCodec> {
     windows: Arc<PassWindows>,
     /// The codec, and what its hooks keep.
     codec: C,
+}
+
+/// Where a frontier decode failed: the index as far as it got, the plaintext
+/// offset it stood at, what lies before which is read as it was, and what each
+/// read from there on is refused with.
+struct Stopped<C: PassCodec> {
+    index: C::Index,
+    stood: u64,
+    why: Repeated,
 }
 
 /// A decode behind the frontier.
@@ -150,7 +157,7 @@ impl<C: PassCodec> Pass<C> {
 
     /// The index as far as the pass has got.
     fn index(&self) -> C::Index {
-        let stopped = self.stopped.as_ref().map(|(index, _)| index);
+        let stopped = self.stopped.as_ref().map(|stopped| &stopped.index);
         match (self.ended.as_ref().or(stopped), &self.frontier) {
             (Some(index), _) => index.clone(),
             (None, Some(frontier)) => frontier.decode.index(),
@@ -201,15 +208,17 @@ impl<C: PassCodec> Pass<C> {
         match served {
             Ok(Filled::Ended) => {
                 let decode = frontier.take().expect("the frontier was decoding");
-                let before = (decode.decode.index(), decode.decode.position());
+                let (before, stood) = (decode.decode.index(), decode.decode.position());
                 match decode.decode.finish() {
                     Ok(index) => {
                         *ended = Some(index);
                         Ok(Served::Ended)
                     }
                     Err(e) => {
-                        *stopped = Some(before);
-                        Err(e)
+                        let why = Repeated::of(e);
+                        let refused = why.again();
+                        *stopped = Some(Stopped { index: before, stood, why });
+                        Err(refused)
                     }
                 }
             }
@@ -221,8 +230,10 @@ impl<C: PassCodec> Pass<C> {
             Err(e) => {
                 let decode = frontier.take().expect("the frontier was decoding");
                 let stood = decode.decode.position();
-                *stopped = Some((decode.decode.index(), stood));
-                Err(self.codec.refused(e, stood))
+                let why = Repeated::of(self.codec.refused(e, stood));
+                let refused = why.again();
+                self.stopped = Some(Stopped { index: decode.decode.index(), stood, why });
+                Err(refused)
             }
         }
     }
@@ -378,19 +389,21 @@ impl<C: PassCodec> Pass<C> {
     /// The frontier's plaintext offset, where a read the decode behind it
     /// serves gives way to it, or where it failed.
     pub(super) fn stands(&self) -> u64 {
-        let stopped = self.stopped.as_ref().map(|(_, stood)| *stood);
+        let stopped = self.stopped.as_ref().map(|stopped| stopped.stood);
         let frontier = self.frontier.as_ref().map(|frontier| frontier.decode.position());
         // Once ended every read is the indexed source's.
         frontier.or(stopped).unwrap_or(u64::MAX)
     }
 
-    /// The frontier's plaintext offset, refused once the frontier has failed.
+    /// The frontier's plaintext offset, refused once the frontier has failed with
+    /// what failed it, or with its index handed to nothing.
     pub(super) fn frontier_position(&self) -> Result<u64> {
-        match &self.frontier {
-            Some(frontier) => Ok(frontier.decode.position()),
-            None => Err(Error::Io(std::io::Error::other(format!(
-                "an earlier read of this {} file's first pass failed, and the pass does not \
-                 continue past a failure",
+        match (&self.frontier, &self.stopped) {
+            (Some(frontier), _) => Ok(frontier.decode.position()),
+            (None, Some(stopped)) => Err(stopped.why.again()),
+            // Its end met and its hand-over failed, which its reader was told.
+            (None, None) => Err(Error::Io(std::io::Error::other(format!(
+                "the index an earlier read of this {} file's first pass built is not read by",
                 C::CODEC
             )))),
         }

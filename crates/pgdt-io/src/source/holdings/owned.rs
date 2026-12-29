@@ -85,14 +85,15 @@ pub(crate) mod sealed {
         }
     }
 
-    /// **What a source holds for its own readers**, told one begins, ends,
-    /// parks or resumes by the guard that tells its owner
+    /// **What a source holds for its own readers**, told one begins, ends or
+    /// parks by the guard that tells its owner
     /// (`docs/design/decisions.md`, "D327").
     pub trait Readers: Send + Sync {
         /// One reader of `run` begins reading the source (`true`), or ends.
         fn hear(&self, run: ReadingRun, reading: bool);
-        /// One of its readers parks (`true`), or a parked one resumes.
-        fn park(&self, parked: bool);
+        /// One of its readers parks, giving back a first pass it was billed for
+        /// itself where it gives its `pass`.
+        fn park(&self, pass: bool);
     }
 }
 
@@ -262,7 +263,7 @@ impl std::fmt::Debug for RegisteredRun<'_> {
 /// **One reader of a dump parked** for as long as this lives: made by
 /// [`ParkedReader::park`], which tells the dump's owner of the park, and what
 /// the source the reader reads holds for its own readers, and dropped as the
-/// reader resumes, which tells them that — so a reader leaving its pass by an
+/// reader resumes, which tells the owner that — so a reader leaving its pass by an
 /// error or a cancellation resumes too, and nothing keeps a park nobody
 /// holds.
 ///
@@ -276,17 +277,23 @@ pub struct ParkedReader<'a> {
 
 impl<'a> ParkedReader<'a> {
     /// Park one reader of `source`, with the owner it was built over, until
-    /// this is dropped.
+    /// this is dropped, a first pass that every reader of the run reads by kept.
     pub fn park(source: &'a OwnedSource) -> Self {
+        Self::giving(source, false)
+    }
+
+    /// [`Self::park`], the reader giving back its `pass` too, where its run was
+    /// billed one a reader: what the ledger lending that memory says
+    /// (`docs/design/decisions.md`, "D333").
+    pub(crate) fn giving(source: &'a OwnedSource, pass: bool) -> Self {
         source.holdings().park(true);
-        source.readers.iter().for_each(|readers| readers.park(true));
+        source.readers.iter().for_each(|readers| readers.park(pass));
         Self { source }
     }
 }
 
 impl Drop for ParkedReader<'_> {
     fn drop(&mut self) {
-        self.source.readers.iter().for_each(|readers| readers.park(false));
         self.source.holdings().park(false);
     }
 }

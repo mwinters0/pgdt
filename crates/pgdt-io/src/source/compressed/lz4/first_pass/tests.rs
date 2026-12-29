@@ -311,10 +311,11 @@ async fn a_pass_fails_where_the_file_does_and_goes_no_further() {
         };
         for at in [at_least, payload.len() as u64] {
             let after = pass.read_at_most(at, 10).await.expect_err("no further");
-            assert!(after.to_string().contains("does not continue past a failure"), "{name}");
+            assert_eq!(after.to_string(), error.to_string(), "{name}");
+            assert_eq!(super::super::ends_inside(&after), name == "cut short", "{name}");
         }
         assert_eq!(pass.read_at_most(0, 10).await.unwrap()[..], payload[..10], "{name}");
         let over = pass.read_at_most(at_least - 10, 20).await.expect_err("over it");
-        assert!(over.to_string().contains("does not continue past a failure"), "{name}");
+        assert_eq!(over.to_string(), error.to_string(), "{name}");
     }
 }

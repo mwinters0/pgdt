@@ -83,9 +83,15 @@ impl EntryCharge {
             RowWork::Replayed => each(self.once.max(self.each)),
             _ if self.once == 0 => each(self.each),
             RowWork::Passed => WorkerMemory::one_pass(read.saturating_add(self.once), read),
-            RowWork::Recorded => WorkerMemory::filing(self.once, parcel, read).reading_alone(read),
+            RowWork::Recorded => self.filing(read, parcel).reading_alone(read),
         };
         let tasking = if self.each > 0 { each(self.each) } else { WorkerMemory::default() };
         memory.most(tasking).decoding(self.decoder)
+    }
+
+    /// What a pass of one decode over an entry and its readers hold where it files
+    /// parcels of `parcel` bytes ahead of them, each reading into `read` bytes.
+    pub(in crate::source) fn filing(self, read: u64, parcel: u64) -> WorkerMemory {
+        WorkerMemory::filing(self.once, parcel, read).decoding(self.decoder)
     }
 }
