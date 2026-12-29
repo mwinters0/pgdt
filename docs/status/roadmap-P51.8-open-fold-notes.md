@@ -39,8 +39,6 @@ the first pass decodes it, and so each `COPY` block of a tar's member inside one
 
 ## What the next slices inherit
 
-- **51.8.2**: the inputs are `/mnt/ssd/fedora/scratch/pgdump_query/51.7-ahead/`, `mid.sql.{zst,lz4}` the dump of short
-  blocks, and `runs/51.8-open-fold/walls.py` takes the walls. All of them are deletable after it.
 - **51.9**: `Shared::open_partitions` leaves gzip out by `Sizing::runs_tasks`, and `may_run_ahead` with it, so its
   leader's last read is not kept either.
 - **51.11**: a fetched pass places nothing, since it files nothing.

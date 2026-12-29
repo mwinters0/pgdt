@@ -18,7 +18,7 @@ under the bill before it. At the default count zstd, lz4 and an archive still ta
 - gzip gains nothing past 2 jobs: its scan is the floor, which is 51.8's to share.
 - `mutations.py` takes each part out in turn, and a test fails for each (`mutations.log`; the two whose test or
   mutation was mended after it, `mutations-again.log`).
-- The inputs, `/mnt/ssd/fedora/scratch/pgdump_query/51.7-ahead/`, serve 51.8.2's reading too and are deletable after it.
+- The inputs, `/mnt/ssd/fedora/scratch/pgdump_query/51.7-ahead/`, are read by no slice past 51.8.2 and are deletable.
 
 ## What changed besides
 
@@ -33,8 +33,6 @@ under the bill before it. At the default count zstd, lz4 and an archive still ta
 
 ## What the next slices inherit
 
-- **51.8.2**: the driver rests at three parcels unread whatever the width, `PARCELS_AHEAD`, the parcel pool's depth and no
-  reading's number: that slice reads it, and a smaller one rewords "D295", and the spec's "a few parcels" where it is one.
 - A reader says it scans by `Holdings::scanning`, one guard a reader, and a region's leader for the readers beside it.
   Every guard held takes a thread off the pass's.
 - **A read past the frontier marks every filed parcel gone by** (`gone_by`). A piece begun ahead of the leader makes

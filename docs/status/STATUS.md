@@ -138,8 +138,8 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
   registered or a park that lends its memory, a failed one with it, and what stopped it told to every reader in its own
   kind, a directory's cut file condemning its own table alone at any count
   ([notes](roadmap-P51.8.1-entry-fold-notes.md)).
-- [ ] **51.8.2** How many parcels a pass keeps ahead, read by hand, and the least level with three kept (the spec, "What is
-  checked").
+- [x] **51.8.2** How many parcels a pass keeps ahead, read by hand: three, as built, two and one each slower than three in
+  some cell ([notes](roadmap-P51.8.2-parcels-ahead-notes.md)).
 - [ ] **51.8.3** An archive's `INSERT` run offered to the fold as it is first read, whichever archive holds it, each cache
   the serial reader's over a custom, a directory and a tar one, and a directory's file of `INSERT`s cut short condemning
   its own table alone.
@@ -186,4 +186,14 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-*(None open.)*
+- **A run too short of memory for three parcels ahead still runs one worker, though the spec's condition for looking
+  again is met.** P51's spec, "Counts and the charge", refuses a depth that gives way to the allowance, "reopened if one
+  parcel ahead reads slower than three and is still well worth having". 51.8.2 read both: one ahead is 5% slower than
+  three over a gzip custom archive at 24 jobs, and at two jobs it is 1.3 to 1.5 times as fast as one job, which runs
+  nothing ahead (`runs/51.8.2-parcels-ahead/README.txt`). **The call**: three stays the one depth, and nothing was built,
+  the slice's row asking for a number and not for a second rule. **What is asked**: whether the refusal stands.
+  **Recommended: it stands, with its condition narrowed** to a run held to such an allowance found to matter. By the bills
+  only a stated allowance of about 800 to 900 MiB gains a pass ahead by it, a band some 70 MiB wide for each codec, and
+  the price is what the spec names: a second rule for how deep a run goes. Above the band one ahead would seat up to two
+  readers more for the same bytes, whose walls are unread. **Reconsidering** adds a slice before 51.10, which bills the
+  same formula for gzip; keeping the refusal edits that one line of the spec.

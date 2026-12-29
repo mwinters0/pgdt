@@ -47,7 +47,7 @@ so only a run finishing a cache's map meets it.
 
 - **51.8**: a run at `N` jobs is billed `N - 1` readers, the pass's thread the other, and seats one until it lands. The
   open advice (`open_partitions`) states the same whole bill, so a width solved by it counts the pass's thread among its
-  workers. **51.8.2**: `PARCELS_AHEAD` is the one number to change for how far ahead a pass goes: the bill, the slots and where it
+  workers. `PARCELS_AHEAD` is the one number to change for how far ahead a pass goes: the bill, the slots and where it
   rests all read it.
 - **51.8**: a parked reader gives back its parcel and read and never the parcels ahead (`WorkerMemory::past_parks`).
 - **51.10**: gzip's file leaves `EntryCharge::tasking` and `Sizing::each` for the same shape, and `KD157` with it. The

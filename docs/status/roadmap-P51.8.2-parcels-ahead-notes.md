@@ -1,0 +1,32 @@
+# P51.8.2 — How many parcels a pass keeps ahead: notes
+
+**Three, the number built** (`PARCELS_AHEAD`, `crates/pgdt-io/src/parallelism/worker_memory.rs`; "D295",
+[`decisions.md`](../design/decisions.md)), so no code changed. The bar was the spec's, "What is checked": the least level
+no more than 3% over three's in every cell.
+
+## Evidence
+
+`runs/51.8.2-parcels-ahead/README.txt`, by hand and no figure, its rule and predictions written first; one binary took the
+number from its environment (`trial.patch`). The prediction, that one would do, was wrong.
+
+| Ahead | Over three's median | Decided by |
+|---|---|---|
+| One | 5% at the archive's 24 jobs, steady; 10% at lz4's 4 and 13 to 15% over short blocks from 4, on noisier reps | the first |
+| Two | 4% at 8 jobs and at 24 over lz4 blocks a few pallets long, 21 reps, both steady; inside 3% at 4 | either |
+
+- **Two is less than 2% slower everywhere but over short blocks**, by the medians of the first sitting. Six of its
+  cells there were too noisy for the bar and were not read again, two being out by then.
+- **Zstd's dump is level at one, two and three**: its decode is the floor.
+- **What three holds past one** is 40 to 50 MiB of peak at 2 jobs, and from 8 nothing but over short blocks.
+
+## What it leaves
+
+- **Four is unread**, the spec asking for up to three. Over short blocks the wall still falls from two to three.
+- **Why short blocks want the depth is unattributed.** A block is entered one piece wide, so a queue filled then may feed
+  the readers seated after it; a trace of the unread count would say.
+- **At 2 jobs, one or two ahead decodes some text twice**, up to 3% of the archive's file, and three does not.
+  Unattributed, and met again by whoever lowers the number.
+- **One parcel ahead is well worth having beside none**, which meets the spec's condition for a depth that gives way to
+  the allowance: [`STATUS.md`](STATUS.md), "Decisions worth another look".
+- **The readings' inputs are deletable**: `/mnt/ssd/fedora/scratch/pgdump_query/51.7-ahead/` and `51.8.1-entry-fold/`
+  beside it. Neither 51.8.3 nor 51.9 has a reading written that names them.

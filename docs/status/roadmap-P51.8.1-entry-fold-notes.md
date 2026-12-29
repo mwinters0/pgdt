@@ -42,9 +42,8 @@ rules are "D333" and "D345" ([`decisions.md`](../design/decisions.md)); the code
 
 ## What the next slices inherit
 
-- **51.8.2**: `runs/51.8.1-entry-fold/walls.py` takes a directory as well as a file. Its inputs are the `measure` cache's
-  `control_fc_{gz,zst}.dump` and `/mnt/ssd/fedora/scratch/pgdump_query/51.8.1-entry-fold/`, which `archives.sh` beside it
-  rewrites from 51.7's `c.sql`. All deletable after it.
+- **By hand**, `runs/51.8.1-entry-fold/walls.py` takes a directory as well as a file, and `archives.sh` beside it
+  rewrites its inputs from 51.7's `c.sql`.
 - **51.8.3**: `pgdt_fixtures::wide_archive` writes an archive whose one entry holds as many rows as asked, stored any way,
   its stream damaged as the test says: of `COPY` rows, `INSERT`s being for that slice to add.
 - **51.9**: `Reading::runs_tasks` is what leaves a `.gz` entry out, of the advice and of the park that keeps a pass.
