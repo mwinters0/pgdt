@@ -37,8 +37,8 @@ use pgdt_dump::internal::{
 };
 use pgdt_dump::{CopyEnd, ScannedLine};
 use pgdt_io::{
-    BlockingRead, Extent, Holder, OwnedSource, PartitionRead, Partitioning, Placed, Scanning,
-    WaitPolicy,
+    BlockingRead, Extent, FoldThreads, Holder, OwnedSource, PartitionRead, Partitioning, Placed,
+    Scanning, WaitPolicy,
     internal::{ReaderThread, worker_count},
 };
 use pgdt_model::internal::{Recorder, RowObserver};
@@ -307,9 +307,9 @@ pub(crate) async fn scan_region(
     };
     let header_offset = region.header.clone();
     let range = (region.data_offset, region.end);
-    let _beside = region.scanning.map(|scanning| scanning.beside(arrangement.workers - 1));
+    let threads = region.scanning.map(|scanning| scanning.leads(arrangement.workers));
     let rows = Rows::of(region, &arrangement);
-    let scanned = granting_wait(ctx, run_region(*ctx, &arrangement, range, rows)).await;
+    let scanned = granting_wait(ctx, run_region(*ctx, &arrangement, range, threads, rows)).await;
 
     let scan = match scanned?.and_then(|rows| rows.closed) {
         Some((end, lines)) => RegionScan::Closed { end, lines },
@@ -550,6 +550,10 @@ enum On<Ask> {
 /// reader text to wait for but its last line's. Where nothing is decoding it, no
 /// read having begun the pass, or it having failed there or lost its thread, a
 /// piece is one read, alone, whose reader decodes it or meets the failure.
+/// **A pass running tasks shares its threads with the pieces** ([`FoldThreads`]):
+/// each piece takes one as it is cut, waiting for a task to end where they hold
+/// the rest, and those whose own rows are read by then hold none
+/// (`docs/design/decisions.md`, "D346").
 ///
 /// **The piece past the width holds no reader's charge**: neither a parcel nor
 /// a decoder while it waits, its read being dropped before the next one, and
@@ -576,6 +580,7 @@ async fn run_region<'a, P: Pieces<'a>>(
     ctx: ReadContext<'a>,
     arrangement: &Arrangement,
     (from, end): (u64, Option<u64>),
+    threads: Option<FoldThreads>,
     mut pieces: P,
 ) -> Result<Option<P>> {
     let Arrangement { advice, workers, extent } = arrangement;
@@ -604,13 +609,15 @@ async fn run_region<'a, P: Pieces<'a>>(
             P::read(ctx, ask, own_reads.one()).await
         }
     };
+    let scanning = |out: usize| out - own_reads.count();
     let mut past = None;
     let mut out = futures::stream::FuturesOrdered::new();
     let mut at = from;
     let folded = Folded::to(P::tells(ctx.source).then_some(ctx.source), from);
 
     loop {
-        // Until its pass has decoded where the next piece ends, where it has not.
+        // Until its pass has decoded where the next piece ends, where it has
+        // not, or its tasks give back a thread to read it on.
         let mut coming = None;
         while let Some(start) = next(&pieces, (at, cut_to), out.len(), laps.width()) {
             let end = match advice.placing() {
@@ -633,6 +640,13 @@ async fn run_region<'a, P: Pieces<'a>>(
                     }
                 }
             };
+            if let Some(threads) = &threads {
+                let freed = threads.freed();
+                if !threads.take(scanning(out.len())) {
+                    coming = Some(freed);
+                    break;
+                }
+            }
             if out.len() >= laps.seated() {
                 past.get_or_insert_with(|| ctx.ledger.past_the_count());
             }
@@ -673,6 +687,17 @@ async fn run_region<'a, P: Pieces<'a>>(
             let waits = out.len() >= laps.seated();
             if waits {
                 past.get_or_insert_with(|| ctx.ledger.past_the_count());
+            }
+            if let Some(threads) = &threads {
+                // The pass's tasks end whoever polls them, so this waits on none
+                // of what is out.
+                loop {
+                    let freed = threads.freed();
+                    if threads.take(scanning(out.len())) {
+                        break;
+                    }
+                    freed.await;
+                }
             }
             out.push_front(read(ask, waits));
             continue;
@@ -721,9 +746,14 @@ impl OwnReads {
         Self(whole.then(Arc::default))
     }
 
-    /// Whether one is out.
+    /// How many are out.
+    fn count(&self) -> usize {
+        self.0.as_ref().map_or(0, |counted| counted.read.load(Ordering::Relaxed))
+    }
+
+    /// Whether one is.
     fn any(&self) -> bool {
-        self.0.as_ref().is_some_and(|counted| counted.read.load(Ordering::Relaxed) > 0)
+        self.count() > 0
     }
 
     /// Until one is out, and at once where none is counted.

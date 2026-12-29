@@ -554,12 +554,12 @@ class GzipResident(unittest.TestCase):
             "source=/dump.sql codec=gzip"
         )
         parallel = (
-            "INFO first pass started, inflating in parallel while it builds the index, its "
-            "scan one reader source=/dump.sql codec=gzip workers=24"
+            "INFO first pass started, inflating in parallel while it builds the index "
+            "source=/dump.sql codec=gzip workers=24"
         )
         resumed = (
             "INFO first pass started, resuming from a saved checkpoint and inflating in "
-            "parallel while it builds the index, its scan one reader source=/dump.sql "
+            "parallel while it builds the index source=/dump.sql "
             "codec=gzip checkpoint=3 plaintext=75497472 workers=4"
         )
         self.assertEqual(parsing.parse_first_pass(serial), {"first_pass_workers": "1"})

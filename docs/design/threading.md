@@ -50,10 +50,11 @@ rewrite of the one it changes, written as what is.
   synchronous one on the caller's thread ([`decisions.md`](decisions.md),
   "D280"), or decodes ahead of its readers on the kept one where they gather
   or check the rows ([`decisions.md`](decisions.md), "D295"), several of them
-  where it is zstd's or lz4's, their leader waiting on no thread for where it
+  beside its frontier, their leader waiting on no thread for where it
   cuts next ([`decisions.md`](decisions.md), "D345"), a gzip one's
   speculative decodes on the pool beside it
-  ([`decisions.md`](decisions.md), "D117"); and a mapping pass's readers read
+  ([`decisions.md`](decisions.md), "D117"), in the threads its readers scanning at
+  each moment leave of the count ([`decisions.md`](decisions.md), "D346"); and a mapping pass's readers read
   and scan each chunk on one kept for the reader's life
   ([`decisions.md`](decisions.md), "D281"): a piece on a worker, a `COPY`
   block's or an `INSERT` run's, and the serial loop, the pieces of a run its

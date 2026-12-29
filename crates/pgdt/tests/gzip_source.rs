@@ -280,7 +280,7 @@ fn two_table_gzip(dir: &Path, rows: u64) -> std::path::PathBuf {
 
 /// **A first pass says whether it inflates in parallel**: over a local file
 /// of several chunks, a cold `parse` at three workers says it inflates in
-/// parallel on them, its scan one reader, and at one that it reads serially;
+/// parallel on them, and at one that it reads serially;
 /// both build one index.
 #[test]
 fn a_gzip_first_pass_says_whether_it_inflates_in_parallel() {
@@ -290,7 +290,7 @@ fn a_gzip_first_pass_says_whether_it_inflates_in_parallel() {
     let gz_arg = gz.to_str().unwrap();
     let mut described = Vec::new();
     for (jobs, says) in [
-        ("3", "inflating in parallel while it builds the index, its scan one reader"),
+        ("3", "inflating in parallel while it builds the index"),
         ("1", "decoding serially while it builds the index"),
     ] {
         let cache = dir.path().join(format!("at-{jobs}.pgdt"));

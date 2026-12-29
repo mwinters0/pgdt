@@ -41,6 +41,7 @@ pub struct WorkerMemory {
     pool_unit: u64,
     pool_depth: usize,
     pass: OnePass,
+    lends: Option<u64>,
 }
 
 /// **The cost of one first pass however many workers there are**, one of them
@@ -113,7 +114,14 @@ impl WorkerMemory {
     /// A cost that is `per_worker` bytes a worker and nothing else — every
     /// source's shape but the parcel-path one's.
     pub const fn per_worker(per_worker: u64) -> Self {
-        Self { per_worker, decoder: 0, pool_unit: 0, pool_depth: 0, pass: OnePass::NONE }
+        Self {
+            per_worker,
+            decoder: 0,
+            pool_unit: 0,
+            pool_depth: 0,
+            pass: OnePass::NONE,
+            lends: None,
+        }
     }
 
     /// The cost of **one first pass and the workers beside it**: `pass` bytes
@@ -154,6 +162,15 @@ impl WorkerMemory {
     /// already.
     pub(crate) const fn reading_alone(mut self, read: u64) -> Self {
         self.pass.alone = self.pass.alone.saturating_add(read);
+        self
+    }
+
+    /// State that a worker reading holds `reader` bytes of its charge alone, what
+    /// it gives back as it parks, the rest being held by a first pass's tasks,
+    /// which no reader's park stops
+    /// (`docs/design/decisions.md`, "D346").
+    pub(crate) const fn lending(mut self, reader: u64) -> Self {
+        self.lends = Some(if reader < self.per_worker { reader } else { self.per_worker });
         self
     }
 
@@ -201,8 +218,11 @@ impl WorkerMemory {
     /// a caller sizing an allowance asks.
     ///
     /// **Of one pass it is a reader beside it**, the pass's own bytes being no
-    /// reader's.
+    /// reader's, nor its tasks'.
     pub const fn bytes_per_worker(self) -> u64 {
+        if let Some(reader) = self.lends {
+            return reader;
+        }
         if self.per_worker > self.pass.reader { self.per_worker } else { self.pass.reader }
     }
 
@@ -228,16 +248,21 @@ impl WorkerMemory {
 
     /// What stays held of `workers` readers' cost once `parked` of them are:
     /// one pass and one reader at the least, **the parcels filed ahead staying
-    /// held however few read them**.
+    /// held however few read them**, as a pass's tasks are ([`Self::lending`]).
     pub(crate) fn past_parks(self, workers: usize, parked: usize) -> u64 {
+        if let Some(reader) = self.lends {
+            let parked = parked.min(workers.saturating_sub(1)) as u64;
+            return self.at(workers).saturating_sub(reader.saturating_mul(parked));
+        }
         let fewest = if self.pass.is_none() { 0 } else { workers.min(2) };
         self.at(workers.saturating_sub(parked).max(fewest))
     }
 
-    /// **Whether it bills one first pass whatever the count**, which no reader's
-    /// park gives back ([`Self::past_parks`]), rather than one a reader or none.
-    pub(crate) const fn bills_one_pass(self) -> bool {
-        !self.pass.is_none()
+    /// **Whether its readers read by one first pass whatever their count**, which
+    /// no park of one gives back ([`Self::past_parks`]), rather than by one each
+    /// or none.
+    pub(crate) const fn shares_one_pass(self) -> bool {
+        !self.pass.is_none() || self.lends.is_some()
     }
 
     /// Whether this source states no cost at all, which is the declining
@@ -262,6 +287,10 @@ impl WorkerMemory {
                 reader: self.pass.reader.max(other.pass.reader),
                 decoder: self.pass.decoder.max(other.pass.decoder),
             },
+            lends: match (self.lends, other.lends) {
+                (Some(one), Some(other)) => Some(one.min(other)),
+                (one, other) => one.or(other),
+            },
         }
     }
 
@@ -274,6 +303,9 @@ impl WorkerMemory {
             self.pass.alone = self.pass.alone.saturating_add(extra);
             self.pass.abreast = self.pass.abreast.saturating_add(extra);
             self.pass.reader = self.pass.reader.saturating_add(extra);
+        }
+        if let Some(reader) = self.lends {
+            self.lends = Some(reader.saturating_add(extra));
         }
         self
     }

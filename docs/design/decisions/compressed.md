@@ -388,15 +388,26 @@ whose stretch holds a common container's size. Code: `first_pass/ahead.rs`. Evid
 `frame-first-pass`, `runs/51.8.2-{parcels-ahead,review}/`.
 
 ### D345 A stream still being indexed is cut as its pass files it, a parcel a piece, and the leader waits for the cut
-Where a first pass of one decode runs ahead (D295), its advice places a leader's pieces (`Placing`), each ending where
-the parcel it begins in does; an archive's entry's is begun by a first piece, one read alone (D333). The leader waits
-for the next beside the pieces out, on no thread. `N` workers seat `N - 1` readers, the decode the other's (D344). A
-block's first piece reads what its leader read in step from a copy the pass keeps, the read its bill holds. A failed
-frontier answers what lies before it, and what stopped it to each read past, a piece dropped perhaps the first. Why: a
-parcel filed is decoded, so a cut inside a pallet costs none. Rejected: a method on the source; pieces cut past what is
-filed, a reader held waiting each; the leader's text decoded again, its pallet with it. Left: a gzip file's, tasks and
-readers sharing its workers. Code: `partition.rs`, `first_pass/ahead.rs`, `run_region`.
-Evidence: `tests/first_pass_ahead.rs`, `first_pass/tests/ahead.rs`.
+Where a first pass runs ahead (D295), its advice places a leader's pieces (`Placing`), each ending where the parcel it
+begins in does; an archive's entry's is begun by a first piece, one read alone (D333). The leader waits for the next
+beside the pieces out, on no thread. `N` workers seat `N - 1` readers, the decode the other's (D344), a gzip pass's
+tasks sharing their threads (D346). A block's first piece reads what its leader read in step from a copy the pass keeps,
+the read its bill holds. A failed frontier answers what lies before it, and what stopped it to each read past, a piece
+dropped perhaps the first. Why: a parcel filed is decoded, so a cut inside a pallet costs none. Rejected: a method on
+the source; pieces cut past what is filed, a reader held waiting each; the leader's text decoded again, its pallet with
+it. Left: a directory's `.gz` entry. Code: `partition.rs`, `first_pass/ahead.rs`, `run_region`. Evidence:
+`tests/first_pass_ahead.rs`, `first_pass/tests/ahead.rs`.
+
+### D346 A gzip dump's tasks and the readers of what they decode divide one count, a thread taken as it is wanted
+The frontier keeps one thread of the count, and the rest are its tasks' and the fold's pieces' (`Division`, the dump
+owner's). A piece takes one as it is cut, those whose own rows are read by then holding none; a task takes a free one
+until it is done; a piece refused is given the next. Why: the best split moves with the count and the rows' cost. Each
+worker is billed a task (D344), the frontier, its parcels ahead and a reader inside two; a park gives back a reader's
+parcel and read, never a task's. Rejected: a fixed split; the readers seated taken off, which leaves the tasks none; a
+thread given back between cuts, level in every reading; a method on the source, a tar's member being read through
+another (D327). Left: a directory's `.gz` entry; a file of one chunk, its bill holding no parcel. Reopens: gzip's pass
+billed what it holds. Code: `holdings/division.rs`, `run_region`, `Ahead::top_up`. Evidence:
+`a_gzip_dump_s_tasks_and_readers_divide_the_count`, `runs/51.9-gzip-fold/`.
 
 ### D296 Each codec's positioned read is a leaf crate of its own, its adapter the one production module of `pgdt-io` naming it
 `pgdt-zstd-seek` and `pgdt-lz4-seek` sit beside `pgdt-gzip-seek` and `pgdt-xz-seek` beneath `pgdt-io`, by D127's rule,

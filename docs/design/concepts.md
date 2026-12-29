@@ -54,8 +54,9 @@ deflate, lz4, zstd or `.xz` block.
   and decoders (D324), the owner of what an opened dump's readers hold, which
   runs register with and whose chunk pools, one a read unit, its plain and
   archive sources read into, and which holds the one decode budget its
-  compressed sources draw from (D332), each source travelling paired with it (D327); what the dump
-  is, which that owner carries and no source answers: what identifies it, the
+  compressed sources draw from (D332), and the threads those readers and a gzip
+  pass's tasks take of one count (D346), each source travelling paired with it
+  (D327); what the dump is, which that owner carries and no source answers: what identifies it, the
   local file or the remote object saying, a directory's files, what a reader of
   its entries is charged and where a pass over one keeps its windows, and the
   compression indexes by stream, each compressed source filing its own and a

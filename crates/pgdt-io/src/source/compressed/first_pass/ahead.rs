@@ -21,7 +21,7 @@ use tokio::sync::futures::Notified;
 
 use pgdt_core::{Error, Result};
 
-use crate::parallelism::{PARCELS_AHEAD, RowWork};
+use crate::parallelism::{PARCELS_AHEAD, RowWork, WorkerMemory};
 use crate::partition::{PartitionRead, Partitioning, Placed, Places, Placing, RetainedUnit};
 use crate::source::positioned::Positioned;
 
@@ -194,7 +194,7 @@ impl<C: PassCodec> Shared<C> {
         let opens = pass.opens_pallet(from);
         let (cache, len) = (&self.budget.parcels, self.ahead.slot);
         let mut slot = cache.slot_among(len, self.slots());
-        pass.lift(&self.lift(stream, tasks, runtime));
+        pass.lift(&self.lift(stream, tasks, Some(self.divided()), runtime));
         let (mut filled, mut parcel) = (0, |at| stream.parcel_begins(at));
         // A read's length a step, as a pass in step with its reader takes: what
         // a failing one had decoded is lost with it.
@@ -285,8 +285,10 @@ impl<C: PassCodec> Shared<C> {
     /// workers, wherever the allowance held the second.
     ///
     /// **A pass that runs tasks is carved a charge a worker instead**
-    /// ([`Shared::open_memory`]), and holds its parcels inside those of the
-    /// threads it keeps busy, its reader's among them, its tasks taking the rest.
+    /// ([`Shared::open_memory`]), and holds its parcels, its frontier and a reader
+    /// inside two of them. **This is the most it may run**: how many do at each
+    /// moment is what the readers scanning then leave of the count
+    /// ([`Shared::divided`]).
     pub(super) fn runs_ahead(&self) -> Option<usize> {
         let passes = self.holdings.passes().max(1);
         let ahead = self.filing(self.budget.pool.slot_bytes());
@@ -296,28 +298,34 @@ impl<C: PassCodec> Shared<C> {
         if !self.sizing.runs_tasks() {
             return self.holdings.decodes_ahead(ahead, passes).then_some(0);
         }
-        let spare = self.holdings.spare_threads(passes)?;
-        let together = self.holdings.together();
-        let (tasks, budget) = (spare.checked_sub(1)?, together.memory_bytes()?);
-        let billed = budget / together.jobs() as u64 * (spare as u64 + 1);
-        let left = billed.checked_sub(ahead.at(2))?;
-        let held = left
-            .checked_div(self.sizing.task_bytes)
-            .map_or(tasks, |held| tasks.min(usize::try_from(held).unwrap_or(usize::MAX)));
-        Some(held.min(usize::try_from(self.sizing.chunks - 1).unwrap_or(usize::MAX)))
+        self.holdings.spare_threads(passes).filter(|spare| *spare > 0)?;
+        let budget = self.holdings.together().memory_bytes()? / passes as u64;
+        let left = budget.checked_sub(ahead.at(2))? / self.sizing.task_bytes;
+        let held = usize::try_from(left).unwrap_or(usize::MAX);
+        let tasks = self.afforded(self.recorded()).saturating_sub(2);
+        Some(tasks.min(held).min(self.chunks_ahead()))
+    }
+
+    /// **How many threads the readers scanning and the tasks have between them**,
+    /// the frontiers' own, one for each pass running, taken off what the runs
+    /// afford (`docs/design/decisions.md`, "D346").
+    fn divided(&self) -> usize {
+        (self.afforded(self.recorded()).saturating_sub(1)) * self.holdings.passes().max(1)
+    }
+
+    /// What the workers recording rows are carved by.
+    fn recorded(&self) -> WorkerMemory {
+        self.open_memory(self.budget.pool.slot_bytes(), RowWork::Recorded)
     }
 
     /// **How a stretch of the open stream may be cut while the pass runs ahead**: a
     /// leader's pieces a parcel each, wherever the pass comes to file them
     /// ([`Placing`]; `docs/design/decisions.md`, "D345"), and a query's at the
     /// pallets filed of it as it asks. A single one where it does not, two readers
-    /// behind the frontier each beginning the one decode there again. **A gzip
-    /// file's places no leader's pieces**, its tasks and a fold's readers dividing
-    /// its workers between them at no count yet.
+    /// behind the frontier each beginning the one decode there again.
     ///
     /// **What its readers cost is what the run was carved by**
-    /// ([`Shared::filing`], [`Shared::open_memory`]), the pass a worker of the
-    /// count it is solved for.
+    /// ([`Shared::open_memory`]), the pass a worker of the count it is solved for.
     ///
     /// Deficiency register: `deficiency: KD157` — a gzip file's one partition is
     /// priced a forward decode and the skip scratch, where a pass read behind
@@ -341,12 +349,12 @@ impl<C: PassCodec> Shared<C> {
         }
         let starts = self.ahead.parcels.starts_inside(&range);
         let pallets = starts.iter().filter(|(_, opens)| *opens).map(|(start, _)| *start);
-        let memory = self.filing(chunk).decoding(self.sizing.decoder_bytes);
+        let memory = self.open_memory(chunk, RowWork::Recorded);
         let advice = Partitioning::at(pallets.collect(), 0)
             .costing(memory)
             .retaining(RetainedUnit::Partition)
             .reading(PartitionRead::Whole { starts: starts.iter().map(|(at, _)| *at).collect() });
-        match self.feed.pulled().filter(|_| !self.sizing.runs_tasks()) {
+        match self.feed.pulled() {
             None => advice,
             Some(stream) => {
                 self.ahead.in_hand.begins(range.start);

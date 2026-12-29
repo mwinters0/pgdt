@@ -7,7 +7,7 @@ in its topic's file under `decisions/`, which opens with what the topic is and i
 index and the citation target: cite as `docs/design/decisions.md`, "D12". The rules, the caps and the meter included,
 are `docs/process.md`, "The decision register".
 
-<!-- decision-watermark: D345 -->
+<!-- decision-watermark: D346 -->
 
 ## I/O, memory and parallelism
 [`decisions/io.md`](decisions/io.md)
@@ -93,6 +93,7 @@ are `docs/process.md`, "The decision register".
 - **D292** A fetched seekable zstd file's pass is held to its table, read at open where it lists checksums
 - **D295** A first pass decodes ahead of its readers where their rows are gathered or checked, and inside its reader's read elsewhere
 - **D345** A stream still being indexed is cut as its pass files it, a parcel a piece, and the leader waits for the cut
+- **D346** A gzip dump's tasks and the readers of what they decode divide one count, a thread taken as it is wanted
 - **D296** Each codec's positioned read is a leaf crate of its own, its adapter the one production module of `pgdt-io` naming it
 - **D326** Every codec's first pass is one pass, generic over what each adapter reads of its leaf crate
 - **D331** A stream's end is told or met, and the pass over it keeps which

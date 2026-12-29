@@ -34,8 +34,8 @@ under the bill before it. At the default count zstd, lz4 and an archive still ta
 ## What the next slices inherit
 
 - A reader says it scans by `Holdings::scanning`, one guard a reader, and a region's leader for the readers beside it.
-  Every guard held takes a thread off the pass's.
+  Every guard held takes a thread off a pass of one decode; a gzip pass's tasks lose the threads readers scan on alone
+  ("D346").
 - **A read past the frontier marks every filed parcel gone by** (`gone_by`). A piece begun ahead of the leader makes
   such a read; it must wait for the parcel instead.
-- **51.9**: a gzip frontier running ahead has one task fewer, the scan having a thread of its own. At 2 jobs it has none.
 - **51.11**: a fetched pass files nothing.

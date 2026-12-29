@@ -17,7 +17,7 @@ archive holds it, it is shared wherever that archive's `COPY` block is. The rule
 ## What did not move
 
 - **An uncompressed custom entry's first read, and a directory's `.gz` file**, are one reader's, a run as a block: "D335",
-  and 51.9.
+  and 51.9.2.
 - **A run already mapped and read again** is one reader's over any dump: `KD268`. `read_run` offers nothing then.
 
 ## Evidence
@@ -38,7 +38,7 @@ archive holds it, it is shared wherever that archive's `COPY` block is. The rule
 
 ## What the next slices inherit
 
-- **51.9**: `read_run` asks `arrange` as a block's read does, so a `.gz` entry's run is shared once its advice places
+- **51.9.2**: `read_run` asks `arrange` as a block's read does, so a `.gz` entry's run is shared once its advice places
   pieces. `pgdt_fixtures::wide_archive` writes one of either kind of row.
 - **A custom archive of 3,000 small tables is read over eight times**, by this build and by 51.8's, where the same tables in
   a tar are read once. Unattributed: a trace of the reads by offset would say. The bytes come from the page

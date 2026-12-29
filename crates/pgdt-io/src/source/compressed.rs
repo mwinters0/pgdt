@@ -29,6 +29,8 @@ mod zstd;
 
 pub use self::budget::{CheckpointBudget, WindowSpend};
 pub use self::deflate::GzipIndex;
+#[cfg(feature = "test-support")]
+pub use self::deflate::first_pass_cut as gzip_first_pass_cut;
 #[cfg(any(test, feature = "test-support"))]
 pub use self::deflate::held::indexed_in_memory as gzip_indexed_in_memory;
 #[cfg(test)]

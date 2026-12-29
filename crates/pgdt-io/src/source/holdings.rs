@@ -16,9 +16,15 @@ use super::pool::BufferPool;
 use super::runs::Seats;
 use super::{ReadingRun, WaitPolicy};
 
+mod division;
 mod dump;
 mod owned;
 
+use self::division::Division;
+pub(crate) use self::division::TaskSeat;
+#[cfg(any(test, feature = "test-support"))]
+pub use self::division::ThreadsTaken;
+pub use self::division::{FoldThreads, Scanning};
 pub use self::dump::{EntryCharge, EntryStored, OpenedDump};
 pub(crate) use self::owned::sealed::{Readers, Sealed};
 pub use self::owned::{BuiltOver, OwnedSource, Ownerless, ParkedReader, RegisteredRun};
@@ -84,9 +90,9 @@ struct Owned {
     decoding: OnceLock<Arc<DecodeBudget>>,
     /// How many first passes run over it ([`Holdings::pass_begun`]).
     passes: Arc<AtomicUsize>,
-    /// How many readers scan rows to gather or check them
-    /// ([`Holdings::scanning`]).
-    scanning: Arc<AtomicUsize>,
+    /// The threads its readers scanning rows and its passes' tasks take
+    /// ([`Holdings::scanning`], [`Holdings::task_seat`]).
+    division: Arc<Division>,
     /// The read length last stated, `0` for none ([`Holdings::set_read_size`]).
     read_size: AtomicUsize,
     /// The wait last permitted, as [`WaitPolicy`] encodes it
@@ -186,12 +192,26 @@ impl Holdings {
     pub fn scanning(&self) -> Scanning {
         #[cfg(any(test, feature = "test-support"))]
         self.told(Told::Scanning);
-        Scanning::by(&self.owned.scanning, 1)
+        Scanning::begin(&self.owned.division)
     }
 
-    /// How many readers scan rows so now.
+    /// The most threads its readers scanning rows and its passes' tasks have
+    /// taken at once.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn threads_taken(&self) -> ThreadsTaken {
+        self.owned.division.most()
+    }
+
+    /// How many readers are counted as scanning rows so.
     pub(in crate::source) fn scanned_by(&self) -> usize {
-        self.owned.scanning.load(Ordering::Relaxed)
+        self.owned.division.seated()
+    }
+
+    /// **A thread for a first pass's task, of the `among` that tasks and the
+    /// readers scanning at this moment have between them**, or `None` where they
+    /// are taken (`docs/design/decisions.md`, "D346").
+    pub(in crate::source) fn task_seat(&self, among: usize) -> Option<TaskSeat> {
+        self.owned.division.task(among)
     }
 
     /// How many readers scan the text each of `passes` first passes decodes.
@@ -377,34 +397,6 @@ pub(in crate::source) struct PassUnderway(Arc<AtomicUsize>);
 impl Drop for PassUnderway {
     fn drop(&mut self) {
         self.0.fetch_sub(1, Ordering::Relaxed);
-    }
-}
-
-/// **Readers scanning rows they gather or check**, one of them
-/// ([`Holdings::scanning`]) or a fold's ([`Scanning::beside`]).
-#[must_use]
-pub struct Scanning {
-    scanning: Arc<AtomicUsize>,
-    readers: usize,
-}
-
-impl Scanning {
-    fn by(scanning: &Arc<AtomicUsize>, readers: usize) -> Self {
-        scanning.fetch_add(readers, Ordering::Relaxed);
-        Self { scanning: Arc::clone(scanning), readers }
-    }
-
-    /// **`more` scan beside this one**, until what it is answered is dropped: a
-    /// leader's fold, whose readers are counted for as long as it lasts, however
-    /// many it has out at each moment.
-    pub fn beside(&self, more: usize) -> Scanning {
-        Self::by(&self.scanning, more)
-    }
-}
-
-impl Drop for Scanning {
-    fn drop(&mut self) {
-        self.scanning.fetch_sub(self.readers, Ordering::Relaxed);
     }
 }
 

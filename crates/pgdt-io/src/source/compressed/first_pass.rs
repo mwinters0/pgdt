@@ -31,9 +31,9 @@
 //!
 //! **Announced where its first read begins, an entry's once read past a
 //! spacing, and where it completes**, on the
-//! status channel as the `.xz` walk is: the source says why its scan is one
-//! reader and whether its decode runs ahead of it, the arrangement reading
-//! only its advice (`docs/design/decisions.md`, "D64").
+//! status channel as the `.xz` walk is: the source says whether its
+//! decode runs in parallel ahead of its scan, the arrangement reading only its
+//! advice (`docs/design/decisions.md`, "D64").
 
 use std::future::Future;
 use std::ops::Range;
@@ -387,8 +387,8 @@ impl<C: PassCodec> ByteRangeSource for FirstPass<C> {
 
     /// On a local file, the cores this process was given, no more of them
     /// than the physical cores its affinity allows, capped at the file's
-    /// chunk count: the scan is one partition whatever this says, and every
-    /// worker past the frontier runs a chunk ahead of it. A fetched one, one,
+    /// chunk count: every worker past the frontier runs a chunk ahead of it, or
+    /// scans what it decoded. A fetched one, one,
     /// as the fetched source answers: its tasks run only under a stated
     /// count, each reading the one download its frontier reads
     /// (`docs/design/decisions.md`, "D2"). The indexed source's, once the

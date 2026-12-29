@@ -451,7 +451,7 @@ fn parking(capacity: u64) -> Ledger {
 
 /// **Parking gives back no parcel a pass keeps ahead**: of one pass and its
 /// readers, each parked but the last gives its own term, and the pass with one
-/// reader stays held.
+/// reader stays held, its tasks among it.
 #[test]
 fn parking_leaves_a_pass_and_one_reader() {
     let filing = WorkerMemory::filing(50, 10, 1);
@@ -462,7 +462,13 @@ fn parking_leaves_a_pass_and_one_reader() {
     assert_eq!(falls(4, filing), [0, 11, 22, 22]);
     assert_eq!(falls(2, filing), [0, 0]);
     assert_eq!(falls(3, WorkerMemory::one_pass(50, 1)), [0, 1, 1]);
+    // Of a pass that runs tasks, what a reader holds of the worker it is billed.
+    let tasks = WorkerMemory::per_worker(50).lending(11);
+    assert_eq!((falls(4, tasks), tasks.at(4)), (vec![0, 11, 22, 33], 200));
+    assert_eq!(falls(3, tasks.plus_per_worker(5)), [0, 16, 32]);
+    assert_eq!(falls(3, tasks.most(WorkerMemory::per_worker(60))), [0, 11, 22]);
     let gives = |memory| Terms::of(Parallelism::workers(4, 1000), Some(memory), 0).passes;
+    assert!(!gives(tasks));
     assert!(!gives(filing) && !gives(WorkerMemory::one_pass(50, 1)));
     assert!(gives(WorkerMemory::per_worker(50)), "a replay's reader gives back its own");
 }

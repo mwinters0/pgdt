@@ -33,8 +33,9 @@ use pgdt_core::{Error, Result};
 
 #[cfg(any(feature = "http", test))]
 use super::super::super::first_pass::Download;
-use super::super::super::first_pass::codec::{Decode, ForwardDecode, Lift, Reads, Step};
+use super::super::super::first_pass::codec::{Decode, ForwardDecode, Lift, Reads, Seats, Step};
 use super::super::{INPUT_CHUNK, gzip_error, parcel_opens};
+use crate::source::holdings::TaskSeat;
 use crate::source::positioned::Positioned;
 
 /// How many decodes a task may have handed out or held for the frontier,
@@ -320,6 +321,7 @@ impl ForwardDecode for Frontier {
                 runtime: lift.runtime.clone(),
                 notify: Arc::clone(&lift.landed),
                 tasks: 0,
+                seats: lift.seats.clone(),
                 running: 0,
                 landing,
                 landed,
@@ -328,6 +330,7 @@ impl ForwardDecode for Frontier {
             }
         });
         ahead.tasks = lift.tasks;
+        ahead.seats = lift.seats.clone();
     }
 
     fn index(&self) -> Self::Index {
@@ -348,6 +351,8 @@ struct Ahead {
     notify: Arc<Notify>,
     /// How many may run at once.
     tasks: usize,
+    /// Where each takes its thread.
+    seats: Seats,
     running: usize,
     landing: mpsc::Sender<Landed>,
     landed: mpsc::Receiver<Landed>,
@@ -358,8 +363,9 @@ struct Ahead {
     failed: BTreeSet<pgdt_gzip_seek::TaskId>,
 }
 
-/// A task handed out, taken by whichever runs it first.
-type Slot = Arc<Mutex<Option<pgdt_gzip_seek::ChunkTask>>>;
+/// A task handed out and the thread it has, taken by whichever runs it first:
+/// the frontier, whose own thread it then is, gives the task's back.
+type Slot = Arc<Mutex<Option<(pgdt_gzip_seek::ChunkTask, TaskSeat)>>>;
 
 /// What a task came back with.
 enum Landed {
@@ -380,7 +386,8 @@ impl Ahead {
         }
     }
 
-    /// Hand out tasks while fewer than `tasks` run: a decode while the pass
+    /// Hand out tasks while fewer than `tasks` run and the dump's readers leave
+    /// each a thread ([`Seats::take`]): a decode while the pass
     /// has fewer than [`DECODES_A_TASK`] times that many handed out or held
     /// for the frontier, and otherwise a speculation, on a chunk at or before
     /// `last`, while it has fewer than [`GUESSES_A_TASK`] times as many
@@ -393,6 +400,7 @@ impl Ahead {
     /// pass is read at its serial pace at every count (`gzip-first-pass`).
     fn top_up(&mut self, pass: &mut pgdt_gzip_seek::Parallel, last: u64) {
         while self.running < self.tasks {
+            let Some(seat) = self.seats.take() else { return };
             let decode = match pass.decodes_pending() < DECODES_A_TASK * self.tasks {
                 true => pass.decode_task(),
                 false => None,
@@ -403,7 +411,7 @@ impl Ahead {
                     false => None,
                 });
             let Some(task) = task else { return };
-            self.spawn(task);
+            self.spawn(task, seat);
         }
     }
 
@@ -427,7 +435,8 @@ impl Ahead {
             #[cfg(any(feature = "http", test))]
             Reads::Fetched(_) => unreachable!("only a pulled frontier waits where it stands"),
         };
-        if let Some(task) = take(slot) {
+        if let Some((task, seat)) = take(slot) {
+            drop(seat);
             let landed = run_caught(task, &*stream, self.stored_size);
             self.land(landed, pass);
             return self.outcome(id).map(|()| true);
@@ -487,11 +496,11 @@ impl Ahead {
     /// blocking thread of its own unless the frontier has taken it to run
     /// first, or on the runtime over the download, each piece decoded on a
     /// blocking thread.
-    fn spawn(&mut self, task: pgdt_gzip_seek::ChunkTask) {
+    fn spawn(&mut self, task: pgdt_gzip_seek::ChunkTask, seat: TaskSeat) {
         let (stored_size, landing, notify) =
             (self.stored_size, self.landing.clone(), Arc::clone(&self.notify));
         let id = task.id();
-        let slot: Slot = Arc::new(Mutex::new(Some(task)));
+        let slot: Slot = Arc::new(Mutex::new(Some((task, seat))));
         let ours = Arc::clone(&slot);
         self.unstarted.insert(id, slot);
         self.running += 1;
@@ -501,8 +510,10 @@ impl Ahead {
             Reads::Pulled(stream) => {
                 let stream = Arc::clone(stream);
                 drop(self.runtime.spawn_blocking(move || {
-                    if let Some(task) = take(&ours) {
-                        let _ = landing.send(run_caught(task, &*stream, stored_size));
+                    if let Some((task, seat)) = take(&ours) {
+                        let landed = run_caught(task, &*stream, stored_size);
+                        drop(seat);
+                        let _ = landing.send(landed);
                         notify.notify_one();
                     }
                 }));
@@ -511,8 +522,10 @@ impl Ahead {
             Reads::Fetched(download) => {
                 let download = Arc::clone(download);
                 drop(self.runtime.spawn(async move {
-                    if let Some(task) = take(&ours) {
-                        let _ = landing.send(run_downloaded(task, &download).await);
+                    if let Some((task, seat)) = take(&ours) {
+                        let landed = run_downloaded(task, &download).await;
+                        drop(seat);
+                        let _ = landing.send(landed);
                         notify.notify_one();
                     }
                 }));
@@ -522,7 +535,7 @@ impl Ahead {
 }
 
 /// The task in `slot`, where nothing has taken it yet.
-fn take(slot: &Slot) -> Option<pgdt_gzip_seek::ChunkTask> {
+fn take(slot: &Slot) -> Option<(pgdt_gzip_seek::ChunkTask, TaskSeat)> {
     slot.lock().unwrap_or_else(|e| e.into_inner()).take()
 }
 

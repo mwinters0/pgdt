@@ -19,7 +19,7 @@ the first pass decodes it, and so each `COPY` block of a tar's member inside one
 
 ## What did not move
 
-- **Gzip's file** is read as before at every count, its advice placing nothing: 51.9's.
+- **Gzip's file**, which 51.9 took.
 - **One job, two jobs and the metadata level**: two are the pass's thread and one reader.
 
 ## Evidence
@@ -37,8 +37,6 @@ the first pass decodes it, and so each `COPY` block of a tar's member inside one
 
 ## What the next slices inherit
 
-- **51.9**: `Shared::open_partitions` leaves gzip out by `Sizing::runs_tasks`, and `may_run_ahead` with it, so its
-  leader's last read is not kept either.
 - **51.11**: a fetched pass places nothing, since it files nothing.
 - **A leader waits for the pass on no thread** (`Placing::moved`), so a source placing pieces must tell every filing, its
   end and its failure there, or the leader waits for good. `Ahead::moves` is the one place that does.

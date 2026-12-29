@@ -79,6 +79,25 @@ const PASS_BYTES: u64 = 2 * DECODE_BYTES + SKIP_SCRATCH as u64;
 /// the next read there decoding the closed pallet ([`Pass`]).
 pub(crate) type GzipFirstPass = FirstPass<Deflate<Frontier>>;
 
+/// **A first pass over the gzip file at `path` from its first byte**, its
+/// checkpoints `spacing` plaintext bytes apart and its tasks' chunks `chunk`
+/// compressed ones: what a test reads a small file by several tasks through.
+///
+/// # Panics
+///
+/// Where `path` does not open: a test's fixture, not a reader's input.
+#[cfg(feature = "test-support")]
+pub fn first_pass_cut(
+    path: &std::path::Path,
+    spacing: NonZeroU64,
+    chunk: NonZeroU64,
+) -> crate::OwnedSource {
+    let (feed, stored) = (Feed::file(path).unwrap(), std::fs::metadata(path).unwrap().len());
+    let chunking = Chunking { bytes: chunk, ..Chunking::SHIPPED };
+    let store = WindowStore::default();
+    GzipFirstPass::chunked("gzip".into(), feed, stored, spacing, chunking, &store).unwrap().into()
+}
+
 /// What a pass over a file `stored_size` bytes long holds, cut as it ships.
 pub(in crate::source::compressed) fn shipped_sizing(stored_size: u64) -> Sizing {
     sizing(Chunking::SHIPPED, stored_size)

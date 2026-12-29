@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::{CacheMode, Held, Opened};
 use pgdt_fixtures::{EntryMethod, WIDE_TABLE, WideRows, WideStored, wide_archive};
-use pgdt_io::internal::{Told, zstd_first_pass_spaced};
+use pgdt_io::internal::{Told, gzip_first_pass_cut, zstd_first_pass_spaced};
 use pgdt_io::{Allowance, Arrangement, ArrangementRequest, Origin, RowWork, WaitPolicy};
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_mapping::{MapRun, map_file};
@@ -60,8 +60,18 @@ async fn parsed(
     jobs: usize,
     request: &StatisticsRequest,
 ) -> (pgdt_core::Result<MapRun>, usize, usize) {
-    let opened = mode.open(&Origin::local(path)).await.unwrap();
+    let opened = opened(path, mode).await;
     read_as(opened, ReadOptions::default(), jobs, request).await
+}
+
+/// The file at `path` opened, a gzip dump's pass cut so that a few MiB of its
+/// text are several parcels and its tasks' chunks many.
+async fn opened(path: &Path, mode: &CacheMode) -> Opened {
+    if path.extension().is_none_or(|suffix| suffix != "gz") {
+        return mode.open(&Origin::local(path)).await.unwrap();
+    }
+    let (spacing, chunk) = (NonZeroU64::new(1 << 20).unwrap(), NonZeroU64::new(128 << 10).unwrap());
+    mode.open_source(gzip_first_pass_cut(path, spacing, chunk)).await.unwrap()
 }
 
 /// [`parsed`] of what is `opened` already, each read as `read` says.
@@ -133,18 +143,20 @@ fn one(block: bool, rows: usize, after: &str) -> String {
 
 /// **A block or a run is shared so whatever follows it**: the file ending where
 /// it does or a byte past, text of a chunk or of many parcels, and it holding a
-/// few rows or a few parcels. **Of a file one decode reads forward several readers
-/// share it** wherever a worker is left beside that decode for a second of them.
+/// few rows or a few parcels. **Several readers share it** wherever a worker is
+/// left beside the pass's decode for a second of them, whether that decode is one
+/// or a gzip dump's, with tasks ahead of it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_first_parse_ends_a_block_wherever_the_file_does() {
     let request = StatisticsRequest::DATA;
     let long = format!("\n{}", "-- a comment\n".repeat(700_000));
     for (block, ends) in [(true, "\\.\n"), (false, "")] {
         for rows in [3, 2_000, 700_000] {
-            for after in ["", "\n", "\n-- done\n", &long] {
+            let afters = ["", "\n", "\n-- done\n", &long];
+            for (after, suffix) in afters.into_iter().flat_map(|a| [(a, ".zst"), (a, ".gz")]) {
                 let text = one(block, rows, &format!("{ends}{after}"));
-                let what = format!("block: {block}, {rows} rows, {} after", after.len());
-                let (_dir, path) = written(text.as_bytes(), ".zst");
+                let what = format!("{suffix}, block: {block}, {rows} rows, {} after", after.len());
+                let (_dir, path) = written(text.as_bytes(), suffix);
                 let (serial, ..) = parsed(&path, &CacheMode::DISABLED, 1, &request).await;
                 let serial = serial.unwrap().index;
                 for jobs in [2, 3, 8] {
@@ -168,29 +180,39 @@ async fn a_first_parse_ends_a_block_wherever_the_file_does() {
 fn every_fixture_s_first_parse_is_one_reader_s_at_any_count() {
     let shared = pgdt_fixtures::per_fixture(pgdt_fixtures::all_fixtures(), |fixture| async move {
         let request = pgdt_fixtures::sweep_request(&fixture);
-        let (_dir, path) = written(&std::fs::read(&fixture).unwrap(), ".zst");
-        let read = async |jobs, chunk| {
-            let source = zstd_first_pass_spaced(&path, NonZeroU64::new(1 << 10).unwrap());
+        let text = std::fs::read(&fixture).unwrap();
+        let (zstd, gzip) = (written(&text, ".zst"), written(&text, ".gz"));
+        let read = async |gz: bool, jobs, chunk| {
+            let spacing = NonZeroU64::new(1 << 10).unwrap();
+            let source = match gz {
+                true => gzip_first_pass_cut(&gzip.1, spacing, spacing),
+                false => zstd_first_pass_spaced(&zstd.1, spacing),
+            };
             let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
             let read = ReadOptions::default().with_chunk_size(chunk);
             let (run, _, shared) = read_as(opened, read, jobs, &request).await;
             (run.unwrap().index, shared)
         };
-        let (serial, _) = read(1, 1 << 10).await;
-        let mut taken = 0;
-        for (jobs, chunk) in [(3, 1 << 10), (8, 1 << 10), (8, 100)] {
-            let (index, shared) = read(jobs, chunk).await;
-            let at = format!("{} at {jobs}, {chunk} a read", fixture.display());
-            assert!(index.scanned_through == serial.scanned_through, "{at}");
-            for (read, one) in index.spans.iter().zip(&serial.spans) {
-                assert_eq!(read, one, "{at}");
+        let mut taken = [0, 0];
+        for gz in [false, true] {
+            let (serial, _) = read(gz, 1, 1 << 10).await;
+            for (jobs, chunk) in [(3, 1 << 10), (8, 1 << 10), (8, 100)] {
+                let (index, shared) = read(gz, jobs, chunk).await;
+                let at = format!("{}, gz: {gz}, at {jobs}, {chunk} a read", fixture.display());
+                assert!(index.scanned_through == serial.scanned_through, "{at}");
+                for (read, one) in index.spans.iter().zip(&serial.spans) {
+                    assert_eq!(read, one, "{at}");
+                }
+                assert!(index == serial, "{at}");
+                taken[usize::from(gz)] += shared;
             }
-            assert!(index == serial, "{at}");
-            taken += shared;
         }
         taken
     });
-    assert!(shared.iter().sum::<usize>() > 1000, "{} shared", shared.iter().sum::<usize>());
+    for of in [0, 1] {
+        let shared: usize = shared.iter().map(|taken| taken[of]).sum();
+        assert!(shared > 1000, "{shared} shared, gz: {}", of == 1);
+    }
 }
 
 /// **A tar archive compressed whole is shared so too**, each of its members' blocks
@@ -208,7 +230,7 @@ async fn a_compressed_tar_s_members_are_shared() {
     rows.extend_from_slice(&ends);
     let tar = pgdt_fixtures::tar_of(&members, true);
     let request = StatisticsRequest::METADATA;
-    for suffix in [".zst", ".lz4"] {
+    for suffix in [".zst", ".lz4", ".gz"] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(format!("a.tar{suffix}"));
         std::fs::write(&path, pgdt_fixtures::compressed_as(&tar, suffix)).unwrap();
@@ -379,7 +401,7 @@ async fn a_first_parse_fails_alike_whatever_its_count() {
             assert_eq!(error, serial, "{what} at {jobs}");
         }
     };
-    for suffix in [".zst", ".lz4"] {
+    for suffix in [".zst", ".lz4", ".gz"] {
         let (_dir, path) = written(one(true, 700_000, "").as_bytes(), suffix);
         fails(&path, &format!("{suffix}, no terminator")).await;
 
@@ -400,6 +422,29 @@ async fn a_first_parse_fails_alike_whatever_its_count() {
                 std::fs::write(&path, &damaged).unwrap();
                 fails(&path, &format!("{suffix}, {what} damaged at {part} tenths")).await;
             }
+        }
+    }
+}
+
+/// **A gzip dump's pass and the readers of what it decodes keep no more threads
+/// busy than the count**: they divide what the frontier leaves between scanning
+/// and inflating ahead, both at once, over a block and over a run.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_gzip_dump_s_tasks_and_readers_divide_the_count() {
+    for block in [true, false] {
+        let (_dir, path) =
+            written(one(block, 1_000_000, if block { "\\.\n" } else { "" }).as_bytes(), ".gz");
+        for jobs in [2, 3, 4, 8, 16] {
+            let opened = opened(&path, &CacheMode::DISABLED).await;
+            let holdings = opened.source.holdings().clone();
+            let request = StatisticsRequest::DATA;
+            let (run, ..) = read_as(opened, ReadOptions::default(), jobs, &request).await;
+            let (what, taken) = (format!("block: {block}, at {jobs}"), holdings.threads_taken());
+            assert!(run.is_ok(), "{what}");
+            assert!(taken.together <= jobs, "{what}: {taken:?}");
+            assert_eq!(taken.scanning > 1, jobs > 2, "{what}: {taken:?}");
+            assert!(taken.scanning < jobs && taken.tasks > 0, "{what}: {taken:?}");
+            assert_eq!(taken.beside_a_fold > 0, jobs > 2, "{what}: {taken:?}");
         }
     }
 }

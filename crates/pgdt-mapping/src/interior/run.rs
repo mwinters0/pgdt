@@ -90,13 +90,13 @@ pub(crate) async fn scan_run<'a>(
     mut region: RunRegion<'a>,
 ) -> Result<RunScan> {
     let scanning = region.scanning.take();
-    let _beside = scanning.as_ref().map(|scanning| scanning.beside(arrangement.workers - 1));
+    let threads = scanning.as_ref().map(|scanning| scanning.leads(arrangement.workers));
     // What the source knows of its end, asked as the run was arranged.
     let ctx = ctx.ending_at(arrangement.extent);
     let range = (region.start.offset, region.end);
     let opening = Arc::clone(&region.opening);
     let pieces = Statements::of(region, arrangement);
-    let read = granting_wait(&ctx, run_region(ctx, arrangement, range, pieces)).await?;
+    let read = granting_wait(&ctx, run_region(ctx, arrangement, range, threads, pieces)).await?;
     let Some(Statements { run: Some((run, _)), ended: Some(end), .. }) = read else {
         debug_assert!(ctx.cancel.is_cancelled(), "a run whose end no piece read");
         return Ok(RunScan::Cancelled);

@@ -9,6 +9,7 @@ use tokio::sync::Notify;
 
 use crate::ledger::RunFloor;
 use crate::source::compressed::{CompressionIndex, WindowProvider, WindowSpend};
+use crate::source::holdings::{Holdings, TaskSeat};
 use crate::source::positioned::Positioned;
 
 #[cfg(any(feature = "http", test))]
@@ -112,8 +113,28 @@ pub(crate) struct Lift {
     pub(crate) reads: Reads,
     pub(crate) runtime: tokio::runtime::Handle,
     pub(crate) tasks: usize,
+    /// Where each of them takes its thread.
+    pub(crate) seats: Seats,
     /// Told each time a task lands, for a read awaiting one.
     pub(crate) landed: Arc<Notify>,
+}
+
+/// **Where a pass's tasks take their threads**: of the dump's owner, among the
+/// threads its readers scanning rows leave them (`docs/design/decisions.md`,
+/// "D346").
+#[derive(Clone)]
+pub(crate) struct Seats {
+    pub(crate) owner: Holdings,
+    /// How many threads readers scanning and tasks have between them, or none
+    /// said, where [`Lift::tasks`] alone bounds them.
+    pub(crate) among: Option<usize>,
+}
+
+impl Seats {
+    /// A thread for one task more, where one is free.
+    pub(crate) fn take(&self) -> Option<TaskSeat> {
+        self.owner.task_seat(self.among.unwrap_or(usize::MAX))
+    }
 }
 
 /// One step of a decode, as the pass drives either kind.

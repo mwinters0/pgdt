@@ -34,7 +34,7 @@ pub use source::{
     BlockingRead, BuiltOver, ByteRangeSource, CONTENTS_FILE, CheckpointBudget, CompressedEntry,
     CompressedFileSource, CompressionIndex, DirectoryFiles, DirectorySource, EntryCharge,
     EntryCodec, EntryFileSource, EntrySource, EntryStored, Extent, FetchedCompressedSource,
-    FewPlaces, FoundFile, GzipIndex, Holdings, Identity, KeptWindow, KnownCompression,
+    FewPlaces, FoldThreads, FoundFile, GzipIndex, Holdings, Identity, KeptWindow, KnownCompression,
     LocalFileSource, Lz4Index, MemberSource, OpenedDump, Origin, OriginProbe, OwnedSource,
     Ownerless, ParcelHold, ParkedReader, PlacedWindow, ReadingRun, Recognized, Recommendation,
     RegisteredRun, RemoteIdentity, SCAN_CHUNK_DEFAULT_SIZE_BYTES, Scanning, SeekTable, TAR_BLOCK,
@@ -117,6 +117,10 @@ pub mod internal {
     /// beside it: what a test above this crate builds an index through.
     #[cfg(feature = "test-support")]
     pub use crate::source::zstd_indexed_in_memory;
+    /// A first pass over a gzip file, its spacing and its tasks' chunks a test's:
+    /// what one above this crate reads a small file by several tasks through.
+    #[cfg(feature = "test-support")]
+    pub use crate::source::{ThreadsTaken, gzip_first_pass_cut};
     /// A ledger an earlier line holds on, and a reader's future polled to a
     /// draw that waits behind that line, its line asserted waiting, then read
     /// on: what a test pins a reader's job ending on such a draw by.

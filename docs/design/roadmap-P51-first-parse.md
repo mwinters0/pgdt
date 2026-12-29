@@ -297,7 +297,8 @@ uses it. **Slice 1 exists to produce evidence**, and slices 13 and 14 are the tw
 8. **The fold over an open stream**: a zstd or lz4 dump, and the `COPY` blocks of a tar's member inside one. Then 51.8.1,
    **an archive's entry whose pass is one decode**; 51.8.2, **how far ahead the pass runs**, read; and 51.8.3, **an
    archive's `INSERT` run, first read**, a bare archive's with it, one loop serving a run whatever source holds it.
-9. **Gzip**: a task's text handed on, workers dividing themselves, the reach, over a directory's `.gz` entry as over a dump.
+9. **Gzip**: the fold over a gzip dump, its workers dividing themselves. Then 51.9.1, **a task's text handed on uncopied**;
+   51.9.2, **a directory's `.gz` entry**, shared as a dump is; and 51.9.3, **the reach**, a rename.
 10. **Counts and the rest of the bill**: the ceiling, gzip's pass, a piece out past the width; where each codec's bill leaves
     a run one worker, worked out; and a run its budget holds to one reader saying so.
 11. **A fetched source under a stated count.**

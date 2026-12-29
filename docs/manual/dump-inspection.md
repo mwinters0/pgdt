@@ -290,7 +290,7 @@ $ pgdt parse --source mydump.sql.gz
 2026-10-29T15:00:33.206608217Z  INFO running inside a stated memory allocation limit_bytes=4294967296 limit_read_from=/sys/fs/cgroup/memory.max jobs_flag=(not stated) memory_flag=(not stated)
 2026-10-29T15:00:33.206677112Z  INFO resolved the arrangement jobs=12 (recommended by the source) memory_bytes=1369381944 (discovered: /sys/fs/cgroup/memory.max states a limit of 4294967296 byte(s)) statistics_bytes=1462612040 (discovered)
 2026-10-29T15:00:33.206746062Z  INFO preamble scan started bytes=at least 0 chunk_size=1048576 jobs=12 memory_bytes=1369381944
-2026-10-29T15:00:33.206777962Z  INFO first pass started, inflating in parallel while it builds the index, its scan one reader source=mydump.sql.gz codec=gzip workers=12
+2026-10-29T15:00:33.206777962Z  INFO first pass started, inflating in parallel while it builds the index source=mydump.sql.gz codec=gzip workers=12
 2026-10-29T15:00:33.226405076Z  INFO preamble scan complete bytes=1048576 reached_eof=false
 2026-10-29T15:00:33.228959979Z  INFO scan started bytes=at least 0 resumed_from=425 chunk_size=1048576 jobs=12 memory_bytes=1369381944
 2026-10-29T15:00:33.230314801Z  INFO scan arrangement jobs=1 asked=12 bound_by="source"
@@ -298,12 +298,17 @@ $ pgdt parse --source mydump.sql.gz
 2026-10-29T15:00:35.28700893Z  INFO scan complete bytes=3221227790 reached_eof=true
 ```
 
-**The first pass's scan is one reader; its inflate is what the workers
-share.** Decompressing is where the first pass spends its time, so pgdt
-decompresses ahead of the scan on the workers the `first pass started` line
-names, and the scan reads what they hand it in order. That is why `scan
-arrangement` says `jobs=1` on a first pass, whatever was asked: it is
-expected, and says nothing is short. With no `--jobs`, a gzip file on disk
+**The workers share the first pass's decompressing, and its scan where that is
+work too.** Where a `parse` only maps the dump, decompressing is where the
+first pass spends its time, so pgdt decompresses ahead of the scan on the
+workers the `first pass started` line names, and one reader scans what they hand
+it in order. That is why `scan arrangement` says `jobs=1` on such a pass,
+whatever was asked: it is expected, and says nothing is short. Where the
+`parse` gathers statistics or checks rows, scanning costs as much, and from
+`--jobs 3` a worker scans wherever text is ready for one and decompresses ahead
+wherever none is, so the two keep pace with each other at any count. A
+directory archive's `.gz` file is scanned by one reader either way. With no
+`--jobs`, a gzip file on disk
 takes one worker for each physical core among the CPUs this process may run
 on — on a machine with two hardware threads to a core, half its CPUs, the
 second thread of a core having bought nothing measured — and never more than
@@ -328,7 +333,7 @@ saved**, its started line naming the place (`checkpoint=`) and how far into
 the dump it lies (`plaintext=`):
 
 ```
-2026-10-29T15:00:58.736495037Z  INFO first pass started, resuming from a saved checkpoint and inflating in parallel while it builds the index, its scan one reader source=mydump.sql.gz codec=gzip checkpoint=115 plaintext=2894120859 workers=12
+2026-10-29T15:00:58.736495037Z  INFO first pass started, resuming from a saved checkpoint and inflating in parallel while it builds the index source=mydump.sql.gz codec=gzip checkpoint=115 plaintext=2894120859 workers=12
 ```
 
 Until the first pass reaches the end, nobody knows how large the dump is —
@@ -1540,9 +1545,10 @@ check, with one worker. `query` cuts a run
 only at the rows its cache records a later read can start at (the `checkpoints`
 `info --detail` prints, below).
 
-A gzip file's first pass is one more until it ends: its scan is one reader
-whatever you set, and only its decompression runs on the workers (above,
-"gzip files: the first pass builds the index"); a zstd or lz4 file is
+A gzip file's first pass is one more until it ends, where nothing is gathered or
+checked: its scan is then one reader whatever you set, and only its
+decompression runs on the workers (above, "gzip files: the first pass builds the
+index"); a zstd or lz4 file is
 decompressed by one worker, its reader or one beside it (above, "zstd and lz4 files"). Once the
 index is built the file is split like any compressed one.
 

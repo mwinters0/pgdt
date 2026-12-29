@@ -143,8 +143,12 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
 - [x] **51.8.3** An archive's `INSERT` run offered to the fold as it is first read, whichever archive holds it, each cache
   the serial reader's over a custom, a directory and a tar one, and a directory's file of `INSERT`s cut short condemning
   its own table alone ([notes](roadmap-P51.8.3-archive-insert-run-notes.md)).
-- [ ] **51.9** Gzip: a task's text handed on uncopied, its workers dividing themselves, a task's reach; a directory's `.gz`
-  entry shared as a gzip dump is, its block and its run.
+- [x] **51.9** The fold over a local gzip dump still being indexed, its blocks, its runs and those of a tar's member inside
+  one: its workers dividing themselves between scanning and inflating ahead, a thread taken as it is wanted
+  ([notes](roadmap-P51.9-gzip-fold-notes.md)).
+- [ ] **51.9.1** A gzip task's text handed on as the task decoded it, uncopied.
+- [ ] **51.9.2** A directory's `.gz` entry shared as a gzip dump is, its block and its run.
+- [ ] **51.9.3** A gzip task's 4 MiB of compressed bytes named its reach, "chunk" left to a read and to `pg_dump`'s archives.
 - [ ] **51.10** Counts and the rest of the bill: an open stream's ceiling, gzip's first pass billed what it holds, a
   piece out past the width what it holds (`KD262`, `KD263`). The allowances at which each codec's bill seats fewer than
   three readers three parcels ahead, and more at one, are worked out, 1 GiB among gzip's raising the depth again

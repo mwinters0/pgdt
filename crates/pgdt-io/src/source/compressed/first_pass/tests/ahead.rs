@@ -216,8 +216,10 @@ async fn a_pass_runs_ahead_from_two_workers_under_its_own_bill() {
         let fresh = || passes.fresh(&WindowStore::default().unbudgeted());
         let bill = fresh().default_worker_memory(chunk, crate::RowWork::Recorded).unwrap();
         if passes.codec == "gzip" {
-            for work in [crate::RowWork::Passed, crate::RowWork::Replayed] {
-                assert_eq!(fresh().default_worker_memory(chunk, work), Some(bill));
+            let unrecorded = [crate::RowWork::Passed, crate::RowWork::Replayed];
+            for work in unrecorded.map(|work| fresh().default_worker_memory(chunk, work).unwrap()) {
+                assert!((1..=24).all(|jobs| bill.at(jobs) == work.at(jobs)));
+                assert!(bill.shares_one_pass() && !work.shares_one_pass());
             }
             assert!((1..=24).all(|jobs| bill.at(jobs) == jobs as u64 * bill.at(1)));
             continue;
@@ -389,8 +391,7 @@ async fn a_pass_keeps_what_a_fold_stands_in() {
 /// **A pass running ahead places a leader's pieces**, each a parcel it filed, a
 /// piece's end waited for where it is not decoded yet: from inside the read the
 /// leader made in step with it, whose text the first piece reads back, to the
-/// stream's end, **every compressed byte decoded once**. A gzip file's places
-/// none.
+/// stream's end, **every compressed byte decoded once**.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pass_places_a_leader_s_pieces_and_decodes_nothing_twice() {
     let payload = lz4_test_payload();
@@ -404,13 +405,10 @@ async fn a_pass_places_a_leader_s_pieces_and_decodes_nothing_twice() {
         pass.read_range(0, 30_000).await.unwrap();
         pass.read_range(500, 30_000).await.unwrap();
         let scanning = pass.holdings().scanning();
-        let _beside = scanning.beside(3);
+        let _threads = scanning.leads(4);
         let from = 1000;
         let advice = pass.partitions(from..u64::MAX, 30_000, 1 << 30);
-        let Some(placing) = advice.placing().cloned() else {
-            assert_eq!(passes.codec, "gzip");
-            continue;
-        };
+        let placing = advice.placing().cloned().expect("it runs ahead");
         // An entry's, or a tar's member's, is counted from its own first byte.
         let shifted = advice.clone().counted_from(100);
         let ends = (placing.piece_end(from), shifted.placing().unwrap().piece_end(from - 100));

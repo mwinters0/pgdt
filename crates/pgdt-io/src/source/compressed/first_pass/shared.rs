@@ -13,7 +13,7 @@ use tokio::sync::Notify;
 use pgdt_core::Error;
 use pgdt_core::Result;
 
-use super::codec::{Lift, PassCodec, Reads};
+use super::codec::{Lift, PassCodec, Reads, Seats};
 #[cfg(any(feature = "http", test))]
 use super::download::Download;
 use super::filing::Ahead;
@@ -180,10 +180,10 @@ impl<C: PassCodec> Shared<C> {
         Ok(read)
     }
 
-    /// Whether the pass may come to run ahead of its readers: one decode of a
-    /// local stream, read by more than one worker.
+    /// Whether the pass may come to run ahead of its readers: over a local
+    /// stream, read by more than one worker.
     fn may_run_ahead(&self) -> bool {
-        !self.sizing.runs_tasks() && !self.is_fetched() && self.holdings.together().jobs() > 1
+        !self.is_fetched() && self.holdings.together().jobs() > 1
     }
 
     /// `job` over the locked `pass`, its decode pulling its compressed bytes
@@ -204,7 +204,7 @@ impl<C: PassCodec> Shared<C> {
         #[cfg(test)]
         self.serves_here();
         if let Some(runtime) = runtime {
-            pass.lift(&self.lift(stream, tasks, runtime));
+            pass.lift(&self.lift(stream, tasks, None, runtime));
         }
         let Some(mut leg) = job.route(pass)? else {
             return Ok((None, 0, false));
@@ -229,17 +229,21 @@ impl<C: PassCodec> Shared<C> {
         }
     }
 
-    /// What lets `tasks` run ahead of a pulled frontier, on `runtime`.
+    /// What lets `tasks` run ahead of a pulled frontier, on `runtime`, `among` the
+    /// threads they and the readers scanning have between them, where that is
+    /// said.
     pub(super) fn lift(
         &self,
         stream: &Arc<dyn Positioned>,
         tasks: usize,
+        among: Option<usize>,
         runtime: &tokio::runtime::Handle,
     ) -> Lift {
         Lift {
             reads: Reads::Pulled(Arc::clone(stream)),
             runtime: runtime.clone(),
             tasks,
+            seats: Seats { owner: self.holdings.clone(), among },
             landed: Arc::clone(&self.landed),
         }
     }
@@ -250,11 +254,19 @@ impl<C: PassCodec> Shared<C> {
     /// where none is registered, and no more than there are chunks past the
     /// first.
     pub(crate) fn ahead_tasks(&self) -> usize {
-        let together = self.holdings.together();
         let task = WorkerMemory::per_worker(self.charges().1);
-        let ahead = self.sizing.chunks - 1;
-        let afforded = worker_count(together, task) / self.holdings.passes().max(1);
-        afforded.saturating_sub(1).min(usize::try_from(ahead).unwrap_or(usize::MAX))
+        self.afforded(task).saturating_sub(1).min(self.chunks_ahead())
+    }
+
+    /// How many workers holding `memory` the runs registered afford, for each
+    /// first pass running.
+    pub(super) fn afforded(&self, memory: WorkerMemory) -> usize {
+        worker_count(self.holdings.together(), memory) / self.holdings.passes().max(1)
+    }
+
+    /// How many chunks past the first a task could be on.
+    pub(super) fn chunks_ahead(&self) -> usize {
+        usize::try_from(self.sizing.chunks - 1).unwrap_or(usize::MAX)
     }
 
     /// What the pass holds besides its tasks, and what a task ahead holds: a
@@ -285,7 +297,9 @@ impl<C: PassCodec> Shared<C> {
     ///
     /// **A pass that runs tasks bills each worker alike**, the larger of the
     /// whole pass and a task ([`Sizing::each`]): what one holds running and
-    /// waiting for the frontier, the pass's own inside the first's. The
+    /// waiting for the frontier, the pass's own inside the first's. **A reader of
+    /// rows it records gives back its parcel and its read as it parks**, the tasks
+    /// staying the pass's (`docs/design/decisions.md`, "D346"). The
     /// frontier's decode alone is the one no floor shrinks
     /// ([`Sizing::decoder_bytes`]; "D288").
     ///
@@ -299,7 +313,13 @@ impl<C: PassCodec> Shared<C> {
         let each = self.sizing.each();
         let memory = if self.is_fetched() || each.is_some() {
             let each = each.unwrap_or(self.sizing.pass_bytes);
-            WorkerMemory::per_worker(each + self.download_bytes())
+            let memory = WorkerMemory::per_worker(each + self.download_bytes());
+            match work {
+                RowWork::Recorded if !self.is_fetched() => {
+                    memory.lending(self.filing(chunk).bytes_per_worker())
+                }
+                _ => memory,
+            }
         } else {
             match work {
                 RowWork::Recorded => self.filing(chunk),
@@ -350,8 +370,7 @@ impl<C: PassCodec> Shared<C> {
                 %source,
                 %codec,
                 workers,
-                "first pass started, inflating in parallel while it builds the index, its scan \
-                 one reader",
+                "first pass started, inflating in parallel while it builds the index",
             ),
             (Started::Resumed { checkpoint, plaintext }, 0) => tracing::info!(
                 %source,
@@ -368,7 +387,7 @@ impl<C: PassCodec> Shared<C> {
                 plaintext,
                 workers,
                 "first pass started, resuming from a saved checkpoint and inflating in \
-                 parallel while it builds the index, its scan one reader",
+                 parallel while it builds the index",
             ),
         }
     }
@@ -421,6 +440,7 @@ impl<C: PassCodec> Shared<C> {
             reads: Reads::Fetched(Arc::clone(&download)),
             runtime: tokio::runtime::Handle::current(),
             tasks,
+            seats: Seats { owner: self.holdings.clone(), among: None },
             landed: Arc::clone(&self.landed),
         });
         let mut state: Option<(Option<PooledBuffer>, usize, Leg)> = None;

@@ -36,4 +36,4 @@ number from its environment (`trial.patch`). The prediction, that one would do, 
   makes more memory slower, and readers first at every count is slower at a high one,
   over the archive and short blocks.
 - **The readings' inputs are deletable**: `/mnt/ssd/fedora/scratch/pgdump_query/51.7-ahead/` and `51.8.1-entry-fold/`
-  beside it. Neither 51.8.3 nor 51.9 has a reading written that names them.
+  beside it. 51.9's were read from the first of them, and 51.9.1 reads one build against another over the same files.

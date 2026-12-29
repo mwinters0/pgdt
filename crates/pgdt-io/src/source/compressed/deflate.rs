@@ -32,6 +32,8 @@ pub use self::checkpoints::GzipIndex;
 #[cfg(feature = "serde")]
 pub(in crate::source::compressed) use self::checkpoints::Parts;
 pub(crate) use self::checkpoints::{BGZF_HEADER_LEN, GZIP_MAGIC};
+#[cfg(feature = "test-support")]
+pub use self::first_pass::first_pass_cut;
 pub(crate) use self::first_pass::{GzipFirstPass, ZlibFirstPass};
 pub(super) use self::first_pass::{serial_sizing, shipped_sizing as pass_sizing};
 pub(crate) use self::stream::file_stream;

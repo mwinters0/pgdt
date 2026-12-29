@@ -158,21 +158,26 @@ fn serial_frame_cache_of(dump: &Path, out: &Path, extra: &[&str]) -> Vec<u8> {
     frame_cache_of(dump, out, "metadata", extra)
 }
 
-/// **A zstd or lz4 dump's rows gathered over its first pass by several readers
+/// **A gzip, zstd or lz4 dump's rows gathered over its first pass by several readers
 /// write one reader's cache**, byte for byte, from its start and from a pass
 /// interrupted after its first checkpoint, before `after` bytes: each block
 /// shared as the pass files it (`docs/design/decisions.md`, "D345").
 async fn assert_a_shared_first_pass_writes_the_serial_cache(dump: &Path, out: &Path, after: u64) {
     let named = |leg: &str| out.join(format!("data-{leg}.pgdt"));
-    let reference = frame_cache_of(dump, &named("serial"), "data", &["--jobs", "1"]);
+    // A gzip dump's pass inflates in parallel at a count, a frame's serially.
+    let gathered = |out: &Path, jobs: &str| match dump.extension().is_some_and(|x| x == "gz") {
+        true => parse_said(dump, out, &["--statistics-level", "data"], &["--jobs", jobs]).0,
+        false => frame_cache_of(dump, out, "data", &["--jobs", jobs]),
+    };
+    let reference = gathered(&named("serial"), "1");
     for jobs in ["2", "3", "8"] {
-        let got = frame_cache_of(dump, &named(jobs), "data", &["--jobs", jobs]);
+        let got = gathered(&named(jobs), jobs);
         assert_same_cache(&got, &reference, dump, &["data", "--jobs", jobs]);
     }
     for jobs in ["1", "8"] {
         let cache = named(&format!("resumed-{jobs}"));
         assert!(!interrupted_at(dump, &cache, after).await.is_complete());
-        let got = frame_cache_of(dump, &cache, "data", &["--jobs", jobs]);
+        let got = gathered(&cache, jobs);
         assert_same_cache(&got, &reference, dump, &["data", "resumed", "--jobs", jobs]);
     }
 }
@@ -586,8 +591,8 @@ async fn interrupted_at(dump: &Path, cache: &Path, after: u64) -> CompressionInd
 
 /// **A gzip dump writes one cache however its first pass ran**, byte for
 /// byte: serially, inflating ahead in parallel under the cores the file
-/// recommends and under a stated `--jobs` — its scan one partition, the
-/// extent open — at a chunk that ends nowhere in particular, and resumed by
+/// recommends and under a stated `--jobs`, its scan one partition where nothing
+/// is gathered and shared where something is, at a chunk that ends nowhere in particular, and resumed by
 /// `pgdt parse`, serially and in parallel, from a pass interrupted after its
 /// first checkpoint past the start — before the interrupted map's watermark
 /// and after it. Checkpoints are placed by the file alone, so the index, its
@@ -626,6 +631,7 @@ async fn a_gzip_dump_writes_one_cache_however_its_first_pass_ran() {
             assert_same_cache(&got, &reference, &dump, &leg);
         }
     }
+    assert_a_shared_first_pass_writes_the_serial_cache(&dump, dir.path(), 25 << 20).await;
 }
 
 /// **An lz4 dump writes one cache however its first pass ran**, byte for

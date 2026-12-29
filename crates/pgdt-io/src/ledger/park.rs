@@ -64,7 +64,7 @@ impl Terms {
         let (jobs, budget) = (parallelism.jobs(), parallelism.budget_bytes());
         let holds = |parked: usize| memory.past_parks(jobs, parked).min(budget);
         let falls = (0..jobs).map(|parked| holds(0) - holds(parked)).collect();
-        Self { falls, batch, passes: !memory.bills_one_pass() }
+        Self { falls, batch, passes: !memory.shares_one_pass() }
     }
 
     /// What `parked` readers are scheduled to give back.

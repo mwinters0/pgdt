@@ -68,10 +68,10 @@ pub use self::compressed::{
     FewPlaces, GzipIndex, KeptWindow, Lz4Index, PlacedWindow, SeekTable, WindowFile, WindowKeeper,
     WindowPlace, WindowProvider, WindowSpend, WindowStore, ZstdIndex,
 };
+#[cfg(feature = "test-support")]
+pub use self::compressed::{gzip_first_pass_cut, index_withdrawing, zstd_first_pass_spaced};
 #[cfg(any(test, feature = "test-support"))]
 pub use self::compressed::{gzip_indexed_in_memory, lz4_indexed_in_memory, zstd_indexed_in_memory};
-#[cfg(feature = "test-support")]
-pub use self::compressed::{index_withdrawing, zstd_first_pass_spaced};
 pub use self::directory::{
     CONTENTS_FILE, DirectoryFiles, DirectorySource, EntryFileSource, FoundFile,
 };
@@ -80,12 +80,12 @@ pub use self::hold::ParcelHold;
 #[cfg(test)]
 pub(crate) use self::holdings::Readers;
 pub(crate) use self::holdings::Sealed;
-#[cfg(feature = "test-support")]
-pub use self::holdings::Told;
 pub use self::holdings::{
-    BuiltOver, EntryCharge, EntryStored, Holdings, OpenedDump, OwnedSource, Ownerless,
+    BuiltOver, EntryCharge, EntryStored, FoldThreads, Holdings, OpenedDump, OwnedSource, Ownerless,
     ParkedReader, RegisteredRun, Scanning,
 };
+#[cfg(feature = "test-support")]
+pub use self::holdings::{ThreadsTaken, Told};
 pub use self::identity::{Identity, RemoteIdentity, is_weak_tag};
 pub use self::local::LocalFileSource;
 pub use self::origin::{KnownCompression, Origin, OriginProbe, Recognized, open};
