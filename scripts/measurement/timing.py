@@ -398,8 +398,8 @@ class Session:
             return leg_binaries.ensure_allocator_binary(self.cfg, which.removeprefix("alloc:"), self.log)
         if which.startswith("profile:"):
             return leg_binaries.ensure_profile_binary(self.cfg, which.removeprefix("profile:"), self.log)
-        if which.startswith("chunk:"):
-            return leg_binaries.ensure_chunk_binary(self.cfg, which.removeprefix("chunk:"), self.log)
+        if which == leg_binaries.GZPASS_REACH_BINARY:
+            return leg_binaries.ensure_reach_binary(self.cfg, leg_binaries.GZPASS_REACH_LEG, self.log)
         if which == "introspect":
             return leg_binaries.ensure_instrument_binary(self.cfg, self.log)
         raise ValueError(f"unknown binary {which!r}")

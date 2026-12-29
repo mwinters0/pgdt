@@ -18,7 +18,7 @@ and "D346" ([`decisions.md`](../design/decisions.md)); the code is `EntryCharge`
 
 ## What did not move
 
-- **One job, two jobs, the metadata level, and a directory whose every file is one chunk** (4 MiB of compressed bytes).
+- **One job, two jobs, the metadata level, and a directory whose every file is one reach** (4 MiB of compressed bytes).
   Its bill is a pass a worker and holds no parcel ahead: 51.10's.
 - **A fetched archive** (51.11).
 

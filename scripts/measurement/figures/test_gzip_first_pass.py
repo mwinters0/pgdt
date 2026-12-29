@@ -30,7 +30,7 @@ from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -
 
 class GzipFirstPass(unittest.TestCase):
     """A gzip first pass's wall clock against the worker count, over four
-    writers' single members and at two chunk lengths."""
+    writers' single members and at two reach lengths."""
 
     FIGURE = "gzip-first-pass"
     WRITERS = tuple(leg for leg, _, _ in register.GZPASS_WRITERS)
@@ -71,7 +71,7 @@ class GzipFirstPass(unittest.TestCase):
             *declaration.QUERY_CLI,
             "scripts/generate_gzip_input.py",
             *declaration.GEN_PERF,
-            # Where the chunk leg's feature is declared, through both crates.
+            # Where the reach leg's feature is declared, through both crates.
             "crates/pgdt/Cargo.toml",
             "crates/pgdt-io/Cargo.toml",
         ):
@@ -107,10 +107,10 @@ class GzipFirstPass(unittest.TestCase):
             (1, 4, shapes.GZPASS_PHYSICAL, shapes.GZPASS_LOGICAL - 1, shapes.GZPASS_LOGICAL),
         )
         self.assertEqual(shapes.GZPASS_LOGICAL, 2 * shapes.GZPASS_PHYSICAL)
-        # The chunk leg is read at the default count, the constant it prices
+        # The reach leg is read at the default count, the constant it prices
         # being one every default pass runs.
-        self.assertIn(gzip_first_pass.GZPASS_CHUNK_JOBS, shapes.GZPASS_JOBS)
-        self.assertEqual(gzip_first_pass.GZPASS_CHUNK_JOBS, shapes.GZPASS_PHYSICAL)
+        self.assertIn(gzip_first_pass.GZPASS_REACH_JOBS, shapes.GZPASS_JOBS)
+        self.assertEqual(gzip_first_pass.GZPASS_REACH_JOBS, shapes.GZPASS_PHYSICAL)
 
     def test_another_topology_is_refused(self):
         self.assertIsNone(
@@ -147,40 +147,40 @@ class GzipFirstPass(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     shapes._script(command)
 
-    def test_the_budget_affords_the_widest_row_at_either_chunk(self):
+    def test_the_budget_affords_the_widest_row_at_either_reach(self):
         # `Parallelism::fit` solves the count against the budget and
         # `margin_allowance` both, a worker charged a task; `PARALLEL_BUDGET`'s
-        # 2 GiB affords fewer than twenty-four at the shipped chunk, which would
+        # 2 GiB affords fewer than twenty-four at the shipped reach, which would
         # clamp the top rows silently were the run's own count not checked too.
         # So `gzip-resident`, whose top row is twenty-four, states this budget
         # too.
-        def afforded(budget: int, chunk: int) -> int:
+        def afforded(budget: int, reach: int) -> int:
             allowance = memory_model.stated_allowance(budget)
             ceiling = (allowance // 100) * (
                 100 - memory_model.LIBRARY_MEMORY_MARGIN_PERCENT
             ) - memory_model.LIBRARY_MEMORY_UNPOOLED_BOUND
-            per_worker = max(gzip_charge.gzip_pass_bytes(), gzip_charge.gzip_task_bytes(chunk))
+            per_worker = max(gzip_charge.gzip_pass_bytes(), gzip_charge.gzip_task_bytes(reach))
             return min(budget, ceiling) // per_worker
 
-        for chunk in (gzip_charge.GZIP_CHUNK, leg_binaries.GZPASS_CHUNK_BYTES):
-            with self.subTest(chunk=chunk):
+        for reach in (gzip_charge.GZIP_REACH, leg_binaries.GZPASS_REACH_BYTES):
+            with self.subTest(reach=reach):
                 self.assertGreaterEqual(
-                    afforded(shapes.GZPASS_BUDGET, chunk), shapes.GZPASS_LOGICAL
+                    afforded(shapes.GZPASS_BUDGET, reach), shapes.GZPASS_LOGICAL
                 )
         self.assertLess(
-            afforded(shapes.PARALLEL_BUDGET, gzip_charge.GZIP_CHUNK), shapes.GZPASS_LOGICAL
+            afforded(shapes.PARALLEL_BUDGET, gzip_charge.GZIP_REACH), shapes.GZPASS_LOGICAL
         )
         self.assertEqual(
             shapes.GZPASS_MEMORY,
             f"{(shapes.GZPASS_BUDGET + shapes.PARALLEL_HEADROOM) // config.GIB}g",
         )
 
-    def test_the_chunk_leg_is_the_library_s_feature_and_its_marker(self):
+    def test_the_reach_leg_is_the_library_s_feature_and_its_marker(self):
         # One vocabulary in four places: the feature in both manifests, the
         # constant it selects, the marker `--version` prints and the harness
         # reads, and the lint build that turns it on.
         repo = config.REPO
-        leg = leg_binaries.GZPASS_CHUNK_LEG
+        leg = leg_binaries.GZPASS_REACH_LEG
         pgdt = tomllib.loads((repo / "crates/pgdt/Cargo.toml").read_text())["features"]
         io_ = tomllib.loads((repo / "crates/pgdt-io/Cargo.toml").read_text())["features"]
         self.assertEqual(pgdt[leg], [f"pgdt-io/{leg}"])
@@ -190,40 +190,40 @@ class GzipFirstPass(unittest.TestCase):
         ).read_text()
         self.assertIn(f'#[cfg(feature = "{leg}")]', ahead)
         # The leg cuts the input chunk, and says so by its name.
-        self.assertEqual(leg_binaries.GZPASS_CHUNK_BYTES, gzip_charge.GZIP_INPUT_CHUNK)
-        self.assertIn("const CHUNK_BYTES: NonZeroU64 = NonZeroU64::new(INPUT_CHUNK).unwrap();", ahead)
+        self.assertEqual(leg_binaries.GZPASS_REACH_BYTES, gzip_charge.GZIP_INPUT_CHUNK)
+        self.assertIn("const REACH_BYTES: NonZeroU64 = NonZeroU64::new(INPUT_CHUNK).unwrap();", ahead)
         version = (repo / "crates/pgdt/src/version.rs").read_text()
         marker = re.search(rf'cfg!\(feature = "{leg}"\) {{ " (\([^"]*\))" }}', version)
         self.assertIsNotNone(marker, "the marker is where the harness reads it")
-        found = leg_binaries.CHUNK_RE.search(marker.group(1))
-        self.assertEqual(int(found.group(1)) * config.MIB, leg_binaries.GZPASS_CHUNK_BYTES)
+        found = leg_binaries.REACH_RE.search(marker.group(1))
+        self.assertEqual(int(found.group(1)) * config.MIB, leg_binaries.GZPASS_REACH_BYTES)
         import check
 
         self.assertIn(check.FeatureBuild("pgdt", (leg,)), check.FEATURE_BUILDS)
 
-    def test_a_binary_naming_no_chunk_cuts_the_shipped_one(self):
+    def test_a_binary_naming_no_reach_cuts_the_shipped_one(self):
         for out, want in (
             ("pgdt 0.2.0 (allocator: mimalloc) (profile: release) (datafusion: 55.1.0)",
-             gzip_charge.GZIP_CHUNK),
-            ("pgdt 0.2.0 (allocator: mimalloc) (profile: release) (gzip chunk: 1 MiB) "
-             "(datafusion: 55.1.0)", leg_binaries.GZPASS_CHUNK_BYTES),
+             gzip_charge.GZIP_REACH),
+            ("pgdt 0.2.0 (allocator: mimalloc) (profile: release) (gzip reach: 1 MiB) "
+             "(datafusion: 55.1.0)", leg_binaries.GZPASS_REACH_BYTES),
         ):
             with self.subTest(out=out):
                 with unittest.mock.patch.object(host, "run", lambda *a, **k: out):
-                    self.assertEqual(leg_binaries.binary_chunk(Path("pgdt")), want)
+                    self.assertEqual(leg_binaries.binary_reach(Path("pgdt")), want)
 
-    def test_the_chunk_leg_is_built_apart_and_announced_in_a_dry_run(self):
+    def test_the_reach_leg_is_built_apart_and_announced_in_a_dry_run(self):
         cfg = config.Config(dry_run=True)
         logged = []
-        with unittest.mock.patch.object(leg_binaries, "_CHUNK_ANNOUNCED", set()):
-            out = leg_binaries.ensure_chunk_binary(cfg, leg_binaries.GZPASS_CHUNK_LEG, logged.append)
-        self.assertEqual(out.name, f"pgdt-{leg_binaries.GZPASS_CHUNK_LEG}")
+        with unittest.mock.patch.object(leg_binaries, "_REACH_ANNOUNCED", set()):
+            out = leg_binaries.ensure_reach_binary(cfg, leg_binaries.GZPASS_REACH_LEG, logged.append)
+        self.assertEqual(out.name, f"pgdt-{leg_binaries.GZPASS_REACH_LEG}")
         self.assertNotEqual(out, cfg.bin_pgdt)
         self.assertEqual(len(logged), 1)
         with self.assertRaises(ValueError):
-            leg_binaries.ensure_chunk_binary(cfg, "gzip-8mib-chunks", logged.append)
+            leg_binaries.ensure_reach_binary(cfg, "gzip-8mib-reaches", logged.append)
 
-    def test_every_sweep_reads_its_floor_its_counts_and_the_chunk_leg(self):
+    def test_every_sweep_reads_its_floor_its_counts_and_the_reach_leg(self):
         specs = gzip_first_pass._gzpass_specs()
         fig = register.SELECTABLE_BY_ID[self.FIGURE]
         parts = staging.split_specs(self.FIGURE, specs, fig.warm_groups)
@@ -239,10 +239,10 @@ class GzipFirstPass(unittest.TestCase):
                     [s.command for s in shipped],
                     [f"{shapes.GZPASS_FAMILY}{j}" for j in shapes.GZPASS_JOBS],
                 )
-                chunk = [s for s in part if s.binary == leg_binaries.GZPASS_CHUNK_BINARY]
+                reach = [s for s in part if s.binary == leg_binaries.GZPASS_REACH_BINARY]
                 self.assertEqual(
-                    [s.command for s in chunk],
-                    [f"{shapes.GZPASS_FAMILY}{gzip_first_pass.GZPASS_CHUNK_JOBS}"],
+                    [s.command for s in reach],
+                    [f"{shapes.GZPASS_FAMILY}{gzip_first_pass.GZPASS_REACH_JOBS}"],
                 )
         self.assertEqual({s.regime for s in specs}, {"warm-parallel"})
         self.assertEqual(len({s.key(self.FIGURE) for s in specs}), len(specs))
@@ -349,7 +349,7 @@ class GzipFirstPass(unittest.TestCase):
 
     TIMES = {1: 4.0, 4: 2.5, shapes.GZPASS_PHYSICAL: 1.0, 23: 1.0, 24: 2.0}
 
-    def _raw(self, times=None, chunk=0.8, reported=None):
+    def _raw(self, times=None, reach=0.8, reported=None):
         """A sitting whose every gzip leg reads `times` at its count, every
         rep alike, and whose every run reports the count it states."""
         rss, readings, reports = {}, {}, {}
@@ -358,8 +358,8 @@ class GzipFirstPass(unittest.TestCase):
             jobs = int(spec.command.removeprefix(shapes.GZPASS_FAMILY))
             if spec.input == "control":
                 value = 0.8
-            elif spec.binary == leg_binaries.GZPASS_CHUNK_BINARY:
-                value = chunk
+            elif spec.binary == leg_binaries.GZPASS_REACH_BINARY:
+                value = reach
             else:
                 value = (times or self.TIMES)[jobs]
             readings[key] = [value] * 7
@@ -387,15 +387,15 @@ class GzipFirstPass(unittest.TestCase):
         body = self._render(self._raw())
         self.assertIn("**The physical cap holds**", body)
         self.assertIn("level 6: oversubscription", body)
-        # The header, a row a count, and the chunk leg's.
+        # The header, a row a count, and the reach leg's.
         rows = [ln for ln in body.splitlines() if ln.startswith("| `")]
         self.assertEqual(len(rows), 1 + len(shapes.GZPASS_JOBS) + 1)
         self.assertIn("4.00× serial", body)
-        # The chunk leg, at 0.8 s against the shipped chunk's 1.0 s at the
+        # The reach leg, at 0.8 s against the shipped reach's 1.0 s at the
         # physical count, on every writer's file.
         self.assertIn("**beats** · faster in 7/7 · -0.200 s, -25.0%", body)
-        self.assertIn("**The chunk leg replaces the shipped chunk**", body)
-        self.assertIn(f"1 MiB against 4 MiB chunks, `{shapes.GZPASS_PHYSICAL}`", body)
+        self.assertIn("**The reach leg replaces the shipped reach**", body)
+        self.assertIn(f"1 MiB against 4 MiB reaches, `{shapes.GZPASS_PHYSICAL}`", body)
 
     def test_an_upper_count_beating_the_physical_reopens_the_default(self):
         times = {**self.TIMES, shapes.GZPASS_LOGICAL: 0.8}
@@ -404,22 +404,22 @@ class GzipFirstPass(unittest.TestCase):
         self.assertNotIn("**The physical cap holds**", body)
         self.assertIn("**reopens**", body)
 
-    def test_the_chunk_leg_beaten_anywhere_leaves_the_shipped_chunk(self):
-        body = self._render(self._raw(chunk=1.5))
-        self.assertIn("**The shipped chunk stands**", body)
+    def test_the_reach_leg_beaten_anywhere_leaves_the_shipped_reach(self):
+        body = self._render(self._raw(reach=1.5))
+        self.assertIn("**The shipped reach stands**", body)
         self.assertIn("beats the shipped 4 MiB on 0 of the 3", body)
 
-    def test_the_chunk_verdict_is_d121_s_bar(self):
-        v = gzip_first_pass.gzpass_chunk_verdict
+    def test_the_reach_verdict_is_d121_s_bar(self):
+        v = gzip_first_pass.gzpass_reach_verdict
         labels = {leg: leg for leg, _, _ in register.GZPASS_WRITERS}
         quick = "control_gz_quick"
-        self.assertNotIn(quick, gzip_first_pass.GZPASS_CHUNK_WRITERS)
-        self.assertEqual(set(gzip_first_pass.GZPASS_CHUNK_WRITERS) | {quick}, set(labels))
+        self.assertNotIn(quick, gzip_first_pass.GZPASS_REACH_WRITERS)
+        self.assertEqual(set(gzip_first_pass.GZPASS_REACH_WRITERS) | {quick}, set(labels))
 
         def marks(**over):
             return {leg: over.get(leg, "level") for leg in labels}
 
-        replaces = "replaces the shipped chunk"
+        replaces = "replaces the shipped reach"
         # Two of the three level-6 files, beaten on none: it ships.
         self.assertIn(replaces, v(marks(control_gz="beats", control_gz_gnu="beats"), labels))
         # One file's gain does not move a default.

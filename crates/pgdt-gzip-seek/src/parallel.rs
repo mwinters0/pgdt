@@ -1,19 +1,19 @@
-//! The parallel first pass: [`Forward`](crate::Forward)'s pass, with chunks of
+//! The parallel first pass: [`Forward`](crate::Forward)'s pass, with reaches of
 //! the file ahead of it decoded on the caller's threads. It reads gzip's
 //! framing alone: what a speculation searches for and stops at is a member's.
 //!
 //! **Its frontier is a forward pass**, handing out plaintext and checkpoints in
 //! file order, exactly as [`Forward`](crate::Forward) does. Beside it, the
-//! caller takes [`ChunkTask`]s, runs each wherever it likes, and hands each
-//! result back. A **speculation** guesses where its chunk — the file's
-//! compressed bytes from `k` chunk lengths in to `k + 1` — begins and stops,
+//! caller takes [`ReachTask`]s, runs each wherever it likes, and hands each
+//! result back. A **speculation** guesses where its reach — the file's
+//! compressed bytes from `k` reach lengths in to `k + 1` — begins and stops,
 //! and the history at its stop, still marked, or in a BGZF file reads all
 //! three off its members' headers, a guess a bound cut being
 //! continued by a speculation from its stop; resolving those histories in
-//! order from a place the frontier stands at gives each chunk ahead a window,
-//! and a **decode** decodes the chunk through the engine from its start with
+//! order from a place the frontier stands at gives each reach ahead a window,
+//! and a **decode** decodes the reach through the engine from its start with
 //! it (`chain.rs`). At each block boundary or member start its own decode
-//! reaches, and at each taken decode's stop, the frontier looks for a decode
+//! comes to, and at each taken decode's stop, the frontier looks for a decode
 //! beginning exactly there and begun with the very
 //! history the frontier holds there; finding one whose every member trailer
 //! matches, it hands out that decode's plaintext and stands where it stopped.
@@ -28,8 +28,8 @@
 //! changes only who decoded the bytes, never what they are. Both kinds of
 //! decode report the same events at the same bits and plaintext offsets — but
 //! the symbol a static block is walked to, which only the frontier's decode
-//! sets a mark for, a chunk being cut where one may be owed, and the blocks
-//! inside a BGZF member, where none is owed, which a chunk's decode does not
+//! sets a mark for, a reach being cut where one may be owed, and the blocks
+//! inside a BGZF member, where none is owed, which a reach's decode does not
 //! report — and one placement rule turns them into checkpoints
 //! (`placement.rs`). A guess
 //! that was wrong, or a decode a window the frontier holds contradicts,
@@ -42,9 +42,9 @@
 //! anywhere else it decodes on, a speculation landing behind it being dropped.
 //! So the frontier never waits on what a speculation costs, though the tasks
 //! share the machine with it (`docs/design/decisions.md`, "D125"), and a
-//! speculation is handed out on a chunk far enough ahead of the frontier to
-//! land before it gets there: as many chunks past it as it crossed while the
-//! last speculation on a chunk's own start ran, and the caller's lead past
+//! speculation is handed out on a reach far enough ahead of the frontier to
+//! land before it gets there: as many reaches past it as it crossed while the
+//! last speculation on a reach's own start ran, and the caller's lead past
 //! that ([`Parallel::set_lead`]) — and none from when one finds nothing until
 //! the frontier next crosses a block start or a member start, so over a member
 //! whose writer ends no block the frontier decodes it alone, as the serial
@@ -52,7 +52,7 @@
 //!
 //! **Every byte handed out is checked as a forward pass checks it**: each
 //! parcel's CRC-32 is recorded from the plaintext, and each member's trailer is
-//! compared — by the frontier's own decode where it reaches it, and before a
+//! compared — by the frontier's own decode where it comes to it, and before a
 //! decode is taken where the decode holds it, a mismatch leaving those bytes to
 //! the frontier, whose refusal is the one a caller sees.
 //!
@@ -63,7 +63,7 @@
 //! taken. Take [`Parallel::task`]s while it has memory and threads for them —
 //! or decodes and speculations apart, each kind under a bound of its own
 //! ([`Parallel::decode_task`], [`Parallel::speculation_through`]) — feed
-//! each from its [`ChunkTask::wants`], and hand each result to
+//! each from its [`ReachTask::wants`], and hand each result to
 //! [`Parallel::done`]. A step whose `wait` names a decode stands where that
 //! decode's result may be used: the next read waits for it rather than
 //! decoding those bytes a second time, so the caller runs every decode it
@@ -74,19 +74,19 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 
 use crate::check::Check;
-use crate::chunk::{ChunkDecoded, Decoded};
 use crate::engine::{Engine, Event as EngineEvent, Member};
 use crate::error::{Error, Result};
 use crate::framing::Framing;
 use crate::index::{Checkpoint, End, Index, Size, Start};
 use crate::pallet::Progress;
 use crate::placement::{Placement, Resumed};
-use crate::speculate::{Event as ChunkEvent, Point, Speculation};
+use crate::reach::{Decoded, ReachDecoded};
+use crate::speculate::{Event as ReachEvent, Point, Speculation};
 use crate::zlib::{self, WINDOW_SIZE};
 
 use self::chain::{Chain, Here};
 use self::task::Finished;
-pub use self::task::{ChunkDone, ChunkTask, TaskId};
+pub use self::task::{ReachDone, ReachTask, TaskId};
 
 mod chain;
 mod task;
@@ -96,14 +96,14 @@ mod task;
 pub struct ParallelStep {
     /// Compressed bytes taken from the input given, and plaintext bytes
     /// written; only the frontier's own decode takes input, so a step may
-    /// write a taken chunk's plaintext after the engine's.
+    /// write a taken reach's plaintext after the engine's.
     pub progress: Progress,
     /// The checkpoint this step placed, its window at [`Parallel::window`].
     pub checkpoint: Option<Checkpoint>,
     /// The decode whose result the pass stands waiting for: hand it to
     /// [`Parallel::done`] before reading on.
     pub wait: Option<TaskId>,
-    /// The pass moved past a chunk to where the input given does not reach.
+    /// The pass moved past a reach to where the input given does not extend.
     moved: bool,
 }
 
@@ -198,10 +198,10 @@ impl History {
     }
 }
 
-/// A chunk's decode being handed out.
+/// A reach's decode being handed out.
 struct Serving {
-    chunk: Decoded,
-    /// The next plaintext offset handed out, from the chunk's start.
+    reach: Decoded,
+    /// The next plaintext offset handed out, from the reach's start.
     cursor: u64,
     /// The next event and piece not yet passed.
     event: usize,
@@ -221,7 +221,7 @@ struct EngineStep {
 /// Who decodes next.
 enum Frontier {
     /// The engine, whose member start is skipped once where the pass already
-    /// took it from a chunk.
+    /// took it from a reach.
     Engine {
         engine: Box<Engine>,
         skip_start: bool,
@@ -236,11 +236,11 @@ enum Frontier {
 /// A parallel first pass over one gzip file.
 pub struct Parallel {
     placement: Placement,
-    chunk_bytes: u64,
+    reach_bytes: u64,
     limit: usize,
     file_len: u64,
     frontier: Frontier,
-    /// The place the frontier stands at and has yet to look for a chunk at.
+    /// The place the frontier stands at and has yet to look for a reach at.
     standing: Option<Point>,
     /// The bit of the last place the frontier stood at.
     at: u64,
@@ -254,17 +254,17 @@ pub struct Parallel {
     /// The plaintext handed out so far, and how much of it the CRC-32s hold.
     plaintext: u64,
     folded: u64,
-    next_chunk: u64,
-    /// The speculations handed out, each with the chunk the frontier stood
+    next_reach: u64,
+    /// The speculations handed out, each with the reach the frontier stood
     /// in when it was.
     speculating: BTreeMap<TaskId, u64>,
-    /// How many chunks the frontier crossed while the last speculation on a
-    /// chunk's own start ran: the next is handed out at least this many
-    /// chunks past the one after the frontier's, to land before the frontier
+    /// How many reaches the frontier crossed while the last speculation on a
+    /// reach's own start ran: the next is handed out at least this many
+    /// reaches past the one after the frontier's, to land before the frontier
     /// gets there, a continuation's being shorter and not counted.
     lag: u64,
     /// Each guess a bound cut, its continuation yet to be handed out: its
-    /// chunk and stop, by the stop's bit.
+    /// reach and stop, by the stop's bit.
     to_continue: BTreeMap<u64, (u64, Point)>,
     /// Where the frontier stood when a speculation last landed having found
     /// nothing: none is handed out until it stands past it, at the next block
@@ -275,7 +275,7 @@ pub struct Parallel {
     window_len: usize,
     /// How many decodes the pass took.
     taken: u64,
-    /// How many chunks past where it lands a speculation is placed
+    /// How many reaches past where it lands a speculation is placed
     /// ([`Parallel::set_lead`]).
     lead: u64,
 }
@@ -283,7 +283,7 @@ pub struct Parallel {
 impl Parallel {
     /// A pass from the file's first byte, placing checkpoints `spacing`
     /// plaintext bytes apart, over a file `file_len` bytes long cut into
-    /// chunks of `chunk_bytes`, a speculation stopping its decode at `limit`
+    /// reaches of `reach_bytes`, a speculation stopping its decode at `limit`
     /// bytes of plaintext, a match's few hundred past it aside
     /// ([`SPECULATION_LIMIT`](crate::SPECULATION_LIMIT)). Each decode's
     /// plaintext buffer is made with room for `limit` bytes and a byte, and
@@ -291,14 +291,14 @@ impl Parallel {
     /// caller can allocate.
     pub fn new(
         spacing: NonZeroU64,
-        chunk_bytes: NonZeroU64,
+        reach_bytes: NonZeroU64,
         limit: usize,
         file_len: u64,
     ) -> Result<Parallel> {
         let engine = Box::new(Engine::at_member(Framing::Gzip, 0, 0)?);
         let frontier = Frontier::Engine { engine, skip_start: false };
         let placement = Placement::new(Framing::Gzip, spacing);
-        Ok(Parallel::over(placement, frontier, chunk_bytes, limit, file_len))
+        Ok(Parallel::over(placement, frontier, reach_bytes, limit, file_len))
     }
 
     /// A pass resumed at the last checkpoint of an incomplete `index`, whose
@@ -312,7 +312,7 @@ impl Parallel {
     pub fn resume(
         index: &Index,
         window: &[u8],
-        chunk_bytes: NonZeroU64,
+        reach_bytes: NonZeroU64,
         limit: usize,
         file_len: u64,
     ) -> Result<Parallel> {
@@ -334,7 +334,7 @@ impl Parallel {
             }
         };
         let frontier = Frontier::Engine { engine: Box::new(engine), skip_start: false };
-        let mut pass = Parallel::over(placement, frontier, chunk_bytes, limit, file_len);
+        let mut pass = Parallel::over(placement, frontier, reach_bytes, limit, file_len);
         pass.at = at;
         pass.plaintext = plaintext;
         pass.folded = plaintext;
@@ -350,13 +350,13 @@ impl Parallel {
     fn over(
         placement: Placement,
         frontier: Frontier,
-        chunk_bytes: NonZeroU64,
+        reach_bytes: NonZeroU64,
         limit: usize,
         file_len: u64,
     ) -> Parallel {
         Parallel {
             placement,
-            chunk_bytes: chunk_bytes.get(),
+            reach_bytes: reach_bytes.get(),
             limit,
             file_len,
             frontier,
@@ -368,7 +368,7 @@ impl Parallel {
             member_at: (0, 0),
             plaintext: 0,
             folded: 0,
-            next_chunk: 0,
+            next_reach: 0,
             speculating: BTreeMap::new(),
             lag: 0,
             to_continue: BTreeMap::new(),
@@ -381,90 +381,90 @@ impl Parallel {
         }
     }
 
-    /// Place each speculation on a chunk's own start `lead` chunks past the
-    /// first it may land before the frontier reaches, where the bound it is
-    /// handed out under reaches that far ([`Parallel::speculation_through`]);
+    /// Place each speculation on a reach's own start `lead` reaches past the
+    /// first it may land before the frontier gets to, where the bound it is
+    /// handed out under goes that far ([`Parallel::speculation_through`]);
     /// none by default. A decode begins only once the frontier anchors the
-    /// chain before its chunk, so a guess landing just ahead of the frontier
+    /// chain before its reach, so a guess landing just ahead of the frontier
     /// lets its decode begin barely ahead of it, and the frontier waits for
     /// most of that decode: how far ahead is the caller's, priced against
-    /// its threads and the chunk it cuts.
+    /// its threads and the reach it cuts.
     pub fn set_lead(&mut self, lead: u64) {
         self.lead = lead;
     }
 
-    /// The next task: a decode the chain has a window for, in chunk order
+    /// The next task: a decode the chain has a window for, in reach order
     /// ([`Parallel::decode_task`]), or else a speculation
     /// ([`Parallel::speculation_through`]); `None` past the file's last
-    /// chunk, or while speculation is paused with no decode to hand out.
-    pub fn task(&mut self) -> Option<ChunkTask> {
+    /// reach, or while speculation is paused with no decode to hand out.
+    pub fn task(&mut self) -> Option<ReachTask> {
         self.decode_task().or_else(|| self.speculation_through(u64::MAX))
     }
 
-    /// The next decode the chain has a window for, in chunk order: a caller
+    /// The next decode the chain has a window for, in reach order: a caller
     /// bounding what its tasks hold bounds decodes apart from speculations
     /// ([`Parallel::decodes_pending`]), so a guess held never keeps a worker
     /// from the decode it lets begin.
-    pub fn decode_task(&mut self) -> Option<ChunkTask> {
-        self.chain.next_task().map(ChunkTask::decode)
+    pub fn decode_task(&mut self) -> Option<ReachTask> {
+        self.chain.next_task().map(ReachTask::decode)
     }
 
     /// The next speculation: one continuing a guess a bound cut, from its
-    /// stop, or else one on the next chunk ahead of the frontier it may land
-    /// before the frontier reaches, or its lead past that
-    /// ([`Parallel::set_lead`]) — on a chunk at or before `last`, and a
+    /// stop, or else one on the next reach ahead of the frontier it may land
+    /// before the frontier gets to, or its lead past that
+    /// ([`Parallel::set_lead`]) — on a reach at or before `last`, and a
     /// continuation only where it begins in one: a caller holding the bytes
-    /// its tasks read bounds how far ahead of the frontier they reach, a lead
-    /// past that bound being dropped. A chunk past `last` is handed out once
-    /// `last` reaches it, unless the frontier and its lag have placed the
+    /// its tasks read bounds how far ahead of the frontier they go, a lead
+    /// past that bound being dropped. A reach past `last` is handed out once
+    /// `last` comes to it, unless the frontier and its lag have placed the
     /// next speculation past it by then. None is handed out from when a
     /// speculation lands having found nothing until the frontier next
     /// crosses a block start or a member start: a writer ending no block
     /// gives the next nothing to find either, and one ending blocks often
     /// pauses for one.
-    pub fn speculation_through(&mut self, last: u64) -> Option<ChunkTask> {
+    pub fn speculation_through(&mut self, last: u64) -> Option<ReachTask> {
         if self.paused_at.is_some_and(|stood| self.at <= stood) {
             return None;
         }
         // A continuation the frontier has passed is of no use.
         self.to_continue = self.to_continue.split_off(&self.at);
         if let Some(entry) = self.to_continue.first_entry()
-            && *entry.key() / (8 * self.chunk_bytes) <= last
+            && *entry.key() / (8 * self.reach_bytes) <= last
         {
-            let (chunk, from) = entry.remove();
+            let (reach, from) = entry.remove();
             let task =
-                Speculation::continuing(chunk, from, self.chunk_bytes, self.limit, self.file_len);
-            self.speculating.insert(TaskId::speculation(chunk, task.from()), self.frontier_chunk());
-            return Some(ChunkTask::speculation(task));
+                Speculation::continuing(reach, from, self.reach_bytes, self.limit, self.file_len);
+            self.speculating.insert(TaskId::speculation(reach, task.from()), self.frontier_reach());
+            return Some(ReachTask::speculation(task));
         }
-        let frontier = self.frontier_chunk();
-        // One the frontier reaches before it lands is of no use.
+        let frontier = self.frontier_reach();
+        // One the frontier gets to before it lands is of no use.
         let lands = frontier + 1 + self.lag;
         let placed = match lands.saturating_add(self.lead) {
             led if led <= last => led,
             _ => lands,
         };
-        let chunk = self.next_chunk.max(placed);
-        if chunk > last || chunk.checked_mul(self.chunk_bytes)? >= self.file_len {
+        let reach = self.next_reach.max(placed);
+        if reach > last || reach.checked_mul(self.reach_bytes)? >= self.file_len {
             return None;
         }
-        self.next_chunk = chunk + 1;
-        self.speculating.insert(TaskId::speculation(chunk, None), frontier);
-        let task = Speculation::new(chunk, self.chunk_bytes, self.limit, self.file_len);
-        Some(ChunkTask::speculation(task))
+        self.next_reach = reach + 1;
+        self.speculating.insert(TaskId::speculation(reach, None), frontier);
+        let task = Speculation::new(reach, self.reach_bytes, self.limit, self.file_len);
+        Some(ReachTask::speculation(task))
     }
 
     /// A task's result, kept until the frontier uses it or passes where it
     /// begins — a decode only where it is still wanted ([`Parallel::wants`]),
     /// a speculation only where it found a guess.
-    pub fn done(&mut self, done: ChunkDone) {
+    pub fn done(&mut self, done: ReachDone) {
         match done.0 {
             Finished::Speculated(result) => {
-                let id = TaskId::speculation(result.chunk, result.from);
+                let id = TaskId::speculation(result.reach, result.from);
                 if let Some(handed) = self.speculating.remove(&id)
                     && result.from.is_none()
                 {
-                    self.lag = self.frontier_chunk().saturating_sub(handed);
+                    self.lag = self.frontier_reach().saturating_sub(handed);
                 }
                 // One that found nothing pauses speculation (`docs/design/decisions.md`, "D125").
                 let Some(guess) = result.found else {
@@ -473,16 +473,16 @@ impl Parallel {
                 };
                 let stop = guess.stop.bit();
                 if guess.cut && stop >= self.at {
-                    self.to_continue.insert(stop, (result.chunk, guess.stop));
+                    self.to_continue.insert(stop, (result.reach, guess.stop));
                 }
-                self.chain.guessed(result.chunk, guess, self.at);
+                self.chain.guessed(result.reach, guess, self.at);
             }
             Finished::Decoded(result) => self.chain.decoded(result, self.at),
         }
     }
 
     /// Whether a task handed out is still of use: a decode resting on a window
-    /// the pass has since dropped, or a speculation on a chunk the frontier
+    /// the pass has since dropped, or a speculation on a reach the frontier
     /// has passed — a continuation, past its start — need not be run to its
     /// end, and its result is dropped. It is still handed back
     /// ([`Parallel::done`]): a speculation dropped instead is counted by
@@ -493,7 +493,7 @@ impl Parallel {
             None => {
                 let ahead = match id.continues_from() {
                     Some(from) => from >= self.at,
-                    None => (id.chunk() + 1) * self.chunk_bytes * 8 > self.at,
+                    None => (id.reach() + 1) * self.reach_bytes * 8 > self.at,
                 };
                 self.speculating.contains_key(&id) && ahead
             }
@@ -502,7 +502,7 @@ impl Parallel {
     }
 
     /// How many decodes are handed out or held for the frontier: what the
-    /// caller's memory holds for them is each running one's ([`ChunkTask`])
+    /// caller's memory holds for them is each running one's ([`ReachTask`])
     /// and [`Parallel::held`], beside the one the frontier is serving, which
     /// neither counts.
     pub fn decodes_pending(&self) -> usize {
@@ -521,18 +521,18 @@ impl Parallel {
         self.chain.held()
     }
 
-    /// How many chunks' decodes the frontier has taken.
+    /// How many reaches' decodes the frontier has taken.
     pub fn taken(&self) -> u64 {
         self.taken
     }
 
-    /// The chunk the frontier stands in.
-    fn frontier_chunk(&self) -> u64 {
-        self.at / (8 * self.chunk_bytes)
+    /// The reach the frontier stands in.
+    fn frontier_reach(&self) -> u64 {
+        self.at / (8 * self.reach_bytes)
     }
 
-    /// How many chunks' decodes are held ahead of the frontier, each taken
-    /// where the frontier reaches its start with the history it began with.
+    /// How many reaches' decodes are held ahead of the frontier, each taken
+    /// where the frontier comes to its start with the history it began with.
     pub fn ready(&self) -> usize {
         self.chain.ready()
     }
@@ -542,12 +542,12 @@ impl Parallel {
         self.plaintext
     }
 
-    /// The compressed offset of the next byte the pass takes: past a chunk
+    /// The compressed offset of the next byte the pass takes: past a reach
     /// being handed out, where it stops.
     pub fn compressed_position(&self) -> u64 {
         match &self.frontier {
             Frontier::Engine { engine, .. } => engine.compressed_position(),
-            Frontier::Serving(serving) => self.offset_of(serving.chunk.stop),
+            Frontier::Serving(serving) => self.offset_of(serving.reach.stop),
             Frontier::Idle => self.standing.map_or(self.file_len, |p| self.offset_of(p)),
             Frontier::End => self.file_len,
         }
@@ -597,7 +597,7 @@ impl Parallel {
     /// # Errors
     ///
     /// As [`Forward::read`](crate::Forward::read): the engine's refusals,
-    /// whichever bytes a chunk decoded aside.
+    /// whichever bytes a reach decoded aside.
     pub fn read(&mut self, input: &[u8], out: &mut [u8]) -> Result<ParallelStep> {
         let mut progress = Progress::default();
         let base = self.compressed_position();
@@ -605,16 +605,16 @@ impl Parallel {
             |progress, checkpoint, wait, moved| ParallelStep { progress, checkpoint, wait, moved };
         loop {
             if let Some(point) = self.standing {
-                if let Some(chunk) = self.look(point)? {
-                    return Ok(step(progress, None, Some(chunk), false));
+                if let Some(reach) = self.look(point)? {
+                    return Ok(step(progress, None, Some(reach), false));
                 }
                 self.standing = None;
             }
             let (checkpoint, progressed) =
                 match std::mem::replace(&mut self.frontier, Frontier::Idle) {
                     Frontier::Engine { mut engine, skip_start } => {
-                        // Past a chunk, the engine takes the input given only
-                        // where it reaches the engine's own position.
+                        // Past a reach, the engine takes the input given only
+                        // where it comes to the engine's own position.
                         let at = engine.compressed_position() - base;
                         let Some(input) = usize::try_from(at).ok().and_then(|at| input.get(at..))
                         else {
@@ -636,10 +636,10 @@ impl Parallel {
                         let (produced, checkpoint) =
                             self.serving_step(&mut serving, &mut out[progress.produced..]);
                         progress.produced += produced;
-                        if serving.cursor == serving.chunk.len()
-                            && serving.event == serving.chunk.events.len()
+                        if serving.cursor == serving.reach.len()
+                            && serving.event == serving.reach.events.len()
                         {
-                            let Decoded { stop, plain, .. } = serving.chunk;
+                            let Decoded { stop, plain, .. } = serving.reach;
                             self.chain.recycle(plain);
                             self.stand(stop);
                         } else {
@@ -726,14 +726,14 @@ impl Parallel {
         Ok(EngineStep { progress, checkpoint, progressed: stepped.progressed(), skip_start: skip })
     }
 
-    /// Hand out the chunk's plaintext into `out` as far as its next event, or
+    /// Hand out the reach's plaintext into `out` as far as its next event, or
     /// pass that event: what it wrote, and the checkpoint it placed.
     fn serving_step(
         &mut self,
         serving: &mut Serving,
         out: &mut [u8],
     ) -> (usize, Option<Checkpoint>) {
-        while let Some(&(from, to, crc)) = serving.chunk.pieces.get(serving.piece)
+        while let Some(&(from, to, crc)) = serving.reach.pieces.get(serving.piece)
             && to <= serving.cursor
         {
             self.pallet.extend(crc, to - from);
@@ -741,31 +741,31 @@ impl Parallel {
             serving.piece += 1;
         }
         self.folded = self.plaintext;
-        if let Some(&(at, event)) = serving.chunk.events.get(serving.event)
+        if let Some(&(at, event)) = serving.reach.events.get(serving.event)
             && at == serving.cursor
         {
             serving.event += 1;
             let placed = match event {
-                ChunkEvent::Block { bit } => self.event(PassEvent::Block { bit }),
-                ChunkEvent::MemberEnd { .. } => self.event(PassEvent::MemberEnd),
-                ChunkEvent::MemberStart { offset } => self.event(PassEvent::MemberStart { offset }),
-                ChunkEvent::Header { bgzf } => self.event(PassEvent::Header { bgzf }),
-                // No checkpoint is owed inside it, or the chunk would have
+                ReachEvent::Block { bit } => self.event(PassEvent::Block { bit }),
+                ReachEvent::MemberEnd { .. } => self.event(PassEvent::MemberEnd),
+                ReachEvent::MemberStart { offset } => self.event(PassEvent::MemberStart { offset }),
+                ReachEvent::Header { bgzf } => self.event(PassEvent::Header { bgzf }),
+                // No checkpoint is owed inside it, or the reach would have
                 // been cut here (`Parallel::cut_at_static`).
-                ChunkEvent::Static { .. } => None,
+                ReachEvent::Static { .. } => None,
             };
             match event {
-                ChunkEvent::Block { bit } => self.at = bit,
-                ChunkEvent::MemberStart { offset } => self.at = 8 * offset,
+                ReachEvent::Block { bit } => self.at = bit,
+                ReachEvent::MemberStart { offset } => self.at = 8 * offset,
                 _ => {}
             }
             return (0, placed);
         }
         let next =
-            serving.chunk.events.get(serving.event).map_or(serving.chunk.len(), |&(at, _)| at);
-        let next = serving.chunk.pieces.get(serving.piece).map_or(next, |&(_, to, _)| to.min(next));
+            serving.reach.events.get(serving.event).map_or(serving.reach.len(), |&(at, _)| at);
+        let next = serving.reach.pieces.get(serving.piece).map_or(next, |&(_, to, _)| to.min(next));
         let n = usize::try_from(next - serving.cursor).unwrap_or(usize::MAX).min(out.len());
-        let bytes = &serving.chunk.plain[serving.cursor as usize..][..n];
+        let bytes = &serving.reach.plain[serving.cursor as usize..][..n];
         out[..n].copy_from_slice(bytes);
         self.history.push(bytes);
         self.plaintext += n as u64;
@@ -774,9 +774,9 @@ impl Parallel {
         (n, None)
     }
 
-    /// Cut `chunk`, about to be handed out from where the frontier stands,
+    /// Cut `reach`, about to be handed out from where the frontier stands,
     /// at the first static block a checkpoint may be owed inside, its stop
-    /// that block's start: a chunk's decode walks no block, so the frontier
+    /// that block's start: a reach's decode walks no block, so the frontier
     /// decodes it itself and stops where the serial pass does.
     ///
     /// The mark a static block is walked to is the first multiple of the
@@ -786,25 +786,25 @@ impl Parallel {
     /// checkpoint to what follows the block, as the serial pass does. No
     /// static block inside a BGZF member is cut at, no place in one but a
     /// member start being a checkpoint (`docs/design/decisions.md`, "D118").
-    fn cut_at_static(&self, chunk: &mut Decoded) {
+    fn cut_at_static(&self, reach: &mut Decoded) {
         let spacing = self.placement.spacing().get();
         let mut bgzf = self.placement.mark().is_none();
-        for (i, &(at, event)) in chunk.events.iter().enumerate() {
+        for (i, &(at, event)) in reach.events.iter().enumerate() {
             match event {
-                ChunkEvent::Header { bgzf: header } => bgzf = header,
-                ChunkEvent::Static { bit } if !bgzf => {
-                    let end = chunk.events[i..]
+                ReachEvent::Header { bgzf: header } => bgzf = header,
+                ReachEvent::Static { bit } if !bgzf => {
+                    let end = reach.events[i..]
                         .iter()
                         .find(|(_, e)| {
-                            matches!(e, ChunkEvent::Block { .. } | ChunkEvent::MemberEnd { .. })
+                            matches!(e, ReachEvent::Block { .. } | ReachEvent::MemberEnd { .. })
                         })
-                        .map_or(chunk.len(), |&(end, _)| end);
+                        .map_or(reach.len(), |&(end, _)| end);
                     let start = self.plaintext + at;
                     if (start / spacing + 1) * spacing < self.plaintext + end {
-                        chunk.stop = Point::Block(bit);
-                        chunk.plain.truncate(at as usize);
-                        chunk.events.truncate(i);
-                        chunk.pieces.retain(|&(_, to, _)| to <= at);
+                        reach.stop = Point::Block(bit);
+                        reach.plain.truncate(at as usize);
+                        reach.events.truncate(i);
+                        reach.pieces.retain(|&(_, to, _)| to <= at);
                         return;
                     }
                 }
@@ -813,7 +813,7 @@ impl Parallel {
         }
     }
 
-    /// The frontier has reached `point`, a chunk's stop, with nothing decoding.
+    /// The frontier has come to `point`, a reach's stop, with nothing decoding.
     fn stand(&mut self, point: Point) {
         match point {
             Point::End => self.frontier = Frontier::End,
@@ -828,7 +828,7 @@ impl Parallel {
     /// decode running from there to wait for, or go on decoding — with a new
     /// engine where none stands there. A speculation that may begin here is
     /// never waited for: decoding on costs one inflate, and waiting for it
-    /// that speculation's remaining time and then its chunk's decode.
+    /// that speculation's remaining time and then its reach's decode.
     fn look(&mut self, point: Point) -> Result<Option<TaskId>> {
         let bit = point.bit();
         self.at = bit;
@@ -851,7 +851,7 @@ impl Parallel {
         Ok(None)
     }
 
-    /// The engine, decoding on from `point` where a chunk stopped.
+    /// The engine, decoding on from `point` where a reach stopped.
     fn engine_at(&mut self, point: Point) -> Result<Frontier> {
         self.folded = self.plaintext;
         Ok(match point {
@@ -877,44 +877,44 @@ impl Parallel {
     /// with, or where it was begun with another history than the
     /// frontier's — every decode after it resting on that one's, the chain is
     /// dropped — its bytes then left to the frontier and its buffer kept.
-    fn take(&mut self, decoded: ChunkDecoded) -> Option<Serving> {
-        let ChunkDecoded { window, found, spare, .. } = decoded;
-        let Some(mut chunk) = found else {
+    fn take(&mut self, decoded: ReachDecoded) -> Option<Serving> {
+        let ReachDecoded { window, found, spare, .. } = decoded;
+        let Some(mut reach) = found else {
             self.chain.recycle(spare);
             return None;
         };
         if !self.history.is(&window) {
             self.chain.reset();
-            self.chain.recycle(chunk.plain);
+            self.chain.recycle(reach.plain);
             return None;
         }
-        self.cut_at_static(&mut chunk);
-        if (chunk.plain.is_empty() && chunk.events.is_empty()) || !self.trailers_match(&chunk) {
-            self.chain.recycle(chunk.plain);
+        self.cut_at_static(&mut reach);
+        if (reach.plain.is_empty() && reach.events.is_empty()) || !self.trailers_match(&reach) {
+            self.chain.recycle(reach.plain);
             return None;
         }
-        Some(Serving { chunk, cursor: 0, event: 0, piece: 0 })
+        Some(Serving { reach, cursor: 0, event: 0, piece: 0 })
     }
 
-    /// Whether every trailer `chunk` holds matches the plaintext before it,
+    /// Whether every trailer `reach` holds matches the plaintext before it,
     /// checked before a byte of it is handed out.
-    fn trailers_match(&self, chunk: &Decoded) -> bool {
+    fn trailers_match(&self, reach: &Decoded) -> bool {
         let mut member = self.member;
         let mut piece = 0;
-        for &(at, event) in &chunk.events {
-            while let Some(&(from, to, crc)) = chunk.pieces.get(piece)
+        for &(at, event) in &reach.events {
+            while let Some(&(from, to, crc)) = reach.pieces.get(piece)
                 && to <= at
             {
                 member.extend(crc, to - from);
                 piece += 1;
             }
             match event {
-                ChunkEvent::MemberEnd { crc, isize } => {
+                ReachEvent::MemberEnd { crc, isize } => {
                     if member.crc != crc || member.len as u32 != isize {
                         return false;
                     }
                 }
-                ChunkEvent::MemberStart { .. } => member = Crc::default(),
+                ReachEvent::MemberStart { .. } => member = Crc::default(),
                 _ => {}
             }
         }

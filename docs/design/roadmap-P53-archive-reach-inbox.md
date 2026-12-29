@@ -164,7 +164,7 @@ figure bands the shipped build alone, so nothing refuses a cell past it there.
 index, a speculation looks for a BGZF chain and a member's magic (`speculate/members.rs`, `find.rs`), reads an
 eight-byte trailer and goes on to another member (`speculate.rs`), and takes a symbol only with 64 bits held from its
 first (`native/inflate.rs`, `SYMBOL_LOOKAHEAD`), where a zlib trailer holds 32; a decode's trailer event, and what
-compares it, hold a CRC-32 and a length (`chunk.rs`, `parallel.rs`). A read behind a frontier that waits is a panic
+compares it, hold a CRC-32 and a length (`reach.rs`, `parallel.rs`). A read behind a frontier that waits is a panic
 (`first_pass/pass.rs`, `serve_behind`), so a pass inflating ahead there needs the await a frontier's read has.
 Framing is the smaller part. A custom entry states no length ("D331", whose `Reopens` is a pass cut into chunks over
 a stream stating none), and its bytes are framed in chunks each stating only its own length (I111), so a task ahead

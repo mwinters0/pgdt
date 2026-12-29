@@ -3,9 +3,9 @@ use crate::test_support::{
     Bits, HEADER, Truth, bgzf, bgzf_member_of_empty_blocks, gzip, gzip_members, payload, truth,
 };
 
-/// Run chunk `chunk`'s speculation over `file`, fed `feed` bytes at a time.
-fn speculate(file: &[u8], chunk: u64, bytes: u64, limit: usize, feed: usize) -> Option<Guess> {
-    fed(Speculation::new(chunk, bytes, limit, file.len() as u64), file, feed)
+/// Run reach `reach`'s speculation over `file`, fed `feed` bytes at a time.
+fn speculate(file: &[u8], reach: u64, bytes: u64, limit: usize, feed: usize) -> Option<Guess> {
+    fed(Speculation::new(reach, bytes, limit, file.len() as u64), file, feed)
 }
 
 /// Run `task` over `file`, fed `feed` bytes at a time.
@@ -17,19 +17,19 @@ fn fed(mut task: Speculation, file: &[u8], feed: usize) -> Option<Guess> {
     task.finish().found
 }
 
-/// Chunk `chunk`'s guess over `file` under `limit`, and each continuing the
+/// Reach `reach`'s guess over `file` under `limit`, and each continuing the
 /// one before from its stop while the limit cuts it: every piece the file's,
 /// each beginning where the one before stops.
-fn pieces(file: &[u8], chunk: u64, bytes: u64, limit: usize, feed: usize) -> Vec<Guess> {
+fn pieces(file: &[u8], reach: u64, bytes: u64, limit: usize, feed: usize) -> Vec<Guess> {
     let truth = truth(file);
-    let mut pieces = vec![speculate(file, chunk, bytes, limit, feed).expect("a first piece")];
+    let mut pieces = vec![speculate(file, reach, bytes, limit, feed).expect("a first piece")];
     while let Some(last) = pieces.last().filter(|guess| guess.cut) {
-        let what = format!("piece {} of chunk {chunk}, feed {feed}", pieces.len());
-        let task = Speculation::continuing(chunk, last.stop, bytes, limit, file.len() as u64);
+        let what = format!("piece {} of reach {reach}, feed {feed}", pieces.len());
+        let task = Speculation::continuing(reach, last.stop, bytes, limit, file.len() as u64);
         let next = fed(task, file, feed).unwrap_or_else(|| panic!("{what}: nothing"));
         assert_eq!(next.start, last.stop, "{what}");
         assert!(next.len <= limit as u64 && next.len > 0, "{what}: {} of {limit}", next.len);
-        assert_is_the_file(&truth, &next, 8 * chunk * bytes, u64::MAX, &what);
+        assert_is_the_file(&truth, &next, 8 * reach * bytes, u64::MAX, &what);
         pieces.push(next);
     }
     pieces
@@ -49,7 +49,7 @@ fn assert_pieces_are(file: &[u8], pieces: &[Guess], whole: &Guess, what: &str) {
     assert_eq!(history, whole.history_at_stop(&window), "{what}: the history at the stop");
 }
 
-/// Assert `guess`, speculated over `file` from chunk boundary `from` to
+/// Assert `guess`, speculated over `file` from reach boundary `from` to
 /// `until`, is the file's: it begins in that range at a place a decode
 /// resumes at, stops at one, its length is the plaintext's between them, and
 /// its history at the stop, resolved against the file's at its start, is the
@@ -80,21 +80,21 @@ fn assert_is_the_file(truth: &Truth, guess: &Guess, from: u64, until: u64, what:
     }
 }
 
-/// **Each chunk is the file from where its search found a block to the
-/// first boundary past the chunk**, whatever the feed.
+/// **Each reach is the file from where its search found a block to the
+/// first boundary past the reach**, whatever the feed.
 #[test]
-fn a_chunk_is_the_file_from_its_start_to_its_stop() {
+fn a_reach_is_the_file_from_its_start_to_its_stop() {
     let plaintext = payload(1_500_000, 3);
     for level in [0, 6, 9] {
         let file = gzip(&plaintext, level);
         let truth = truth(&file);
         let bytes = 64 * 1024;
-        let chunks = file.len() as u64 / bytes;
+        let reaches = file.len() as u64 / bytes;
         let mut found = 0;
         let mut last: Option<(u64, Guess)> = None;
-        for k in 1..=chunks {
+        for k in 1..=reaches {
             for feed in [1 << 20, 3000] {
-                let what = format!("level {level}, chunk {k}, feed {feed}");
+                let what = format!("level {level}, reach {k}, feed {feed}");
                 let Some(guess) = speculate(&file, k, bytes, usize::MAX, feed) else { continue };
                 found += 1;
                 assert_is_the_file(&truth, &guess, 8 * k * bytes, 8 * (k + 1) * bytes, &what);
@@ -104,7 +104,7 @@ fn a_chunk_is_the_file_from_its_start_to_its_stop() {
                 };
                 assert!(stop >= 8 * (k + 1) * bytes || guess.stop == Point::End, "{what}");
                 if feed == 3000 {
-                    // A guess stops where the next chunk's search begins.
+                    // A guess stops where the next reach's search begins.
                     if let Some((_, before)) = last.take().filter(|&(j, _)| j + 1 == k) {
                         assert!(
                             guess.begins_at(before.stop),
@@ -115,15 +115,15 @@ fn a_chunk_is_the_file_from_its_start_to_its_stop() {
                 }
             }
         }
-        assert!(found >= chunks, "level {level}: {found} of {} found", 2 * chunks);
+        assert!(found >= reaches, "level {level}: {found} of {} found", 2 * reaches);
     }
 }
 
-/// **A chunk crosses member boundaries**, its history at the stop reaching no
-/// further back than its member's start, and some chunk of each file begins
+/// **A reach crosses member boundaries**, its history at the stop going no
+/// further back than its member's start, and some reach of each file begins
 /// at or crosses a member start.
 #[test]
-fn a_chunk_crosses_members_and_begins_at_headers() {
+fn a_reach_crosses_members_and_begins_at_headers() {
     let (a, b) = (payload(300_000, 5), payload(200_000, 7));
     for file in
         [gzip_members(&[&a, &b, &a[..5000], &b], 6), bgzf(&a), [bgzf(&a), gzip(&b, 6)].concat()]
@@ -131,24 +131,24 @@ fn a_chunk_crosses_members_and_begins_at_headers() {
         let truth = truth(&file);
         let bytes = 16 * 1024;
         let (mut found, mut members) = (0, 0);
-        let chunks = file.len() as u64 / bytes;
-        for k in 1..=chunks {
-            let what = format!("chunk {k} of {}", file.len());
-            // A chunk shorter than a block or a member may hold no start.
+        let reaches = file.len() as u64 / bytes;
+        for k in 1..=reaches {
+            let what = format!("reach {k} of {}", file.len());
+            // A reach shorter than a block or a member may hold no start.
             let Some(guess) = speculate(&file, k, bytes, usize::MAX, 5000) else { continue };
             found += 1;
             members += usize::from(guess.fresh);
             assert_is_the_file(&truth, &guess, 8 * k * bytes, 8 * (k + 1) * bytes, &what);
         }
-        assert!(found * 2 > chunks, "{found} of {chunks} chunks found");
-        assert!(members > 0, "no chunk began at or crossed a member start");
+        assert!(found * 2 > reaches, "{found} of {reaches} reaches found");
+        assert!(members > 0, "no reach began at or crossed a member start");
     }
 }
 
-/// **A limit cuts a chunk at its last boundary short of it, and a guess
-/// continued from there reaches the chunk's stop**: the pieces chain, and
+/// **A limit cuts a reach at its last boundary short of it, and a guess
+/// continued from there comes to the reach's stop**: the pieces chain, and
 /// make up the uncut guess, its history at the stop included; a piece
-/// reaching no boundary under the limit is nothing.
+/// meeting no boundary under the limit is nothing.
 #[test]
 fn a_limit_cuts_a_guess_continued_from_its_stop() {
     let plaintext = payload(1_000_000, 11);
@@ -184,20 +184,20 @@ fn a_limit_cuts_a_guess_continued_from_its_stop() {
     }
 }
 
-/// **A chunk past the last member's start reaches the file's end.**
+/// **A reach past the last member's start runs to the file's end.**
 #[test]
-fn the_last_chunk_ends_at_the_file_s_end() {
+fn the_last_reach_ends_at_the_file_s_end() {
     let plaintext = payload(400_000, 13);
     let file = gzip(&plaintext, 6);
     let truth = truth(&file);
     let bytes = file.len() as u64 / 3;
     let last = speculate(&file, 2, bytes, usize::MAX, 4096).unwrap();
     assert_eq!(last.stop, Point::End);
-    assert_is_the_file(&truth, &last, 16 * bytes, 24 * bytes, "the last chunk");
+    assert_is_the_file(&truth, &last, 16 * bytes, 24 * bytes, "the last reach");
 }
 
 /// **A speculation reads any bytes without failing**: garbage, and a gzip
-/// file damaged anywhere, each chunk handing back a guess or nothing.
+/// file damaged anywhere, each reach handing back a guess or nothing.
 #[test]
 fn a_speculation_over_any_bytes_hands_back_a_guess_or_nothing() {
     let mut state = 0x9e37_79b9_7f4a_7c15u64;
@@ -217,9 +217,9 @@ fn a_speculation_over_any_bytes_hands_back_a_guess_or_nothing() {
         damaged.push(copy);
     }
     for bytes in std::iter::once(&garbage).chain(&damaged) {
-        for chunk_bytes in [4096, 32 * 1024] {
-            for k in 0..bytes.len() as u64 / chunk_bytes {
-                let _ = speculate(bytes, k, chunk_bytes, 1 << 20, 3000);
+        for reach_bytes in [4096, 32 * 1024] {
+            for k in 0..bytes.len() as u64 / reach_bytes {
+                let _ = speculate(bytes, k, reach_bytes, 1 << 20, 3000);
             }
         }
     }
@@ -231,7 +231,7 @@ fn member_starts(truth: &Truth, file: &[u8]) -> Vec<(u64, bool)> {
     truth.members.iter().map(|&(bit, _)| (bit / 8, bgzf(bit / 8))).collect()
 }
 
-/// The guess a chunk from byte `from` to `until` holding a BGZF member start
+/// The guess a reach from byte `from` to `until` holding a BGZF member start
 /// is read as: from the first at or past `from` to the first member start
 /// after it at or past `until`, or whose header is not BGZF's, or the end.
 fn read_off_headers(starts: &[(u64, bool)], from: u64, until: u64) -> Option<(Point, Point)> {
@@ -257,14 +257,14 @@ fn garbled(file: &[u8], starts: &[(u64, bool)]) -> Vec<u8> {
     garbled
 }
 
-/// **A BGZF chunk's guess is read off its members' headers**, nothing
-/// decoded: from the first BGZF member at or past the chunk's first byte to
+/// **A BGZF reach's guess is read off its members' headers**, nothing
+/// decoded: from the first BGZF member at or past the reach's first byte to
 /// the first member start at or past its end — or, after it, a plain
 /// member's — or the file's end, the plaintext's length between them, and no
 /// history; the same with every member's deflate data overwritten, which no
 /// decode could read; and each guess beginning where the one before stops.
 #[test]
-fn a_bgzf_chunk_is_read_off_its_members_headers() {
+fn a_bgzf_reach_is_read_off_its_members_headers() {
     let (a, b) = (payload(1_200_000, 23), payload(300_000, 29));
     for (name, file) in [("bgzf", bgzf(&a)), ("mixed", [bgzf(&a), gzip(&b, 6), bgzf(&b)].concat())]
     {
@@ -272,13 +272,13 @@ fn a_bgzf_chunk_is_read_off_its_members_headers() {
         let starts = member_starts(&truth, &file);
         let garbled = garbled(&file, &starts);
         for bytes in [64 * 1024, 150 * 1024] {
-            let (chunks, mut read) = (file.len() as u64 / bytes, 0);
+            let (reaches, mut read) = (file.len() as u64 / bytes, 0);
             let mut last: Option<(u64, Guess)> = None;
-            for k in 1..=chunks {
+            for k in 1..=reaches {
                 let (from, until) = (k * bytes, (k + 1) * bytes);
                 let Some((start, stop)) = read_off_headers(&starts, from, until) else { continue };
                 for feed in [5000, 1 << 20] {
-                    let what = format!("{name}, chunk {k} of {bytes}, feed {feed}");
+                    let what = format!("{name}, reach {k} of {bytes}, feed {feed}");
                     let guess = speculate(&file, k, bytes, usize::MAX, feed).unwrap();
                     assert_eq!((guess.start, guess.stop), (start, stop), "{what}");
                     assert!(guess.fresh && guess.end.is_empty(), "{what}: a history");
@@ -288,33 +288,31 @@ fn a_bgzf_chunk_is_read_off_its_members_headers() {
                     assert_eq!(seen, (start, stop, guess.len), "{what}: decoded");
                 }
                 let guess = speculate(&file, k, bytes, usize::MAX, 7000).unwrap();
-                // Where the guess before was not cut short of this chunk, at a
+                // Where the guess before was not cut short of this reach, at a
                 // plain member, this one begins at its stop.
-                let reaches = |stop: Point| matches!(stop, Point::Member(bit) if bit >= 8 * from);
-                if let Some((_, before)) =
-                    last.take().filter(|(j, g)| j + 1 == k && reaches(g.stop))
-                {
-                    assert!(guess.begins_at(before.stop), "{name}, chunk {k}: past the stop");
+                let past = |stop: Point| matches!(stop, Point::Member(bit) if bit >= 8 * from);
+                if let Some((_, before)) = last.take().filter(|(j, g)| j + 1 == k && past(g.stop)) {
+                    assert!(guess.begins_at(before.stop), "{name}, reach {k}: past the stop");
                 }
                 last = Some((k, guess));
                 read += 1;
             }
-            // A chunk at least a member long holds a member start.
-            let all = if name == "bgzf" { chunks } else { 2 };
-            assert!(read >= all, "{name} at {bytes}: {read} of {chunks} chunks read off headers");
+            // A reach at least a member long holds a member start.
+            let all = if name == "bgzf" { reaches } else { 2 };
+            assert!(read >= all, "{name} at {bytes}: {read} of {reaches} reaches read off headers");
         }
     }
 }
 
-/// **A BGZF chunk's chain is cut where it cannot be read on**: at the limit,
+/// **A BGZF reach's chain is cut where it cannot be read on**: at the limit,
 /// at the last member start before the plaintext would pass it, a guess
-/// continued from there being read off the headers on to the chunk's stop,
+/// continued from there being read off the headers on to the reach's stop,
 /// nothing where the first member alone does; and at a member whose stated
 /// length leads
-/// to no member, at that member's start — inside the chunk, and the member
-/// reaching past its end, whose length no stop before it bears out.
+/// to no member, at that member's start — inside the reach, and the member
+/// running past its end, whose length no stop before it bears out.
 #[test]
-fn a_bgzf_chunk_s_chain_is_cut_where_it_cannot_be_read_on() {
+fn a_bgzf_reach_s_chain_is_cut_where_it_cannot_be_read_on() {
     let file = bgzf(&payload(1_200_000, 31));
     let truth = truth(&file);
     let starts = member_starts(&truth, &file);
@@ -328,22 +326,22 @@ fn a_bgzf_chunk_s_chain_is_cut_where_it_cannot_be_read_on() {
     assert!(matches!(short.stop, Point::Member(_)), "{:?}", short.stop);
     assert_is_the_file(&truth, &short, 8 * bytes, 16 * bytes, "limited");
     assert!(speculate(&file, 1, bytes, 10, 1 << 20).is_none(), "nothing short of a member");
-    // Continued from its stop, read off the headers there, to the chunk's.
+    // Continued from its stop, read off the headers there, to the reach's.
     for feed in [5000, 1 << 20] {
         let pieces = pieces(&file, 1, bytes, limit, feed);
         assert!(pieces.iter().all(|g| g.end.is_empty()), "feed {feed}: a decoded piece");
         assert_pieces_are(&file, &pieces, &whole, &format!("bgzf, feed {feed}"));
     }
 
-    // The third member of the chunk, and the member reaching past its end,
+    // The third member of the reach, and the member running past its end,
     // each state a length landing inside the member after it, on an `ISIZE`
     // BGZF allows.
     let Point::Member(first) = whole.start else { panic!("{:?}", whole.start) };
     let Point::Member(stop) = whole.stop else { panic!("{:?}", whole.stop) };
     let i = starts.iter().position(|&(at, _)| 8 * at == first).unwrap();
-    let reaching = starts.iter().position(|&(at, _)| 8 * at == stop).unwrap() - 1;
-    assert!(reaching > i + 2, "the chunk holds {} members", reaching - i + 1);
-    for (j, what) in [(i + 2, "inside the chunk"), (reaching, "reaching past its end")] {
+    let running = starts.iter().position(|&(at, _)| 8 * at == stop).unwrap() - 1;
+    assert!(running > i + 2, "the reach holds {} members", running - i + 1);
+    for (j, what) in [(i + 2, "inside the reach"), (running, "running past its end")] {
         let at = starts[j].0 as usize;
         let mut lying = file.clone();
         let bsize = u16::from_le_bytes([file[at + 16], file[at + 17]]).checked_add(200).unwrap();
@@ -363,9 +361,9 @@ fn a_bgzf_chunk_s_chain_is_cut_where_it_cannot_be_read_on() {
 }
 
 /// **A lone BGZF header the bytes do not bear out is searched past**: one
-/// near a chunk's end, its stated length reaching past it onto no member and
+/// near a reach's end, its stated length running past it onto no member and
 /// its `ISIZE` one BGZF allows, written as a stored block's plaintext so the
-/// file is sound, is no chain's start, and the chunk is searched as any
+/// file is sound, is no chain's start, and the reach is searched as any
 /// file's is.
 #[test]
 fn a_lone_bgzf_header_nothing_bears_out_is_searched_past() {
@@ -382,9 +380,9 @@ fn a_lone_bgzf_header_nothing_bears_out_is_searched_past() {
     let lone = file.windows(header.len()).position(|w| w == header).unwrap() as u64;
     let next = (lone + u64::from(bsize)) as usize;
     assert!(!file[next..].starts_with(&crate::member::GZIP_MAGIC), "a member follows it");
-    // Chunk 1 ends within the header's stated length past it.
+    // Reach 1 ends within the header's stated length past it.
     let bytes = (lone + 101) / 2;
-    assert!(lone >= bytes && 2 * bytes < lone + u64::from(bsize), "{lone} in chunk 1 of {bytes}");
+    assert!(lone >= bytes && 2 * bytes < lone + u64::from(bsize), "{lone} in reach 1 of {bytes}");
     for feed in [5000, 1 << 20] {
         let what = format!("feed {feed}");
         let guess = speculate(&file, 1, bytes, usize::MAX, feed).expect("a stored block found");
@@ -394,7 +392,7 @@ fn a_lone_bgzf_header_nothing_bears_out_is_searched_past() {
 }
 
 /// **The search for a header's first byte finds it where a byte-by-byte one
-/// does**, at every place in and around a chunk, and in a slice shorter than
+/// does**, at every place in and around a reach, and in a slice shorter than
 /// one.
 #[test]
 fn the_first_byte_is_found_where_a_byte_by_byte_search_finds_it() {
@@ -439,19 +437,19 @@ fn empty_blocks_then(blocks: usize, after: &[u8]) -> (Vec<u8>, u64) {
     (file, stored)
 }
 
-/// Chunk `chunk`'s guess over `file` under `limit`, and each continuing the
+/// Reach `reach`'s guess over `file` under `limit`, and each continuing the
 /// one before from its stop while a bound cuts it, fed `feed` bytes at a
 /// time: every piece the file's, each beginning where the one before stops,
 /// and no speculation's input more than a feed past its bound.
-fn chained(file: &[u8], chunk: u64, bytes: u64, limit: usize, feed: usize) -> Vec<Guess> {
+fn chained(file: &[u8], reach: u64, bytes: u64, limit: usize, feed: usize) -> Vec<Guess> {
     let truth = truth(file);
-    let mut task = Speculation::new(chunk, bytes, limit, file.len() as u64);
+    let mut task = Speculation::new(reach, bytes, limit, file.len() as u64);
     let mut pieces: Vec<Guess> = Vec::new();
     loop {
-        let what = format!("piece {} of chunk {chunk}, feed {feed}", pieces.len());
+        let what = format!("piece {} of reach {reach}, feed {feed}", pieces.len());
         let guess =
             fed_bounded(task, file, feed, &what).unwrap_or_else(|| panic!("{what}: nothing"));
-        assert_is_the_file(&truth, &guess, 8 * chunk * bytes, u64::MAX, &what);
+        assert_is_the_file(&truth, &guess, 8 * reach * bytes, u64::MAX, &what);
         if let Some(last) = pieces.last() {
             assert_eq!(guess.start, last.stop, "{what}");
         }
@@ -460,7 +458,7 @@ fn chained(file: &[u8], chunk: u64, bytes: u64, limit: usize, feed: usize) -> Ve
         if !cut {
             return pieces;
         }
-        task = Speculation::continuing(chunk, stop, bytes, limit, file.len() as u64);
+        task = Speculation::continuing(reach, stop, bytes, limit, file.len() as u64);
     }
 }
 
@@ -472,23 +470,23 @@ fn blocks_spanned(truth: &Truth, guess: &Guess) -> usize {
     truth.events.iter().filter(|(_, e)| ends(e)).count()
 }
 
-/// **A run of empty blocks inside a chunk is cut at [`EVENTS_A_GUESS`]**:
+/// **A run of empty blocks inside a reach is cut at [`EVENTS_A_GUESS`]**:
 /// the guess stops at its last boundary short of the count, inside the
-/// chunk, and the one continuing it reaches the chunk's stop, no piece
+/// reach, and the one continuing it comes to the reach's stop, no piece
 /// spanning more blocks than the count.
 #[test]
-fn a_run_of_empty_blocks_inside_a_chunk_is_cut_at_the_event_bound() {
+fn a_run_of_empty_blocks_inside_a_reach_is_cut_at_the_event_bound() {
     let blocks = 3 * EVENTS_A_GUESS / 2;
     // Ten bits a block, each an event of `truth`'s: a run a test can hold.
     assert!(blocks < 1 << 16, "{blocks} blocks");
     let (file, stored) = empty_blocks_then(blocks, &payload(300_000, 41));
     let truth = truth(&file);
-    // The chunk holds the run and the flush, and ends inside `after`.
+    // The reach holds the run and the flush, and ends inside `after`.
     let bytes = stored / 8 + 20_000;
     for feed in [3000, 1 << 20] {
         let pieces = chained(&file, 0, bytes, usize::MAX, feed);
         assert!(pieces.len() >= 2, "feed {feed}: nothing cut");
-        assert!(pieces[0].stop.bit() < 8 * bytes, "feed {feed}: cut past the chunk's end");
+        assert!(pieces[0].stop.bit() < 8 * bytes, "feed {feed}: cut past the reach's end");
         assert!(blocks_spanned(&truth, &pieces[0]) >= EVENTS_A_GUESS - 2, "feed {feed}");
         for (i, piece) in pieces.iter().enumerate() {
             let spanned = blocks_spanned(&truth, piece);
@@ -498,16 +496,16 @@ fn a_run_of_empty_blocks_inside_a_chunk_is_cut_at_the_event_bound() {
     }
 }
 
-/// **A run of empty blocks past a chunk's end is cut at the limit's worth of
+/// **A run of empty blocks past a reach's end is cut at the limit's worth of
 /// compressed bytes**, each piece continued from its stop, to the flush the
-/// next chunk's search would begin at: each piece's bits past the chunk's
+/// next reach's search would begin at: each piece's bits past the reach's
 /// end, or past its own start beyond it, the limit's worth and at most one
 /// block more.
 #[test]
-fn a_run_of_empty_blocks_past_a_chunk_s_end_is_cut_at_the_limit_s_worth() {
+fn a_run_of_empty_blocks_past_a_reach_s_end_is_cut_at_the_limit_s_worth() {
     let limit = 8 * 1024;
     let bytes = HEADER.len() as u64 + 1000;
-    // Past the chunk's end, three and a half limits' worth of ten-bit blocks.
+    // Past the reach's end, three and a half limits' worth of ten-bit blocks.
     let blocks = (8 * (1000 + 7 * limit / 2)) / 10;
     assert!(blocks < 2 * EVENTS_A_GUESS && 8 * limit / 10 < EVENTS_A_GUESS);
     let (file, stored) = empty_blocks_then(blocks, &payload(100_000, 43));
@@ -531,10 +529,10 @@ fn members_spanned(truth: &Truth, guess: &Guess) -> usize {
     truth.members.iter().filter(|&&(bit, _)| bit > start && bit <= stop).count()
 }
 
-/// **A BGZF chunk's chain is cut at [`EVENTS_A_GUESS`]**, three events a
-/// member: a chunk of more one-byte members than that allows, each of empty
+/// **A BGZF reach's chain is cut at [`EVENTS_A_GUESS`]**, three events a
+/// member: a reach of more one-byte members than that allows, each of empty
 /// fixed blocks, is read off its headers in pieces each spanning at most a
-/// third of the count, the first exactly that, continued to the chunk's stop.
+/// third of the count, the first exactly that, continued to the reach's stop.
 #[test]
 fn a_bgzf_chain_is_cut_at_the_event_bound() {
     let members = EVENTS_A_GUESS;
@@ -558,8 +556,8 @@ fn a_bgzf_chain_is_cut_at_the_event_bound() {
 }
 
 /// **A member's name is read no further than the compressed bound**: a
-/// member beginning inside a chunk, its name running the limit's worth past
-/// the chunk's end and more, cuts the guess at its start, the input held no
+/// member beginning inside a reach, its name running the limit's worth past
+/// the reach's end and more, cuts the guess at its start, the input held no
 /// more than a feed past the bound; the continuation from there, meeting the
 /// same name, hands back nothing, its input bounded alike, so the frontier
 /// decodes it.
@@ -686,7 +684,7 @@ fn a_speculation_s_sinks_fill_together_within_its_bound() {
 /// start and its end, about twice the events the guess spans.
 #[test]
 fn a_decode_of_a_guess_the_count_cut_records_within_its_bound() {
-    use crate::chunk::{ChunkDecode, EVENTS_A_DECODE, PIECES_A_DECODE};
+    use crate::reach::{EVENTS_A_DECODE, PIECES_A_DECODE, ReachDecode};
     let blocks = 3 * EVENTS_A_GUESS / 2;
     let (file, stored) = empty_blocks_then(blocks, &payload(300_000, 41));
     let truth = truth(&file);
@@ -695,7 +693,7 @@ fn a_decode_of_a_guess_the_count_cut_records_within_its_bound() {
     assert!(first.cut, "a guess the count did not cut");
     let window = truth.window(truth.offset_of(first.start).unwrap()).to_vec();
     let len = file.len() as u64;
-    let mut task = ChunkDecode::new((0, 0), first.start, window, first.stop, first.len, len);
+    let mut task = ReachDecode::new((0, 0), first.start, window, first.stop, first.len, len);
     while let Some(at) = task.wants() {
         let at = at as usize;
         task.supply(&file[at..(at + (1 << 20)).min(file.len())]);

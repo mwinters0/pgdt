@@ -313,7 +313,7 @@ def parse_first_pass(text: str) -> dict[str, str]:
     `{}` where the run opened no first pass, which is every source but a gzip
     file no complete index covers. **The resolved count is not this number**:
     `scan started` states what the arrangement afforded, and a pass runs no
-    more tasks ahead than its file has chunks past the first, so a leg whose
+    more tasks ahead than its file has reaches past the first, so a leg whose
     two disagree held fewer workers than it was billed for, and its table says
     so rather than reading the bill as what ran."""
     match = FIRST_PASS_STARTED_RE.search(text)

@@ -1356,8 +1356,8 @@ landing beyond `filled`. Stock zlib's `inffast.c` and zlib-ng's
 output only back to `beg`, the call's first `next_out`, the window holding
 everything before it. Observed by
 `a_step_appending_to_spare_capacity_decodes_as_one_into_a_slice`
-(`crates/pgdt-gzip-seek/src/engine/tests.rs`) and every chunk decode in
-`crates/pgdt-gzip-seek/src/chunk/tests.rs` and `crates/pgdt-gzip-seek/src/parallel/tests.rs`,
+(`crates/pgdt-gzip-seek/src/engine/tests.rs`) and every reach's decode in
+`crates/pgdt-gzip-seek/src/reach/tests.rs` and `crates/pgdt-gzip-seek/src/parallel/tests.rs`,
 each writing into a vector's spare capacity, under each of the three
 engines' features.
 
@@ -1368,7 +1368,7 @@ past the bytes it reports is not claimed, and nothing reads it.
 bundled zlib and zlib-ng.
 
 **Relied on by:** `crates/pgdt-gzip-seek/src/zlib.rs`'s `Out`, through which a
-taken chunk's decode (`crates/pgdt-gzip-seek/src/chunk.rs`) writes into a buffer
+taken reach's decode (`crates/pgdt-gzip-seek/src/reach.rs`) writes into a buffer
 nothing zeroed.
 
 **Re-verify:**
@@ -1382,7 +1382,7 @@ grep -n 'new_uninit' "$(src zlib-rs)/src/inflate.rs"
 grep -n 'beg = ' "$(src libz-sys)/src/zlib/inffast.c" "$(src libz-sys)/src/zlib-ng/inffast_tpl.h"
 ```
 
-The suites pass only while every chunk decode written into spare capacity
+The suites pass only while every reach's decode written into spare capacity
 is the file's plaintext; the searches show zlib-rs's output still made
 uninitialized and the C engines' match source still bounded by `beg`.
 

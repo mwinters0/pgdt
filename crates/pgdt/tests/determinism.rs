@@ -40,7 +40,7 @@
 //!
 //! **A compressed source is where `--jobs` changes which decode work happens**
 //! — whole pallets by several readers, one forward decode, or one forward pass
-//! taking chunks decoded ahead of it — so it is where a
+//! taking reaches decoded ahead of it — so it is where a
 //! determinism defect would live, and
 //! [`an_xz_dump_writes_the_serial_cache_at_every_stated_parallelism`] runs the
 //! same comparison over `.xz` input, and

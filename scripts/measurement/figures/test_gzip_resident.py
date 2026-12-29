@@ -30,14 +30,14 @@ from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -
 
 class GzipResident(unittest.TestCase):
     """gzip's resident against its charge: two single members' first passes,
-    one whose chunks reach the speculation limit, a BGZF file's parcel path,
+    one whose reaches fill the speculation limit, a BGZF file's parcel path,
     and a member's over its finished index, each at three worker counts."""
 
     FIGURE = "gzip-resident"
 
     #: What each leg's run said it billed, read off `scan started` by hand from
     #: trial runs of `pgdt parse` under `GZPASS_BUDGET`'s allowance: the
-    #: first-pass legs on 2026-10-29, at the 4 MiB chunk
+    #: first-pass legs on 2026-10-29, at the 4 MiB reach
     #: (`runs/p15.20/trial-bills.sh`), the BGZF leg's parcel path on
     #: 2026-10-27 (`runs/p15.18/trial-bills.sh`), which that charge does not
     #: move. The mirror is held to these, the bills a run states, as well as
@@ -58,7 +58,7 @@ class GzipResident(unittest.TestCase):
     #: (`runs/51.1-instrument/trial.log`), each billing what `STATED_BILLS`
     #: has of the same file's pass gathering none.
     GATHERING_STATED = (4, 24)
-    #: `control_gz`'s stored size on those runs, which decides it has chunks
+    #: `control_gz`'s stored size on those runs, which decides it has reaches
     #: past its first.
     GZ_SIZE = 791_308_108
     #: What the indexed leg's strict parse said it billed, in its `resolved the
@@ -123,8 +123,8 @@ class GzipResident(unittest.TestCase):
         )
 
     def test_the_limit_leg_must_pack_past_the_limits_ratio_with_room(self):
-        # The ratio a chunk inflates to the limit at, and the room past it.
-        at = gzip_charge.GZIP_SPECULATION_LIMIT / gzip_charge.GZIP_CHUNK
+        # The ratio a reach inflates to the limit at, and the room past it.
+        at = gzip_charge.GZIP_SPECULATION_LIMIT / gzip_charge.GZIP_REACH
         need = at * gzip_resident.GZIP_LIMIT_ROOM
         plaintext = 3 << 30
         self.assertIsNone(gzip_resident.gzip_limit_ratio_problem(plaintext, int(plaintext / need) - 1))
@@ -132,7 +132,7 @@ class GzipResident(unittest.TestCase):
             "fills no task's charge",
             gzip_resident.gzip_limit_ratio_problem(plaintext, int(plaintext / need) + 1),
         )
-        # A member packing at the limit's own ratio is no falsifier: a chunk
+        # A member packing at the limit's own ratio is no falsifier: a reach
         # looser than the mean would fall short of the limit.
         self.assertIsNotNone(gzip_resident.gzip_limit_ratio_problem(plaintext, int(plaintext / at)))
         self.assertIsNotNone(gzip_resident.gzip_limit_ratio_problem(plaintext, 0))
@@ -263,23 +263,23 @@ class GzipResident(unittest.TestCase):
         )
         self.assertIn("const PASS_BYTES: u64 = 2 * DECODE_BYTES + SKIP_SCRATCH as u64;", first)
         sizing = (first_pass.parent.parent / "first_pass/sizing.rs").read_text()
-        self.assertIn("let task = if self.chunks > 1 { self.task_bytes } else { 0 };", sizing)
+        self.assertIn("let task = if self.reaches > 1 { self.task_bytes } else { 0 };", sizing)
         self.assertIn("self.runs_tasks().then(|| self.pass_bytes.max(task))", sizing)
         ahead = (first_pass / "ahead.rs").read_text()
         self.assertIn(
-            "const CHUNK_BYTES: NonZeroU64 = NonZeroU64::new("
-            f"{gzip_charge.GZIP_CHUNK >> 20} << 20).unwrap();",
+            "const REACH_BYTES: NonZeroU64 = NonZeroU64::new("
+            f"{gzip_charge.GZIP_REACH >> 20} << 20).unwrap();",
             ahead,
         )
         self.assertIn(
-            "Chunking { bytes: CHUNK_BYTES, limit: pgdt_gzip_seek::SPECULATION_LIMIT, lead: 4 };", ahead
+            "Reaches { bytes: REACH_BYTES, limit: pgdt_gzip_seek::SPECULATION_LIMIT, lead: 4 };", ahead
         )
         self.assertIn(f"const DECODES_A_TASK: usize = {gzip_charge.GZIP_DECODES_A_TASK};", ahead)
         self.assertIn(f"const GUESSES_A_TASK: usize = {gzip_charge.GZIP_GUESSES_A_TASK};", ahead)
         for line in (
-            "let feed = if chunk > INPUT_CHUNK { chunk } else { INPUT_CHUNK };",
+            "let feed = if reach > INPUT_CHUNK { reach } else { INPUT_CHUNK };",
             "let running = if speculation > decode { speculation } else { decode };",
-            "let held = decodes * decode + guesses * pgdt_gzip_seek::ChunkTask::GUESS_BYTES;",
+            "let held = decodes * decode + guesses * pgdt_gzip_seek::ReachTask::GUESS_BYTES;",
             "running + held + INPUT_CHUNK",
         ):
             self.assertIn(line, ahead)
@@ -299,13 +299,13 @@ class GzipResident(unittest.TestCase):
         )
         for line in (
             "let past = if limit > CHAIN_PAST { limit } else { CHAIN_PAST };",
-            "let input = chunk_bytes + past + LONGEST_HEADER as u64 + feed + PAD as u64;",
+            "let input = reach_bytes + past + LONGEST_HEADER as u64 + feed + PAD as u64;",
             "let sinks = 3 * (limit + ROOM_PAST_LIMIT as u64);",
             "let guess = 2 * WINDOW_SIZE as u64;",
             "input + sinks + guess + STATE_BYTES",
         ):
             self.assertIn(line, speculate)
-        chunk = (gz / "chunk.rs").read_text()
+        reach = (gz / "reach.rs").read_text()
         for line in (
             "const EVENTS_A_GUESSED: usize = EVENTS_A_GUESS + 3;",
             "pub(crate) const PIECES_A_DECODE: usize = EVENTS_A_GUESSED;",
@@ -313,7 +313,7 @@ class GzipResident(unittest.TestCase):
             "let buffers = WINDOW_SIZE + limit + 1 + events + pieces;",
             "buffers as u64 + DECODER_BYTES + STATE_BYTES",
         ):
-            self.assertIn(line, chunk)
+            self.assertIn(line, reach)
         native = gz / "native"
         inflate = (native / "inflate.rs").read_text()
         self.assertIn("pub(crate) const LONGEST_HEADER: usize =", inflate)
@@ -367,10 +367,10 @@ class GzipResident(unittest.TestCase):
         with self.assertRaises(ValueError):
             gzip_charge.gzip_leg_charge("indexed", 1, self.GZ_SIZE)
 
-    def test_a_first_pass_of_one_chunk_bills_the_pass_alone(self):
-        # No task can run on a file of one chunk, so none is charged.
+    def test_a_first_pass_of_one_reach_bills_the_pass_alone(self):
+        # No task can run on a file of one reach, so none is charged.
         self.assertEqual(
-            gzip_charge.gzip_first_pass_charge(4, gzip_charge.GZIP_CHUNK),
+            gzip_charge.gzip_first_pass_charge(4, gzip_charge.GZIP_REACH),
             4 * gzip_charge.gzip_pass_bytes(),
         )
         self.assertLess(gzip_charge.gzip_pass_bytes(), gzip_charge.gzip_task_bytes())
@@ -502,7 +502,7 @@ class GzipResident(unittest.TestCase):
                       f"compressed, {ratio:.2f} : 1", body)
 
     def test_a_limit_leg_packing_short_of_the_limit_refuses_the_figure(self):
-        # Packed only as tightly as `control_gz`, its chunks fill no term.
+        # Packed only as tightly as `control_gz`, its reaches fill no term.
         raw = self._raw(input_sizes={"repeated_gz": self.GZ_SIZE})
         with self.assertRaisesRegex(RuntimeError, "cannot read its limit leg"):
             self._render(raw)

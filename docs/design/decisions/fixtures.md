@@ -27,7 +27,7 @@ product of session settings; a `DO` block testing the version in place of a side
 decode; that decode is right is the value oracle's (`value_oracle.rs`). Boundary values are unit tests;
 `v_box_domain_array` (I22), where the round trip is blind, is pinned directly. A shape under test is asserted
 (`is_seekable()`, a stated `--jobs`), never assumed. No test races a signal or a scheduler: it trips or sequences the
-event at a chosen point (`CancelsPast`, `a_lifted_frontier_takes_the_chunks_its_tasks_decoded`), and koji covers the
+event at a chosen point (`CancelsPast`, `a_lifted_frontier_takes_the_reaches_its_tasks_decoded`), and koji covers the
 real scale.
 
 ### D102 The unrepresentable category is read off hand-written extremes through DataFusion's own path, never listed

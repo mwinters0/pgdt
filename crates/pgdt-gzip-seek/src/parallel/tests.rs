@@ -31,7 +31,7 @@ enum Driver {
 }
 
 /// Run `task` over `file`, fed `feed` bytes at a time.
-fn run(mut task: ChunkTask, file: &[u8], feed: usize) -> ChunkDone {
+fn run(mut task: ReachTask, file: &[u8], feed: usize) -> ReachDone {
     while let Some(at) = task.wants() {
         let at = at as usize;
         task.supply(&file[at..(at + feed).min(file.len())]);
@@ -40,21 +40,21 @@ fn run(mut task: ChunkTask, file: &[u8], feed: usize) -> ChunkDone {
 }
 
 /// What a test does to each result before the pass is handed it.
-type Tamper<'a> = &'a (dyn Fn(&mut ChunkDone) + Sync);
+type Tamper<'a> = &'a (dyn Fn(&mut ReachDone) + Sync);
 
-/// A parallel pass over `file`, its chunks `chunk` bytes, run by `driver`,
+/// A parallel pass over `file`, its reaches `reach` bytes, run by `driver`,
 /// fed at most `input` bytes and given at most `out` bytes of room a step:
 /// what it handed out, and how many decodes it took.
 fn parallel(
     file: &[u8],
     spacing: u64,
-    chunk: u64,
+    reach: u64,
     limit: usize,
     driver: Driver,
     (input, out): (usize, usize),
 ) -> Result<(Pass, u64)> {
-    let chunk = NonZeroU64::new(chunk).unwrap();
-    let pass = Parallel::new(self::spacing(spacing), chunk, limit, file.len() as u64)?;
+    let reach = NonZeroU64::new(reach).unwrap();
+    let pass = Parallel::new(self::spacing(spacing), reach, limit, file.len() as u64)?;
     drive_parallel(pass, file, driver, (input, out), Vec::new(), &|_| {})
 }
 
@@ -82,7 +82,7 @@ fn drive_parallel_keeping(
 ) -> Result<(Pass, u64)> {
     let mut buf = vec![0u8; out];
     let mut plaintext = Vec::new();
-    let mut handed: BTreeMap<TaskId, ChunkTask> = BTreeMap::new();
+    let mut handed: BTreeMap<TaskId, ReachTask> = BTreeMap::new();
     let finish = |task, feed| {
         let mut done = run(task, file, feed);
         tamper(&mut done);
@@ -91,8 +91,8 @@ fn drive_parallel_keeping(
     std::thread::scope(|scope| {
         let (tasks, results) = match driver {
             Driver::Threads(n) => {
-                let (to_worker, from_main) = mpsc::channel::<ChunkTask>();
-                let (to_main, from_worker) = mpsc::channel::<ChunkDone>();
+                let (to_worker, from_main) = mpsc::channel::<ReachTask>();
+                let (to_main, from_worker) = mpsc::channel::<ReachDone>();
                 let from_main = std::sync::Arc::new(std::sync::Mutex::new(from_main));
                 for _ in 0..n {
                     let (from_main, to_main) = (from_main.clone(), to_main.clone());
@@ -212,13 +212,13 @@ fn files() -> Vec<(&'static str, Vec<u8>)> {
 }
 
 /// **The index is the serial pass's at every worker count**: the same
-/// checkpoints, windows and plaintext whatever the chunk size, the limit, and
+/// checkpoints, windows and plaintext whatever the reach size, the limit, and
 /// whether the speculations run ahead, lazily, on threads or not at all.
 #[test]
 fn the_index_is_the_serial_pass_s_at_every_worker_count() {
     for (name, file) in files() {
         let serial = forward(&file, 64 * 1024, 1 << 16, 1 << 16).unwrap();
-        for chunk in [8 * 1024, 40 * 1024, 200 * 1024] {
+        for reach in [8 * 1024, 40 * 1024, 200 * 1024] {
             let drivers = [
                 Driver::Serial,
                 Driver::Ahead,
@@ -228,9 +228,9 @@ fn the_index_is_the_serial_pass_s_at_every_worker_count() {
             ];
             for driver in drivers {
                 for limit in [NO_LIMIT, 100_000] {
-                    let what = format!("{name}, chunk {chunk}, {driver:?}, limit {limit}");
+                    let what = format!("{name}, reach {reach}, {driver:?}, limit {limit}");
                     let (pass, taken) =
-                        parallel(&file, 64 * 1024, chunk, limit, driver, (1 << 16, 1 << 16))
+                        parallel(&file, 64 * 1024, reach, limit, driver, (1 << 16, 1 << 16))
                             .unwrap_or_else(|e| panic!("{what}: {e}"));
                     assert_eq!(pass.index, serial.index, "{what}");
                     assert_eq!(pass.windows, serial.windows, "{what}");
@@ -276,10 +276,10 @@ fn a_withdrawn_checkpoint_leaves_its_pallet_running_on() {
             task.decode(window, slice(&file, task.compressed_range()), &mut decoded).unwrap();
             assert!(decoded == slice(&kept.plaintext, range), "{name}, pallet {pallet}");
         }
-        let chunk = NonZeroU64::new(40 * 1024).unwrap();
+        let reach = NonZeroU64::new(40 * 1024).unwrap();
         for driver in [Driver::Serial, Driver::Ahead, Driver::Lazily(3)] {
             let pass =
-                Parallel::new(self::spacing(SPACING), chunk, NO_LIMIT, file.len() as u64).unwrap();
+                Parallel::new(self::spacing(SPACING), reach, NO_LIMIT, file.len() as u64).unwrap();
             let sizes = (1 << 16, 1 << 16);
             let (pass, _) =
                 drive_parallel_keeping(keep, pass, &file, driver, sizes, Vec::new(), &|_| {})
@@ -303,28 +303,28 @@ fn a_withdrawn_checkpoint_leaves_its_pallet_running_on() {
     }
 }
 
-/// **Decodes are taken** where the tasks are run: most of a file's chunks,
-/// wherever its writer ends blocks more often than a chunk is long — or, in a
-/// BGZF file, of its chunks holding a member start, a chunk read off its
+/// **Decodes are taken** where the tasks are run: most of a file's reaches,
+/// wherever its writer ends blocks more often than a reach is long — or, in a
+/// BGZF file, of its reaches holding a member start, a reach read off its
 /// members' headers stopping at the first at or past its end.
 #[test]
-fn a_pass_takes_the_chunks_it_is_handed() {
+fn a_pass_takes_the_reaches_it_is_handed() {
     for (name, file) in files() {
-        let chunk = 32 * 1024;
-        let mut chunks = file.len() as u64 / chunk;
+        let reach = 32 * 1024;
+        let mut reaches = file.len() as u64 / reach;
         if name == "bgzf" {
             let (mut starts, mut at) = (std::collections::BTreeSet::new(), 0);
             while let Some(len) = crate::bgzf::bgzf_member_len(&file[at..]) {
-                starts.insert(at as u64 / chunk);
+                starts.insert(at as u64 / reach);
                 at += len as usize;
             }
-            chunks = starts.range(1..chunks).count() as u64;
+            reaches = starts.range(1..reaches).count() as u64;
         }
         let (_, taken) =
-            parallel(&file, 64 * 1024, chunk, NO_LIMIT, Driver::Ahead, (1 << 16, 1 << 16)).unwrap();
+            parallel(&file, 64 * 1024, reach, NO_LIMIT, Driver::Ahead, (1 << 16, 1 << 16)).unwrap();
         // zlib-rs's level 1 ends a block only where its writer finishes.
         if name != "level 1" && name != "levels" {
-            assert!(taken * 4 >= chunks * 3, "{name}: {taken} of {chunks} chunks taken");
+            assert!(taken * 4 >= reaches * 3, "{name}: {taken} of {reaches} reaches taken");
         }
     }
 }
@@ -335,9 +335,9 @@ fn a_pass_takes_the_chunks_it_is_handed() {
 #[test]
 fn a_decode_run_ahead_is_ready_before_the_frontier_takes_it() {
     let file = gzip(&payload(1_200_000, 3), 6);
-    // Each chunk long enough to hold a block start of its own.
-    let chunk = NonZeroU64::new(32 * 1024).unwrap();
-    let mut pass = Parallel::new(spacing(64 * 1024), chunk, NO_LIMIT, file.len() as u64).unwrap();
+    // Each reach long enough to hold a block start of its own.
+    let reach = NonZeroU64::new(32 * 1024).unwrap();
+    let mut pass = Parallel::new(spacing(64 * 1024), reach, NO_LIMIT, file.len() as u64).unwrap();
     let mut buf = vec![0u8; 1024];
     let mut ready_before_a_take = false;
     loop {
@@ -363,9 +363,9 @@ fn a_decode_run_ahead_is_ready_before_the_frontier_takes_it() {
 fn the_frontier_never_waits_for_a_speculation() {
     for (name, file) in files() {
         let serial = forward(&file, 64 * 1024, 1 << 16, 1 << 16).unwrap();
-        let chunk = NonZeroU64::new(16 * 1024).unwrap();
+        let reach = NonZeroU64::new(16 * 1024).unwrap();
         let mut pass =
-            Parallel::new(spacing(64 * 1024), chunk, NO_LIMIT, file.len() as u64).unwrap();
+            Parallel::new(spacing(64 * 1024), reach, NO_LIMIT, file.len() as u64).unwrap();
         let (mut buf, mut plaintext, mut hoarded) = (vec![0u8; 4096], Vec::new(), 0);
         loop {
             while let Some(task) = pass.task() {
@@ -387,53 +387,53 @@ fn the_frontier_never_waits_for_a_speculation() {
 }
 
 /// **A speculation is handed out past where the frontier will be when it
-/// lands**: one that lands with the frontier some chunks on from where it was
-/// handed out has the next handed out at least that many chunks past the one
+/// lands**: one that lands with the frontier some reaches on from where it was
+/// handed out has the next handed out at least that many reaches past the one
 /// after the frontier's, and one landing with the frontier where it was lets
 /// the next be the one after.
 #[test]
 fn a_speculation_is_handed_out_as_far_ahead_as_the_last_one_lagged() {
     let file = gzip(&payload(1_200_000, 3), 6);
-    // Each chunk long enough to hold a block start of its own.
-    let chunk = NonZeroU64::new(32 * 1024).unwrap();
-    let chunk_bits = 8 * chunk.get();
-    let mut pass = Parallel::new(spacing(64 * 1024), chunk, NO_LIMIT, file.len() as u64).unwrap();
+    // Each reach long enough to hold a block start of its own.
+    let reach = NonZeroU64::new(32 * 1024).unwrap();
+    let reach_bits = 8 * reach.get();
+    let mut pass = Parallel::new(spacing(64 * 1024), reach, NO_LIMIT, file.len() as u64).unwrap();
     let first = pass.task().unwrap();
-    assert_eq!(first.id().chunk(), 1);
+    assert_eq!(first.id().reach(), 1);
     let mut buf = vec![0u8; 1024];
-    while pass.at / chunk_bits < 4 {
+    while pass.at / reach_bits < 4 {
         let at = (pass.compressed_position() as usize).min(file.len());
         assert_eq!(pass.read(&file[at..], &mut buf).unwrap().wait, None);
     }
-    let crossed = pass.at / chunk_bits;
+    let crossed = pass.at / reach_bits;
     pass.done(run(first, &file, 1 << 20));
     assert_eq!(pass.lag, crossed);
     let next = pass.task().unwrap();
     assert!(
-        next.id().chunk() > 2 * crossed,
-        "chunk {} handed out with the frontier in {crossed}, {crossed} crossed",
-        next.id().chunk()
+        next.id().reach() > 2 * crossed,
+        "reach {} handed out with the frontier in {crossed}, {crossed} crossed",
+        next.id().reach()
     );
-    let frontier = pass.at / chunk_bits;
+    let frontier = pass.at / reach_bits;
     pass.done(run(next, &file, 1 << 20));
     assert_eq!(pass.lag, 0);
     let after = pass.task().unwrap();
-    assert_eq!(after.id().chunk(), (frontier + 1).max(2 * crossed + 2));
+    assert_eq!(after.id().reach(), (frontier + 1).max(2 * crossed + 2));
 }
 
-/// **A lead places a speculation that many chunks past where it would land**,
-/// where the bound it is handed out under reaches that far, and where it does
+/// **A lead places a speculation that many reaches past where it would land**,
+/// where the bound it is handed out under goes that far, and where it does
 /// not, the speculation is handed out where it lands.
 #[test]
 fn a_speculation_is_placed_its_lead_past_where_it_lands() {
     let file = gzip(&payload(1_200_000, 3), 6);
-    let chunk = NonZeroU64::new(8 * 1024).unwrap();
-    assert!(file.len() as u64 > 10 * chunk.get(), "{} bytes", file.len());
-    let mut pass = Parallel::new(spacing(64 * 1024), chunk, NO_LIMIT, file.len() as u64).unwrap();
+    let reach = NonZeroU64::new(8 * 1024).unwrap();
+    assert!(file.len() as u64 > 10 * reach.get(), "{} bytes", file.len());
+    let mut pass = Parallel::new(spacing(64 * 1024), reach, NO_LIMIT, file.len() as u64).unwrap();
     pass.set_lead(3);
     let mut through = |last| {
         std::iter::from_fn(|| pass.speculation_through(last))
-            .map(|t| t.id().chunk())
+            .map(|t| t.id().reach())
             .collect::<Vec<_>>()
     };
     assert_eq!(through(2), [1, 2]);
@@ -447,10 +447,10 @@ fn a_speculation_is_placed_its_lead_past_where_it_lands() {
 #[test]
 fn decodes_and_speculations_are_handed_out_and_counted_apart() {
     let file = gzip(&payload(1_200_000, 3), 6);
-    // Each chunk long enough to hold a block start of its own.
-    let chunk = NonZeroU64::new(64 * 1024).unwrap();
-    assert!(file.len() as u64 > 5 * chunk.get(), "{} bytes", file.len());
-    let mut pass = Parallel::new(spacing(64 * 1024), chunk, NO_LIMIT, file.len() as u64).unwrap();
+    // Each reach long enough to hold a block start of its own.
+    let reach = NonZeroU64::new(64 * 1024).unwrap();
+    assert!(file.len() as u64 > 5 * reach.get(), "{} bytes", file.len());
+    let mut pass = Parallel::new(spacing(64 * 1024), reach, NO_LIMIT, file.len() as u64).unwrap();
     assert!(pass.decode_task().is_none());
     let speculations = std::iter::from_fn(|| pass.speculation_through(4)).collect::<Vec<_>>();
     assert_eq!((pass.guesses_pending(), pass.decodes_pending()), (4, 0));
@@ -487,9 +487,9 @@ fn twice_the_largest_block(file: &[u8]) -> usize {
 /// A pass over `file` with every task run as soon as it is handed out: what
 /// it handed out, how many decodes it took, and how many times its chain was
 /// anchored or dropped.
-fn run_ahead(file: &[u8], chunk: u64, limit: usize) -> (Pass, u64, u64) {
-    let chunk = NonZeroU64::new(chunk).unwrap();
-    let mut pass = Parallel::new(spacing(64 * 1024), chunk, limit, file.len() as u64).unwrap();
+fn run_ahead(file: &[u8], reach: u64, limit: usize) -> (Pass, u64, u64) {
+    let reach = NonZeroU64::new(reach).unwrap();
+    let mut pass = Parallel::new(spacing(64 * 1024), reach, limit, file.len() as u64).unwrap();
     let (mut buf, mut plaintext, mut windows) = (vec![0u8; 1 << 16], Vec::new(), Vec::new());
     loop {
         while let Some(task) = pass.task() {
@@ -510,34 +510,34 @@ fn run_ahead(file: &[u8], chunk: u64, limit: usize) -> (Pass, u64, u64) {
     (Pass { index: pass.finish().unwrap(), plaintext, windows }, taken, anchors)
 }
 
-/// **A limit never ends the chain of windows**: with chunks holding more
+/// **A limit never ends the chain of windows**: with reaches holding more
 /// plaintext than the limit, each guess it cuts is continued from its stop,
 /// so the frontier is anchored no more often than with no limit at all, and
 /// takes more decodes than with none, building the serial pass's index.
 #[test]
 fn a_limit_never_ends_the_chain() {
     for (name, file) in files() {
-        // zlib-rs's level 1 ends a block only where its writer finishes, which no chunk
+        // zlib-rs's level 1 ends a block only where its writer finishes, which no reach
         // holds under a limit.
         if name == "level 1" || name == "levels" {
             continue;
         }
         let serial = forward(&file, 64 * 1024, 1 << 16, 1 << 16).unwrap();
-        let chunk = 160 * 1024;
+        let reach = 160 * 1024;
         let limit = twice_the_largest_block(&file);
-        let (_, whole, unlimited) = run_ahead(&file, chunk, NO_LIMIT);
-        let (pass, taken, anchors) = run_ahead(&file, chunk, limit);
+        let (_, whole, unlimited) = run_ahead(&file, reach, NO_LIMIT);
+        let (pass, taken, anchors) = run_ahead(&file, reach, limit);
         assert_eq!(pass.index, serial.index, "{name}");
         assert_eq!(pass.windows, serial.windows, "{name}");
         assert!(pass.plaintext == serial.plaintext, "{name}");
         assert_eq!(anchors, unlimited, "{name}: anchored again at a limit {limit}");
-        assert!(taken > whole, "{name}: {taken} pieces taken, {whole} chunks at no limit");
+        assert!(taken > whole, "{name}: {taken} pieces taken, {whole} reaches at no limit");
     }
 }
 
 /// **A chain the event count cuts is continued as one the limit cuts**: a
 /// BGZF file of more one-byte members, each of empty fixed blocks, than a
-/// guess may span in a chunk is read off its headers in pieces, each taken,
+/// guess may span in a reach is read off its headers in pieces, each taken,
 /// building the serial pass's index run ahead and on threads — given a few
 /// bytes of room a step, as a member's byte is all the plaintext it holds.
 #[test]
@@ -546,31 +546,31 @@ fn a_chain_the_event_count_cuts_is_continued() {
     let file: Vec<u8> =
         (0..members).flat_map(|i| bgzf_member_of_empty_blocks(4, b'a' + (i % 26) as u8)).collect();
     let serial = forward(&file, 64 * 1024, 1 << 16, 1 << 16).unwrap();
-    let chunk = file.len() as u64 / 3;
+    let reach = file.len() as u64 / 3;
     for driver in [Driver::Ahead, Driver::Threads(4)] {
         let (pass, taken) =
-            parallel(&file, 64 * 1024, chunk, NO_LIMIT, driver, (1 << 16, 64)).unwrap();
+            parallel(&file, 64 * 1024, reach, NO_LIMIT, driver, (1 << 16, 64)).unwrap();
         assert_eq!(pass.index, serial.index, "{driver:?}");
         assert!(pass.plaintext == serial.plaintext, "{driver:?}");
         if let Driver::Ahead = driver {
-            assert!(taken > 2, "{taken} pieces taken over two chunks");
+            assert!(taken > 2, "{taken} pieces taken over two reaches");
         }
     }
 }
 
 /// **A speculation is handed out no further ahead than its caller bounds
-/// it**: `speculation_through` hands out each chunk up to its bound and then nothing,
-/// and the first chunk past the bound is the first a wider one hands out.
+/// it**: `speculation_through` hands out each reach up to its bound and then nothing,
+/// and the first reach past the bound is the first a wider one hands out.
 #[test]
 fn a_speculation_is_handed_out_no_further_than_its_bound() {
     let file = gzip(&payload(1_200_000, 3), 6);
-    let chunk = NonZeroU64::new(8 * 1024).unwrap();
-    assert!(file.len() as u64 > 6 * chunk.get(), "{} bytes", file.len());
+    let reach = NonZeroU64::new(8 * 1024).unwrap();
+    assert!(file.len() as u64 > 6 * reach.get(), "{} bytes", file.len());
     let mut pass =
-        Parallel::new(self::spacing(64 * 1024), chunk, NO_LIMIT, file.len() as u64).unwrap();
+        Parallel::new(self::spacing(64 * 1024), reach, NO_LIMIT, file.len() as u64).unwrap();
     let mut through = |last| {
         std::iter::from_fn(|| pass.speculation_through(last))
-            .map(|t| t.id().chunk())
+            .map(|t| t.id().reach())
             .collect::<Vec<_>>()
     };
     assert_eq!(through(3), [1, 2, 3]);
@@ -578,22 +578,22 @@ fn a_speculation_is_handed_out_no_further_than_its_bound() {
     assert_eq!(through(5), [4, 5]);
 }
 
-/// **A continuation is bounded as the chunk it begins in is**: handed out
-/// ahead of any later chunk's speculation, and not past the bound.
+/// **A continuation is bounded as the reach it begins in is**: handed out
+/// ahead of any later reach's speculation, and not past the bound.
 #[test]
 fn a_continuation_is_handed_out_within_its_bound() {
     let file = gzip(&payload(1_200_000, 3), 6);
-    let chunk = NonZeroU64::new(160 * 1024).unwrap();
+    let reach = NonZeroU64::new(160 * 1024).unwrap();
     let limit = twice_the_largest_block(&file);
-    let mut pass = Parallel::new(spacing(64 * 1024), chunk, limit, file.len() as u64).unwrap();
+    let mut pass = Parallel::new(spacing(64 * 1024), reach, limit, file.len() as u64).unwrap();
     let first = pass.speculation_through(1).unwrap();
     assert_eq!(first.id().continues_from(), None);
     pass.done(run(first, &file, 1 << 20));
     let from = pass.to_continue.keys().next().copied().expect("a guess the limit cut");
-    assert_eq!(from / (8 * chunk.get()), 1, "cut inside its chunk");
+    assert_eq!(from / (8 * reach.get()), 1, "cut inside its reach");
     assert!(pass.speculation_through(0).is_none());
     let next = pass.speculation_through(1).unwrap();
-    assert_eq!((next.id().chunk(), next.id().continues_from()), (1, Some(from)));
+    assert_eq!((next.id().reach(), next.id().continues_from()), (1, Some(from)));
     assert!(pass.wants(next.id()));
 }
 
@@ -603,13 +603,13 @@ fn a_continuation_is_handed_out_within_its_bound() {
 /// is handed out, one is handed out at the member's start and at most one
 /// more past each block start the frontier crosses, the frontier decoding
 /// the rest as the serial pass does. A level-6 file run so is speculated on
-/// at nearly every chunk.
+/// at nearly every reach.
 #[test]
 fn a_member_ending_no_block_is_speculated_on_until_one_finds_nothing() {
-    let chunk = NonZeroU64::new(16 * 1024).unwrap();
+    let reach = NonZeroU64::new(16 * 1024).unwrap();
     let speculated = |file: &[u8]| {
         let mut pass =
-            Parallel::new(spacing(64 * 1024), chunk, NO_LIMIT, file.len() as u64).unwrap();
+            Parallel::new(spacing(64 * 1024), reach, NO_LIMIT, file.len() as u64).unwrap();
         let (mut buf, mut plaintext, mut handed) = (vec![0u8; 4096], Vec::new(), 0);
         loop {
             while let Some(task) = pass.task() {
@@ -626,17 +626,17 @@ fn a_member_ending_no_block_is_speculated_on_until_one_finds_nothing() {
         (handed, plaintext, pass.finish().unwrap())
     };
     let file = gzip(&payload(1_200_000, 3), 1);
-    let chunks = file.len() as u64 / chunk.get();
+    let reaches = file.len() as u64 / reach.get();
     let truth = crate::test_support::truth(&file);
-    let blocks = truth.events.iter().filter(|(_, e)| matches!(e, ChunkEvent::Block { .. })).count();
-    assert!(blocks <= 2 && chunks > 40, "{blocks} blocks over {chunks} chunks");
+    let blocks = truth.events.iter().filter(|(_, e)| matches!(e, ReachEvent::Block { .. })).count();
+    assert!(blocks <= 2 && reaches > 40, "{blocks} blocks over {reaches} reaches");
     let serial = forward(&file, 64 * 1024, 1 << 16, 1 << 16).unwrap();
     let (handed, plaintext, index) = speculated(&file);
     assert!(handed <= 1 + blocks, "{handed} speculations, {blocks} block starts crossed");
     assert!(plaintext == serial.plaintext);
     assert_eq!(index, serial.index);
     let (handed, ..) = speculated(&gzip(&payload(1_200_000, 3), 6));
-    assert!(handed as u64 > chunks / 4, "{handed} speculations on a level-6 file");
+    assert!(handed as u64 > reaches / 4, "{handed} speculations on a level-6 file");
 }
 
 /// **The pause lasts until the frontier next crosses a block start, and no
@@ -646,12 +646,12 @@ fn a_member_ending_no_block_is_speculated_on_until_one_finds_nothing() {
 #[test]
 fn a_speculation_finding_nothing_pauses_speculation_until_the_next_block_start() {
     let file = gzip(&payload(1_200_000, 3), 6);
-    let chunk = NonZeroU64::new(16 * 1024).unwrap();
-    let mut pass = Parallel::new(spacing(64 * 1024), chunk, NO_LIMIT, file.len() as u64).unwrap();
+    let reach = NonZeroU64::new(16 * 1024).unwrap();
+    let mut pass = Parallel::new(spacing(64 * 1024), reach, NO_LIMIT, file.len() as u64).unwrap();
     let first = pass.task().unwrap();
     let mut done = run(first, &file, 1 << 20);
     let Finished::Speculated(result) = &mut done.0 else { unreachable!("a speculation") };
-    assert!(result.found.take().is_some(), "a level-6 chunk holds a block start");
+    assert!(result.found.take().is_some(), "a level-6 reach holds a block start");
     let stood = pass.at;
     pass.done(done);
     let mut buf = vec![0u8; 256];
@@ -664,7 +664,7 @@ fn a_speculation_finding_nothing_pauses_speculation_until_the_next_block_start()
 }
 
 /// **A decode begun with a history the frontier contradicts is never taken**:
-/// a guess whose history at its stop is wrong gives the next chunk's decode a
+/// a guess whose history at its stop is wrong gives the next reach's decode a
 /// wrong window, and the plaintext it decodes from there is dropped, those
 /// bytes decoded again by the engine from the frontier's own.
 #[test]
@@ -672,15 +672,15 @@ fn a_decode_the_frontier_contradicts_is_decoded_again() {
     let file = gzip(&payload(1_500_000, 19), 6);
     let serial = forward(&file, 64 * 1024, 1 << 16, 1 << 16).unwrap();
     let pass = |tamper: Tamper| {
-        let chunk = NonZeroU64::new(16 * 1024).unwrap();
-        let pass = Parallel::new(spacing(64 * 1024), chunk, NO_LIMIT, file.len() as u64)?;
+        let reach = NonZeroU64::new(16 * 1024).unwrap();
+        let pass = Parallel::new(spacing(64 * 1024), reach, NO_LIMIT, file.len() as u64)?;
         drive_parallel(pass, &file, Driver::Ahead, (1 << 16, 1 << 16), Vec::new(), tamper)
     };
     let (_, whole) = pass(&|_| {}).unwrap();
     let tampered = std::sync::atomic::AtomicU64::new(0);
-    let wrong = |done: &mut ChunkDone| {
+    let wrong = |done: &mut ReachDone| {
         if let Finished::Speculated(result) = &mut done.0
-            && result.chunk % 3 == 1
+            && result.reach % 3 == 1
             && let Some(guess) = &mut result.found
             && let Some(byte) = guess.end.iter_mut().rev().find(|v| **v < 256)
         {
@@ -700,12 +700,12 @@ fn a_decode_the_frontier_contradicts_is_decoded_again() {
 /// back to the pass once it has done with it and is lent the next decode
 /// handed out, so a caller holding at most two tasks at once has the pass
 /// make no more than three — those two and the one the frontier serves —
-/// over a file of many chunks, the rest kept spare.
+/// over a file of many reaches, the rest kept spare.
 #[test]
 fn a_decode_s_plaintext_buffer_is_lent_the_next() {
     let file = gzip(&payload(1_200_000, 3), 6);
-    let chunk = NonZeroU64::new(16 * 1024).unwrap();
-    let pass = Parallel::new(spacing(64 * 1024), chunk, NO_LIMIT, file.len() as u64).unwrap();
+    let reach = NonZeroU64::new(16 * 1024).unwrap();
+    let pass = Parallel::new(spacing(64 * 1024), reach, NO_LIMIT, file.len() as u64).unwrap();
     let mut made = None;
     let buffers = |pass: &Parallel| made = Some(pass.chain.buffers());
     let (taken, _) = drive_buffers(pass, &file, buffers);
@@ -723,7 +723,7 @@ fn drive_buffers(
     mut at_end: impl FnMut(&Parallel),
 ) -> (u64, Index) {
     let mut buf = vec![0u8; 1 << 16];
-    let mut handed: BTreeMap<TaskId, ChunkTask> = BTreeMap::new();
+    let mut handed: BTreeMap<TaskId, ReachTask> = BTreeMap::new();
     loop {
         handed.retain(|&id, _| pass.wants(id));
         while handed.len() < 2
@@ -758,9 +758,9 @@ fn a_pass_fed_a_few_bytes_at_a_time_reads_every_file_whole() {
     for (name, file) in files() {
         let serial = forward(&file, 64 * 1024, 1 << 20, 1 << 20).unwrap();
         for input in [1, 3] {
-            let (chunk, buffers) = (32 * 1024, (input, 1 << 16));
+            let (reach, buffers) = (32 * 1024, (input, 1 << 16));
             let (pass, _) =
-                parallel(&file, 64 * 1024, chunk, NO_LIMIT, Driver::Lazily(2), buffers).unwrap();
+                parallel(&file, 64 * 1024, reach, NO_LIMIT, Driver::Lazily(2), buffers).unwrap();
             assert_eq!(pass.index, serial.index, "{name}, {input} at a time");
             assert!(pass.plaintext == serial.plaintext, "{name}, {input} at a time");
         }
@@ -800,11 +800,11 @@ fn a_resumed_pass_builds_the_uninterrupted_index() {
             .unwrap();
             let last = first.index.checkpoints().len() - 1;
             let at = first.index.checkpoints()[last];
-            let chunk = NonZeroU64::new(24 * 1024).unwrap();
+            let reach = NonZeroU64::new(24 * 1024).unwrap();
             let resumed = Parallel::resume(
                 &first.index,
                 &first.windows[last],
-                chunk,
+                reach,
                 1 << 20,
                 file.len() as u64,
             )
@@ -875,7 +875,7 @@ fn damage_is_refused_as_the_serial_pass_refuses_it() {
 }
 
 /// **A BGZF file's damage is refused as the serial pass refuses it**, its
-/// chunks read off their members' headers: a member's CRC-32 or `ISIZE` wrong
+/// reaches read off their members' headers: a member's CRC-32 or `ISIZE` wrong
 /// or its deflate data damaged is refused by the same error, and one stating
 /// its own length wrong, which no decode reads, builds the same index.
 #[test]
@@ -894,10 +894,10 @@ fn bgzf_damage_is_refused_as_the_serial_pass_refuses_it() {
         damaged[byte] ^= bit;
         let serial = forward(&damaged, 64 * 1024, 4096, 4096);
         assert_eq!(serial.is_ok(), what == "length", "{what}: {:?}", serial.as_ref().err());
-        for chunk in [16 * 1024, 64 * 1024] {
+        for reach in [16 * 1024, 64 * 1024] {
             for driver in [Driver::Ahead, Driver::Threads(3)] {
-                let what = format!("{what}, chunk {chunk}, {driver:?}");
-                let result = parallel(&damaged, 64 * 1024, chunk, NO_LIMIT, driver, (4096, 4096));
+                let what = format!("{what}, reach {reach}, {driver:?}");
+                let result = parallel(&damaged, 64 * 1024, reach, NO_LIMIT, driver, (4096, 4096));
                 match (&serial, result) {
                     (Err(serial), Err(parallel)) => assert_eq!(&parallel, serial, "{what}"),
                     (Ok(serial), Ok((parallel, _))) => {
@@ -933,7 +933,7 @@ fn a_zlib_stream_s_index_is_not_resumed() {
     let file = zlib(&payload(50_000, 137), 6);
     let pass = Forward::new(Framing::Zlib, spacing(64 * 1024)).unwrap();
     let first = drive(pass, &file, 4096, 4096, Vec::new(), Some(1)).unwrap();
-    let chunk = NonZeroU64::new(4096).unwrap();
-    let resumed = Parallel::resume(&first.index, &[], chunk, 1 << 20, file.len() as u64);
+    let reach = NonZeroU64::new(4096).unwrap();
+    let resumed = Parallel::resume(&first.index, &[], reach, 1 << 20, file.len() as u64);
     assert!(matches!(resumed.err(), Some(Error::InvalidIndex { .. })));
 }

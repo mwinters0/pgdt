@@ -2,9 +2,9 @@
 //! fetched a piece at a time, each piece once, and held for the frontier and
 //! the tasks ahead of it until the frontier has passed it.
 //!
-//! **Each piece is fetched once.** A task ahead may read its chunk more than
-//! once — gzip's speculation reads it, the engine's decode of the chunk reads
-//! it again (`pgdt_gzip_seek::ChunkTask::wants`) — and the frontier reads
+//! **Each piece is fetched once.** A task ahead may read its reach more than
+//! once — gzip's speculation reads it, the engine's decode of the reach reads
+//! it again (`pgdt_gzip_seek::ReachTask::wants`) — and the frontier reads
 //! every byte no decode it took covers; over a transport each of those reads
 //! would be a ranged GET of its own. Here each is a slice of
 //! the piece the first of them fetched, a second reader of a piece in flight
@@ -16,8 +16,8 @@
 //! no further use, and a task asking for one past the room is refused, so it
 //! hands back nothing and the frontier meets those bytes itself; the frontier
 //! is never refused. Speculations are handed out no further than the room
-//! reaches ([`Download::last_chunk`]), so short of the hand-over a task is
-//! refused only where the frontier has passed its piece, where its chunk's
+//! goes ([`Download::last_reach`]), so short of the hand-over a task is
+//! refused only where the frontier has passed its piece, where its reach's
 //! speculation runs past the piece after it, or after the room has narrowed: by a `complete_reads` (`KD138`), or a read made under a lower
 //! parallelism than the task was handed out under.
 
@@ -35,7 +35,7 @@ use crate::source::ByteRangeSource;
 /// The fetched object's pieces, fetched once each through the transport.
 pub(crate) struct Download {
     raw: Arc<dyn ByteRangeSource>,
-    /// A piece's length: the chunk length where a pass has chunks, so each is
+    /// A piece's length: the reach length where a pass has reaches, so each is
     /// one piece, and the input chunk for a frame's pass, the file its one.
     piece: u64,
     stored_size: u64,
@@ -75,9 +75,9 @@ impl Download {
         self.lock().room = pieces.max(2);
     }
 
-    /// The last chunk a speculation may be handed out on: one whose next
-    /// chunk's piece, where its search stops, is still inside the room.
-    pub(crate) fn last_chunk(&self) -> u64 {
+    /// The last reach a speculation may be handed out on: one whose next
+    /// reach's piece, where its search stops, is still inside the room.
+    pub(crate) fn last_reach(&self) -> u64 {
         let held = self.lock();
         held.base.saturating_add(held.room).saturating_sub(2)
     }

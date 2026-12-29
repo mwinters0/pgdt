@@ -26,14 +26,14 @@ GZIP_WINDOW_BYTES = 32 * 1024
 
 #: The compressed layer's `INPUT_CHUNK` (`source/compressed/codec.rs`), mirrored:
 #: the compressed input a decode pulls through at a time, and what a local
-#: task reads its chunk in.
+#: task reads its reach in.
 GZIP_INPUT_CHUNK = 1 << 20
 
-#: `first_pass/ahead.rs`'s `CHUNK_BYTES`, mirrored: how many compressed bytes
-#: a first pass cuts a chunk at (`Chunking::SHIPPED`), rapidgzip's length
+#: `first_pass/ahead.rs`'s `REACH_BYTES`, mirrored: how many compressed bytes
+#: a first pass cuts a reach at (`Reaches::SHIPPED`), rapidgzip's length
 #: (`docs/design/decisions.md`, "D121"). **Not `GZIP_INPUT_CHUNK`**: a task's
-#: charge and a file's chunk count read this, a decode's input buffer that.
-GZIP_CHUNK = 4 << 20
+#: charge and a file's reach count read this, a decode's input buffer that.
+GZIP_REACH = 4 << 20
 
 #: `pgdt_gzip_seek::SPECULATION_LIMIT`, mirrored: twice the largest block zlib ends,
 #: `lit_bufsize - 1` symbols of at most 258 bytes at its largest `memLevel` —
@@ -49,13 +49,13 @@ GZIP_DECODES_A_TASK = 2
 GZIP_GUESSES_A_TASK = 5
 
 #: `pgdt-gzip-seek`'s `EVENTS_A_GUESS` (`speculate.rs`), mirrored: the most events a
-#: guess spans before a bound cuts it, which bounds what a chunk's decode
+#: guess spans before a bound cuts it, which bounds what a reach's decode
 #: records (`gzip_decode_bytes`).
 GZIP_EVENTS_A_GUESS = 16 * (GZIP_SPECULATION_LIMIT // ((1 << (8 + 6)) - 1))
 
-#: The bytes of one event and one piece a chunk's decode records
+#: The bytes of one event and one piece a reach's decode records
 #: (`size_of::<(u64, Event)>()` and `size_of::<(u64, u64, u32)>()` in
-#: `pgdt-gzip-seek`'s `chunk.rs`), mirrored.
+#: `pgdt-gzip-seek`'s `reach.rs`), mirrored.
 GZIP_EVENT_BYTES = 24
 
 GZIP_PIECE_BYTES = 24
@@ -75,7 +75,7 @@ GZIP_INPUT_PAD = 8
 GZIP_ROOM_PAST_LIMIT = 258 + 32
 
 #: `pgdt-gzip-seek`'s `CHAIN_PAST` (`speculate.rs`), mirrored: the most a BGZF chain
-#: read holds past its chunk, a member as long as a `BSIZE` states and a header.
+#: read holds past its reach, a member as long as a `BSIZE` states and a header.
 GZIP_CHAIN_PAST = (1 << 16) + 18
 
 #: What a pallet decode of one gzip file holds beside its output and its input
@@ -98,26 +98,26 @@ def gzip_pass_bytes() -> int:
     return 2 * decode + GZIP_SKIP_SCRATCH
 
 
-def gzip_speculation_bytes(chunk: int, feed: int) -> int:
-    """The most one running speculation holds: its input, from its chunk to
+def gzip_speculation_bytes(reach: int, feed: int) -> int:
+    """The most one running speculation holds: its input, from its reach to
     the limit's worth past it, a block's header and a feed; its two sinks at
     their rooms, the marked one two bytes a value; the guess it hands back;
     and its state.
 
-    `pgdt_gzip_seek::ChunkTask::speculation_bytes` (`speculate.rs`, `most_held`),
+    `pgdt_gzip_seek::ReachTask::speculation_bytes` (`speculate.rs`, `most_held`),
     mirrored."""
     limit = GZIP_SPECULATION_LIMIT
     past = max(limit, GZIP_CHAIN_PAST)
-    held = chunk + past + GZIP_LONGEST_HEADER + feed + GZIP_INPUT_PAD
+    held = reach + past + GZIP_LONGEST_HEADER + feed + GZIP_INPUT_PAD
     sinks = 3 * (limit + GZIP_ROOM_PAST_LIMIT)
     return held + sinks + 2 * GZIP_WINDOW_BYTES + GZIP_TASK_STATE_BYTES
 
 
 def gzip_decode_bytes() -> int:
-    """The most one chunk's decode holds, handed out or done: its window, its
+    """The most one reach's decode holds, handed out or done: its window, its
     plaintext and a byte, its events and pieces, its engine and its state.
 
-    `pgdt_gzip_seek::ChunkTask::decode_bytes` (`chunk.rs`, `most_held`), mirrored."""
+    `pgdt_gzip_seek::ReachTask::decode_bytes` (`reach.rs`, `most_held`), mirrored."""
     guessed = GZIP_EVENTS_A_GUESS + 3
     events = (2 * guessed + 1) * GZIP_EVENT_BYTES
     pieces = guessed * GZIP_PIECE_BYTES
@@ -125,24 +125,24 @@ def gzip_decode_bytes() -> int:
     return buffers + GZIP_DECODER_BYTES + GZIP_TASK_STATE_BYTES
 
 
-def gzip_task_bytes(chunk: int = GZIP_CHUNK) -> int:
+def gzip_task_bytes(reach: int = GZIP_REACH) -> int:
     """What one task ahead of a first pass's frontier is charged: a running
-    speculation, fed a read of `INPUT_CHUNK` or a chunk where that is longer;
+    speculation, fed a read of `INPUT_CHUNK` or a reach where that is longer;
     `DECODES_A_TASK` decodes held for the frontier; `GUESSES_A_TASK` guesses,
     each with the window of a decode queued behind it; and its read buffer.
     No decode's plaintext buffer is freed while the pass runs, the pass
     keeping each for the next decode (D124).
 
-    `Chunking::task_bytes` at `Chunking::SHIPPED` (`first_pass/ahead.rs`),
-    mirrored, or at a `chunk` a measured leg cuts in its place
-    (`GZPASS_CHUNK_BYTES`). **All of it but a few chunks' worth is six
-    speculation limits** — a speculation's input past its chunk and its two
+    `Reaches::task_bytes` at `Reaches::SHIPPED` (`first_pass/ahead.rs`),
+    mirrored, or at a `reach` a measured leg cuts in its place
+    (`GZPASS_REACH_BYTES`). **All of it but a few reaches' worth is six
+    speculation limits** — a speculation's input past its reach and its two
     sinks four, and two decodes held — which is why this figure is
     what prices that constant: no leg varies it, and a first-pass
     cell's remainder is read against a charge it dominates
     (`docs/design/decisions.md`, "D124")."""
-    feed = max(chunk, GZIP_INPUT_CHUNK)
-    running = max(gzip_speculation_bytes(chunk, feed), gzip_decode_bytes())
+    feed = max(reach, GZIP_INPUT_CHUNK)
+    running = max(gzip_speculation_bytes(reach, feed), gzip_decode_bytes())
     decodes, guesses = GZIP_DECODES_A_TASK, GZIP_GUESSES_A_TASK
     held = decodes * gzip_decode_bytes() + guesses * 3 * GZIP_WINDOW_BYTES
     return running + held + GZIP_INPUT_CHUNK
@@ -151,15 +151,15 @@ def gzip_task_bytes(chunk: int = GZIP_CHUNK) -> int:
 def gzip_first_pass_charge(jobs: int, stored_size: int) -> int:
     """What the budget rule charges `jobs` workers of a single member's first
     pass over a `stored_size`-byte file: each the larger of the pass's own
-    charge and a task's, on a file of more than one chunk, where a task can
+    charge and a task's, on a file of more than one reach, where a task can
     run at all, and the pass's alone otherwise. **No pool**: a first pass
     retains no parcel, its index being the by-product.
 
     `FirstPass::default_worker_memory`, mirrored — a local file, so no
     download is added. Charged at one worker too, though a serial pass runs no
     task: the charge is per worker whatever runs on it."""
-    chunks = max(1, -(-stored_size // GZIP_CHUNK))
-    per_worker = max(gzip_pass_bytes(), gzip_task_bytes()) if chunks > 1 else gzip_pass_bytes()
+    reaches = max(1, -(-stored_size // GZIP_REACH))
+    per_worker = max(gzip_pass_bytes(), gzip_task_bytes()) if reaches > 1 else gzip_pass_bytes()
     return jobs * per_worker
 
 

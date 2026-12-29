@@ -4746,7 +4746,7 @@ because an operator who sets `--memory` by hand needs it.
 | 4 | **207.74 MiB** (196.51–209.92) · +146.95 MiB | **218.95 MiB** (214.36–219.81) · +157.35 MiB | **239.85 MiB** (220.28–241.11) · +133.23 MiB | **193.39 MiB** (191.19–194.79) · +85.35 MiB | **213.12 MiB** (212.88–214.84) · +136.90 MiB | **365.26 MiB** (364.86–376.80) · +144.21 MiB |
 | 24 | **1033.66 MiB** (1028.49–1044.95) · +972.87 MiB | **1035.67 MiB** (1032.03–1051.16) · +974.07 MiB | **1299.80 MiB** (1296.22–1314.32) · +1193.18 MiB | **1272.12 MiB** (1269.81–1286.03) · +1164.08 MiB | **921.39 MiB** (894.43–926.00) · +845.17 MiB | **1119.03 MiB** (1117.88–1141.82) · +897.98 MiB |
 
-Each cell is peak resident set, and the change from that leg's own one-job row. Every row states `--memory 4697620480`, as `gzip-first-pass`'s do, in a 6g container, an apparatus departure from the register's 2g, which the stated allowance alone outgrows; every count is one the allowance affords, which each run itself states. **A single member's `parse` is its first pass**: no cache precedes it, so it inflates the file while it builds the index, its inflate run ahead on the workers the count affords at a task's charge. **A gathering leg** is that pass stating `--statistics-level data --row-group-size 1048576`, as a default `parse` gathers, where every other leg gathers none. **The BGZF file's is a parcel path**: walked at open, it is read in whole parcels by every reader, as an `.xz` file is. **The indexed leg is the first leg's file read again by its finished index**: a strict `parse` over the complete cache an untimed metadata-level `parse` wrote in the same container, every parcel re-read through the parcel cache. The first and the BGZF leg are `control` at `pg_dump`'s level 6, through one zlib; **the limit leg** is `control`'s rows repeated in runs, deflated the same way, so it packs past the ratio at which a chunk inflates to the speculation limit and fills the plaintext terms of a task's charge (`generate_repeated_rows.py`).
+Each cell is peak resident set, and the change from that leg's own one-job row. Every row states `--memory 4697620480`, as `gzip-first-pass`'s do, in a 6g container, an apparatus departure from the register's 2g, which the stated allowance alone outgrows; every count is one the allowance affords, which each run itself states. **A single member's `parse` is its first pass**: no cache precedes it, so it inflates the file while it builds the index, its inflate run ahead on the workers the count affords at a task's charge. **A gathering leg** is that pass stating `--statistics-level data --row-group-size 1048576`, as a default `parse` gathers, where every other leg gathers none. **The BGZF file's is a parcel path**: walked at open, it is read in whole parcels by every reader, as an `.xz` file is. **The indexed leg is the first leg's file read again by its finished index**: a strict `parse` over the complete cache an untimed metadata-level `parse` wrote in the same container, every parcel re-read through the parcel cache. The first and the BGZF leg are `control` at `pg_dump`'s level 6, through one zlib; **the limit leg** is `control`'s rows repeated in runs, deflated the same way, so it packs past the ratio at which a reach inflates to the speculation limit and fills the plaintext terms of a task's charge (`generate_repeated_rows.py`).
 
 - single member, first pass: `control_gz`, 754.7 MiB compressed
 - single member at the limit, first pass: `repeated_gz`, 127.8 MiB compressed, 24.03 : 1 against the 3.00 GiB it was generated from
@@ -4794,7 +4794,7 @@ Each cell is peak resident set, and the change from that leg's own one-job row. 
 
 The `bound` band is the one a sitting discharges itself, and each cell above is in a band it is not: `over-bill`, where an over-bill is bytes the rule charged that nothing holds, so it admitted fewer readers than the allocation afforded. The table publishes all the same: a refutation is a reading of the library, and only a killed leg keeps a figure out of the document.
 
-**What each added worker held, against what it was charged**, the secant between `--jobs 4` and `--jobs 24` over the worst reps: two counts, so a difference the axis measured and not a fit. On a first-pass leg it is what a task ahead holds against `Chunking::task_bytes`, which prices the speculation limit no leg varies, and on the limit leg a worker held past it is an under-bill; on the parcel-path legs, a reader's charge and the parcel its pool grows by above `POOL_DEPTH`:
+**What each added worker held, against what it was charged**, the secant between `--jobs 4` and `--jobs 24` over the worst reps: two counts, so a difference the axis measured and not a fit. On a first-pass leg it is what a task ahead holds against `Reaches::task_bytes`, which prices the speculation limit no leg varies, and on the limit leg a worker held past it is an under-bill; on the parcel-path legs, a reader's charge and the parcel its pool grows by above `POOL_DEPTH`:
 
 | Leg | Held a worker, `--jobs 4` → `24` | Charged a worker | Against the charge |
 |---|---|---|---|
@@ -4871,7 +4871,7 @@ Per-rep readings (peak RSS):
 Apparatus over every run in this table: CPU stall ≤1.05%, I/O stall ≤53.00%, machine ≤33% busy, steal ≤0.00%, busiest core ≥3.61 GHz, ≤71°C.
 
 **`MEMORY_UNPOOLED_BOUND` holds for gzip on every leg, at the shipped 4 MiB
-chunk** ([`decisions.md`](decisions.md), "D121"). That was the hypothesis
+reach** ([`decisions.md`](decisions.md), "D121"). That was the hypothesis
 under test, and `measurement.figures.gzip_resident.run_gzip_resident`'s docstring names what would have
 falsified it. No cell's remainder is past the bound. The worst is 138.1 MiB, the
 limit leg's gathering pass at one job, whose statistics the bill leaves out
@@ -4891,16 +4891,16 @@ its statistics included. That too is unattributed; a heaptrack pair of the two
 at 24 jobs would name it.
 
 **A task's charge is a bound on the limit leg, the falsifier aimed at it.**
-That leg's chunks inflate past `SPECULATION_LIMIT`, so every plaintext term of
-`Chunking::task_bytes` can fill. Each added worker between 4 and 24 held
+That leg's reaches inflate past `SPECULATION_LIMIT`, so every plaintext term of
+`Reaches::task_bytes` can fill. Each added worker between 4 and 24 held
 41.6 MiB against the 108.8 MiB charged, and its `system` twin 38.1 MiB. No
 under-bill appeared.
 
-**At the shipped chunk, `control_gz` fills a task as the limit leg does.**
+**At the shipped reach, `control_gz` fills a task as the limit leg does.**
 Each added worker on it held 41.8 MiB, and its `system` twin 34.6 MiB. That
-is what the chunk and the file's ratio give: `SPECULATION_LIMIT` is
-16,907,772 bytes, and a 4 MiB chunk of a 4.07 : 1 file inflates to about
-that, where a 1 MiB chunk filled a quarter of it. So `control_gz`'s upper
+is what the reach and the file's ratio give: `SPECULATION_LIMIT` is
+16,907,772 bytes, and a 4 MiB reach of a 4.07 : 1 file inflates to about
+that, where a 1 MiB reach filled a quarter of it. So `control_gz`'s upper
 rows hold about what the limit leg's do, and both stay within the charge.
 
 **Both parcel legs' secants are past a reader's charge, unattributed.** Each
@@ -4908,7 +4908,7 @@ reader between 4 and 24 held 3.5 MiB (BGZF) and 4.3 MiB (the indexed member)
 more than the reader and its pool's parcel are charged, so the unnamed remainder
 grows with the count, to 134.6 and 102.9 MiB at twenty-four. Nothing here names
 those bytes; a heaptrack pair of either leg at 24 and 4 jobs would. The parcel
-path's charge does not depend on the first pass's chunk.
+path's charge does not depend on the first pass's reach.
 
 **The one-job cells gathering nothing peak in a parcel-path slot after the pass hands over.** A
 heaptrack recording of the one-job leg
@@ -4944,9 +4944,9 @@ under a third of `control_gz`'s. Nothing here attributes the flat curve.
 | `12` *(physical)* | **0.916 s** (0.864–0.935) · ~3517 MB/s · 3.27× serial | **0.880 s** (0.857–0.936) · ~3660 MB/s · 3.36× serial | **0.882 s** (0.853–0.962) · ~3652 MB/s · 3.24× serial | **7.36 s** (7.19–10.83) · ~438 MB/s · 1.00× serial |
 | `23` *(logical less one)* | **0.915 s** (0.907–0.935) · ~3520 MB/s · 3.27× serial | **0.912 s** (0.898–0.954) · ~3532 MB/s · 3.24× serial | **0.901 s** (0.891–0.909) · ~3575 MB/s · 3.17× serial | **7.45 s** (7.21–7.81) · ~432 MB/s · 0.98× serial |
 | `24` *(logical)* | **0.934 s** (0.918–0.944) · ~3449 MB/s · 3.20× serial | **0.933 s** (0.911–0.978) · ~3453 MB/s · 3.17× serial | **0.909 s** (0.889–0.918) · ~3544 MB/s · 3.14× serial | **7.54 s** (7.38–7.75) · ~427 MB/s · 0.97× serial |
-| `12`, 1 MiB chunks | **0.975 s** (0.931–1.005) · ~3304 MB/s · 3.07× serial | **0.976 s** (0.915–0.997) · ~3300 MB/s · 3.03× serial | **0.967 s** (0.929–1.009) · ~3331 MB/s · 2.95× serial | **7.36 s** (7.12–7.63) · ~438 MB/s · 0.99× serial |
+| `12`, 1 MiB reaches | **0.975 s** (0.931–1.005) · ~3304 MB/s · 3.07× serial | **0.976 s** (0.915–0.997) · ~3300 MB/s · 3.03× serial | **0.967 s** (0.929–1.009) · ~3331 MB/s · 2.95× serial | **7.36 s** (7.12–7.63) · ~438 MB/s · 0.99× serial |
 
-Each cell is wall clock, the rate it implies per byte of `control`'s plaintext, and a count's rate as a multiple of the same file's serial pass. Every leg is `pgdt parse` stating `--jobs` and `--memory 4697620480`, the allowance affording every row its count at a task's charge, which each run's `scan started` line confirms, in a 6g container, an apparatus departure from the register's 2g, which the stated allowance alone outgrows; a gzip leg's is its first pass, no cache preceding it, and its started line names the workers it may run. `--jobs` counts the frontier and not the scan's thread. Each writer's file is its own sweep, with the plain `parse` of `control` read in it, the floor a first pass falls toward. The 1 MiB row is a build of its own, the shipped build but for the chunk (`pgdt --version` names it), so its layout differs too.
+Each cell is wall clock, the rate it implies per byte of `control`'s plaintext, and a count's rate as a multiple of the same file's serial pass. Every leg is `pgdt parse` stating `--jobs` and `--memory 4697620480`, the allowance affording every row its count at a task's charge, which each run's `scan started` line confirms, in a 6g container, an apparatus departure from the register's 2g, which the stated allowance alone outgrows; a gzip leg's is its first pass, no cache preceding it, and its started line names the workers it may run. `--jobs` counts the frontier and not the scan's thread. Each writer's file is its own sweep, with the plain `parse` of `control` read in it, the floor a first pass falls toward. The 1 MiB row is a build of its own, the shipped build but for the reach (`pgdt --version` names it), so its layout differs too.
 
 - zlib 1.3.1, level 6: `control_gz`, 754.7 MiB compressed, 4.07 : 1 — `pg_dump -Z` over stock zlib
 - zlib-ng-compat 2.3.3-3.fc44, level 6: `control_gz_ng`, 748.0 MiB compressed, 4.11 : 1 — `pg_dump -Z` on Fedora 44, whose zlib is zlib-ng's compatibility build
@@ -4955,14 +4955,14 @@ Each cell is wall clock, the rate it implies per byte of `control`'s plaintext, 
 
 **Paired by rep.** Every leg of a sweep runs in each rep, the order reversed in the second half, so a count is read against another rep by rep. The first column is the `12`-job pass's median over the floor's in its sweep, how far the pass is from the scan it falls toward. Each other cell says whether its first leg beats the second — faster in at least 6 of 7 pairs, by a median paired difference over 3% of its own median — is beaten, or is level, in how many pairs it was faster, and the median paired difference in seconds and as a share of the faster leg's median, negative where the first is faster. A file's outcome is read off its serial, physical, logical-less-one and logical counts (`gzpass_outcome`):
 
-| Writer | `12` over the floor | `12` against serial | `24` against `12` | `23` against `12` | `23` against `24` | 1 MiB against 4 MiB chunks, `12` | Outcome |
+| Writer | `12` over the floor | `12` against serial | `24` against `12` | `23` against `12` | `23` against `24` | 1 MiB against 4 MiB reaches, `12` | Outcome |
 |---|---|---|---|---|---|---|---|
 | zlib 1.3.1, level 6 | 2.15× | **beats** · faster in 7/7 · -2.057 s, -224.6% | level · faster in 2/7 · +0.016 s, +1.7% | level · faster in 2/7 · +0.003 s, +0.3% | level · faster in 6/7 · -0.012 s, -1.3% | beaten · faster in 1/7 · +0.063 s, +6.9% | **level** |
 | zlib-ng-compat 2.3.3-3.fc44, level 6 | 2.06× | **beats** · faster in 7/7 · -2.075 s, -235.8% | beaten · faster in 0/7 · +0.040 s, +4.5% | beaten · faster in 0/7 · +0.032 s, +3.6% | level · faster in 7/7 · -0.013 s, -1.4% | beaten · faster in 0/7 · +0.073 s, +8.3% | **shared** |
 | GNU gzip 1.15, level 6 | 2.09× | **beats** · faster in 7/7 · -1.931 s, -218.9% | level · faster in 3/7 · +0.028 s, +3.2% | level · faster in 2/7 · +0.024 s, +2.7% | level · faster in 5/7 · -0.006 s, -0.7% | beaten · faster in 1/7 · +0.066 s, +7.5% | **level** |
 | zlib-ng 2.2.5, level 1 | 17.35× | level · faster in 2/7 · +0.011 s, +0.2% | level · faster in 2/7 · +0.093 s, +1.3% | level · faster in 3/7 · +0.097 s, +1.3% | level · faster in 4/7 · -0.049 s, -0.7% | level · faster in 4/7 · -0.144 s, -2.0% | **no lift** |
 
-**The physical cap holds**: no upper count beats the physical count on a file either lifts, and the files the physical count lifts read zlib 1.3.1, level 6: level; zlib-ng-compat 2.3.3-3.fc44, level 6: shared; GNU gzip 1.15, level 6: level. **The shipped chunk stands**: the 1 MiB chunk beats the shipped 4 MiB on 0 of the 3 level-6 writers' files and is beaten on zlib 1.3.1, level 6, zlib-ng-compat 2.3.3-3.fc44, level 6, GNU gzip 1.15, level 6, where replacing it asks 2 and none.
+**The physical cap holds**: no upper count beats the physical count on a file either lifts, and the files the physical count lifts read zlib 1.3.1, level 6: level; zlib-ng-compat 2.3.3-3.fc44, level 6: shared; GNU gzip 1.15, level 6: level. **The shipped reach stands**: the 1 MiB reach beats the shipped 4 MiB on 0 of the 3 level-6 writers' files and is beaten on zlib 1.3.1, level 6, zlib-ng-compat 2.3.3-3.fc44, level 6, GNU gzip 1.15, level 6, where replacing it asks 2 and none.
 
 Per-rep readings (s):
 - plain `parse`, the scan's floor, beside zlib 1.3.1, level 6: 0.424, 0.430, 0.427, 0.426, 0.421, 0.431, 0.427
@@ -4971,28 +4971,28 @@ Per-rep readings (s):
 - zlib 1.3.1, level 6, 12j: 0.921, 0.935, 0.910, 0.904, 0.864, 0.916, 0.933
 - zlib 1.3.1, level 6, 23j: 0.928, 0.915, 0.930, 0.907, 0.914, 0.909, 0.935
 - zlib 1.3.1, level 6, 24j: 0.937, 0.934, 0.944, 0.919, 0.918, 0.934, 0.920
-- zlib 1.3.1, level 6, 1 MiB chunks, 12j: 0.984, 1.005, 0.982, 0.966, 0.975, 0.957, 0.931
+- zlib 1.3.1, level 6, 1 MiB reaches, 12j: 0.984, 1.005, 0.982, 0.966, 0.975, 0.957, 0.931
 - plain `parse`, the scan's floor, beside zlib-ng-compat 2.3.3-3.fc44, level 6: 0.422, 0.429, 0.423, 0.427, 0.436, 0.481, 0.426
 - zlib-ng-compat 2.3.3-3.fc44, level 6, 1j: 2.96, 2.99, 2.91, 2.90, 3.01, 2.96, 2.96
 - zlib-ng-compat 2.3.3-3.fc44, level 6, 4j: 2.07, 2.07, 2.05, 2.10, 2.04, 2.04, 2.04
 - zlib-ng-compat 2.3.3-3.fc44, level 6, 12j: 0.857, 0.871, 0.880, 0.884, 0.936, 0.923, 0.870
 - zlib-ng-compat 2.3.3-3.fc44, level 6, 23j: 0.907, 0.898, 0.912, 0.947, 0.954, 0.940, 0.907
 - zlib-ng-compat 2.3.3-3.fc44, level 6, 24j: 0.920, 0.911, 0.919, 0.978, 0.972, 0.952, 0.933
-- zlib-ng-compat 2.3.3-3.fc44, level 6, 1 MiB chunks, 12j: 0.915, 0.953, 0.953, 0.980, 0.997, 0.976, 0.989
+- zlib-ng-compat 2.3.3-3.fc44, level 6, 1 MiB reaches, 12j: 0.915, 0.953, 0.953, 0.980, 0.997, 0.976, 0.989
 - plain `parse`, the scan's floor, beside GNU gzip 1.15, level 6: 0.423, 0.422, 0.419, 0.428, 0.424, 0.429, 0.422
 - GNU gzip 1.15, level 6, 1j: 2.82, 2.85, 2.86, 2.87, 2.85, 2.86, 2.81
 - GNU gzip 1.15, level 6, 4j: 2.05, 2.02, 1.991, 1.974, 2.05, 1.999, 2.02
 - GNU gzip 1.15, level 6, 12j: 0.900, 0.853, 0.962, 0.957, 0.855, 0.877, 0.882
 - GNU gzip 1.15, level 6, 23j: 0.906, 0.891, 0.903, 0.900, 0.895, 0.901, 0.909
 - GNU gzip 1.15, level 6, 24j: 0.898, 0.897, 0.918, 0.889, 0.909, 0.910, 0.910
-- GNU gzip 1.15, level 6, 1 MiB chunks, 12j: 0.948, 0.999, 1.009, 0.929, 0.968, 0.943, 0.967
+- GNU gzip 1.15, level 6, 1 MiB reaches, 12j: 0.948, 0.999, 1.009, 0.929, 0.968, 0.943, 0.967
 - plain `parse`, the scan's floor, beside zlib-ng 2.2.5, level 1: 0.426, 0.424, 0.427, 0.423, 0.423, 0.427, 0.424
 - zlib-ng 2.2.5, level 1, 1j: 7.54, 7.32, 7.38, 7.24, 7.25, 7.35, 7.17
 - zlib-ng 2.2.5, level 1, 4j: 9.30, 7.48, 7.53, 7.41, 7.27, 7.28, 7.55
 - zlib-ng 2.2.5, level 1, 12j: 10.83, 7.66, 7.36, 7.55, 7.26, 7.31, 7.19
 - zlib-ng 2.2.5, level 1, 23j: 7.78, 7.21, 7.45, 7.32, 7.81, 7.47, 7.33
 - zlib-ng 2.2.5, level 1, 24j: 7.58, 7.75, 7.45, 7.54, 7.50, 7.57, 7.38
-- zlib-ng 2.2.5, level 1, 1 MiB chunks, 12j: 7.36, 7.50, 7.63, 7.15, 7.12, 7.52, 7.27
+- zlib-ng 2.2.5, level 1, 1 MiB reaches, 12j: 7.36, 7.50, 7.63, 7.15, 7.12, 7.52, 7.27
 
 Apparatus over every run in this table: CPU stall ≤17.80%, I/O stall ≤49.01%, machine ≤71% busy, steal ≤0.00%, busiest core ≥3.59 GHz, ≤82°C.
 Each leg of the shipped binary was taken interleaved rep by rep with `4a9aa2d56e`'s build, whose runs neither the table nor this line reads.
@@ -5007,12 +5007,12 @@ by it, by medians under 5%. It beats both upper counts on zlib-ng-compat's
 file and neither on zlib's or GNU gzip's, so the three read `shared`, `level`
 and `level`. The level-1 file reads `no lift`.
 
-**The shipped 4 MiB chunk stands** ([`decisions.md`](decisions.md), "D121"),
-by the bar fixed before the sitting (`measurement.figures.gzip_first_pass.gzpass_chunk_verdict`): the
+**The shipped 4 MiB reach stands** ([`decisions.md`](decisions.md), "D121"),
+by the bar fixed before the sitting (`measurement.figures.gzip_first_pass.gzpass_reach_verdict`): the
 1 MiB leg beats it on none of the level-6 writers' files and is beaten on all
 three, in six or seven pairs of seven by 6.9% to 8.3%. The leg is a build of its own, so its layout is a second
 difference no pair removes. The figure affords every count its memory, so it
-never prices what the longer chunk adds to every task's charge;
+never prices what the longer reach adds to every task's charge;
 `gzip-resident` reads that.
 
 **The level-1 file gains nothing in parallel.** Speculation looks for a dynamic block's header, and this writer ends

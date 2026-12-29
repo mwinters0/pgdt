@@ -99,7 +99,7 @@ pub(crate) trait PassCodec: Send + 'static {
     }
 }
 
-/// What a task ahead of the frontier reads its chunk from: the stream a pulled
+/// What a task ahead of the frontier reads its reach from: the stream a pulled
 /// feed reads, or the download a fetched one reads.
 #[derive(Clone)]
 pub(crate) enum Reads {

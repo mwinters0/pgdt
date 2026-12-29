@@ -384,17 +384,17 @@ than reading as a phase nobody has sliced.
   `crates/pgdt-io/src/source/compressed/first_pass.rs`.
 
 - **KD139** — a parallel first pass's guesses do not meet where a plain
-  member runs past a chunk's end into BGZF members with a block the search
-  looks for between, so the frontier decodes the gap, and the chunk past it,
+  member runs past a reach's end into BGZF members with a block the search
+  looks for between, so the frontier decodes the gap, and the reach past it,
   itself. **(c) unowned**; promoted by a profile showing that decode.
   Detail: `crates/pgdt-gzip-seek/src/speculate.rs`.
 
 - **KD140** — the block search can pass over a true dynamic block whose
-  header's checks straddle an unfinished input's end, so a chunk's guess
+  header's checks straddle an unfinished input's end, so a reach's guess
   begins late or not at all. **(c) unowned**; promoted by a speculation seen
-  to miss its chunk's first block. Detail: `crates/pgdt-gzip-seek/src/find.rs`.
+  to miss its reach's first block. Detail: `crates/pgdt-gzip-seek/src/find.rs`.
 
-- **KD143** — a parallel first pass speculates nearly every chunk and the
+- **KD143** — a parallel first pass speculates nearly every reach and the
   engine decodes each taken one again, so at four workers they are nearly
   always busy and the frontier waits a large share of its time on taken
   decodes (neither share a reading on file: a four-job profile of a level-6
@@ -415,7 +415,7 @@ than reading as a phase nobody has sliced.
   whose speculations fill their sinks. Detail:
   `crates/pgdt-io/src/source/compressed/deflate/first_pass/ahead.rs`.
 
-- **KD152** — a fetched gzip first pass's frontier copies up to a chunk of
+- **KD152** — a fetched gzip first pass's frontier copies up to a reach of
   compressed input where its decode is charged an input chunk, so it holds up
   to the difference unbilled. **(c) unowned**; promoted by a reading of a
   fetched first pass's resident. Detail:
@@ -428,11 +428,11 @@ than reading as a phase nobody has sliced.
   under-billing, or a recording naming the buffers. Detail:
   `crates/pgdt-gzip-seek/src/parallel/chain.rs`.
 
-- **KD154** — a taken chunk's decode records every member inside a BGZF
+- **KD154** — a taken reach's decode records every member inside a BGZF
   member's stated `BSIZE` span, where a chain read counts three events a span,
   so a crafted span of many plain members passes the decode's event bound.
   **(c) unowned**; promoted by such a file met, or a decode's events checked
-  against its bound. Detail: `crates/pgdt-gzip-seek/src/chunk.rs`.
+  against its bound. Detail: `crates/pgdt-gzip-seek/src/reach.rs`.
 
 - **KD157** — an open gzip file's one partition is priced one decode and the skip
   scratch, where a pass read behind its frontier holds two, so a plan over it may

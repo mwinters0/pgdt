@@ -1,5 +1,5 @@
 //! The instrument the parallel first pass's scheduling is tuned on: what a
-//! speculated chunk costs on one thread, and [`pgdt_gzip_seek::Parallel`] driven as
+//! speculated reach costs on one thread, and [`pgdt_gzip_seek::Parallel`] driven as
 //! `pgdt-io`'s `first_pass/ahead.rs` drives it, over a file held in memory and
 //! with no scan beside it. Never a figure: it rebuilds in seconds where `pgdt`
 //! takes a quarter of an hour, and a lever moves the pass here first.
@@ -12,10 +12,10 @@
 //!
 //! - **`forward`**: the serial first pass, [`pgdt_gzip_seek::Forward`] over the whole
 //!   file.
-//! - **`spec`**: every chunk's speculation but the first's as `pgdt-io` cuts them (4 MiB
-//!   chunks, [`pgdt_gzip_seek::SPECULATION_LIMIT`]), one after another on this
+//! - **`spec`**: every reach's speculation but the first's as `pgdt-io` cuts them (4 MiB
+//!   reaches, [`pgdt_gzip_seek::SPECULATION_LIMIT`]), one after another on this
 //!   thread, each fed a MiB at a time. Its time over `forward`'s is a
-//!   speculated chunk's cost in serial chunks.
+//!   speculated reach's cost in serial reaches.
 //! - **`par<jobs>`**: the frontier on this thread and `jobs - 1` tasks at a
 //!   time on as many worker threads, the tasks topped up before each read as
 //!   `Ahead::top_up` tops them up — while fewer run than the workers, a decode
@@ -24,7 +24,7 @@
 //!   than `GUESSES` (default 5, its `GUESSES_A_TASK`) times as many are — and
 //!   a decode the frontier waits for run here where no worker has started
 //!   it, as `Ahead::wait_for` runs it; each speculation placed `LEAD`
-//!   (default 4, `Chunking::SHIPPED`'s) chunks past where it would land. The
+//!   (default 4, `Reaches::SHIPPED`'s) reaches past where it would land. The
 //!   environment's `DECODES`, `GUESSES` and `LEAD` try another room and
 //!   lead.
 //!
@@ -38,11 +38,11 @@
 //! (`unwanted`); the frontier's time split between its own engine
 //! (`f_decode`), handing out a taken decode (`f_serve`) and waiting for one
 //! (`f_wait`), how many waits there were and how long before the frontier
-//! reached it the decode waited for was handed out, queue time included, on
-//! average (`head_ms`); the chunks
+//! came to it the decode waited for was handed out, queue time included, on
+//! average (`head_ms`); the reaches
 //! the frontier took
 //! from a decode (`taken`), and the runs they came in — each a stretch of
-//! taken chunks the frontier's engine decoded nothing between — as their
+//! taken reaches the frontier's engine decoded nothing between — as their
 //! count, mean and longest.
 
 use std::collections::BTreeMap;
@@ -52,7 +52,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::Instant;
 
 use pgdt_gzip_seek::{
-    ChunkDone, ChunkTask, Forward, Framing, Parallel, Progress, SPECULATION_LIMIT, TaskId,
+    Forward, Framing, Parallel, Progress, ReachDone, ReachTask, SPECULATION_LIMIT, TaskId,
 };
 
 const MIB: usize = 1 << 20;
@@ -60,8 +60,8 @@ const MIB: usize = 1 << 20;
 /// The spacing the pass places checkpoints at, `pgdt-io`'s.
 const SPACING: NonZeroU64 = NonZeroU64::new(24 << 20).unwrap();
 
-/// The chunk length `pgdt-io` cuts a file into.
-const CHUNK: NonZeroU64 = NonZeroU64::new(4 * MIB as u64).unwrap();
+/// The reach length `pgdt-io` cuts a file into.
+const REACH: NonZeroU64 = NonZeroU64::new(4 * MIB as u64).unwrap();
 
 fn main() {
     let mut args = std::env::args().skip(1);
@@ -101,22 +101,22 @@ fn forward(file: &[u8]) -> u64 {
     delivered
 }
 
-/// Every chunk's speculation but the first's, on this thread.
+/// Every reach's speculation but the first's, on this thread.
 fn speculations(file: &[u8]) -> String {
     let mut pass =
-        Parallel::new(SPACING, CHUNK, SPECULATION_LIMIT, file.len() as u64).expect("a pass");
-    let (mut chunks, mut found, mut held) = (0u64, 0u64, 0usize);
+        Parallel::new(SPACING, REACH, SPECULATION_LIMIT, file.len() as u64).expect("a pass");
+    let (mut reaches, mut found, mut held) = (0u64, 0u64, 0usize);
     while let Some(task) = pass.task() {
         let done = run(task, file);
         held += done.held();
         found += u64::from(done.held() > 0);
-        chunks += 1;
+        reaches += 1;
     }
-    format!("chunks={chunks} with_guess={found} held={held}")
+    format!("reaches={reaches} with_guess={found} held={held}")
 }
 
 /// A task fed from the file until it is done.
-fn run(mut task: ChunkTask, file: &[u8]) -> ChunkDone {
+fn run(mut task: ReachTask, file: &[u8]) -> ReachDone {
     while let Some(at) = task.wants() {
         let at = usize::try_from(at).expect("an offset").min(file.len());
         let end = (at + MIB).min(file.len());
@@ -129,7 +129,7 @@ fn run(mut task: ChunkTask, file: &[u8]) -> ChunkDone {
 }
 
 /// A task handed out, taken by whichever runs it first.
-type Slot = Arc<Mutex<Option<ChunkTask>>>;
+type Slot = Arc<Mutex<Option<ReachTask>>>;
 
 /// What the tasks and the frontier did.
 #[derive(Default)]
@@ -141,7 +141,7 @@ struct Tally {
     decode_s: f64,
     waits: u64,
     ran_here: u64,
-    /// Summed over the waits: how long before the frontier reached it the
+    /// Summed over the waits: how long before the frontier came to it the
     /// decode waited for was handed out, queue time included.
     head: f64,
     f_decode: f64,
@@ -162,7 +162,7 @@ struct Driver {
     decodes_a_task: usize,
     guesses_a_task: usize,
     work: mpsc::Sender<Slot>,
-    landed: mpsc::Receiver<(ChunkDone, f64)>,
+    landed: mpsc::Receiver<(ReachDone, f64)>,
     /// Each task handed out until it lands, and when it was handed out.
     unstarted: BTreeMap<TaskId, (Slot, Instant)>,
     running: usize,
@@ -171,7 +171,7 @@ struct Driver {
 
 impl Driver {
     /// Hand the pass one result.
-    fn land(&mut self, done: ChunkDone, s: f64) -> TaskId {
+    fn land(&mut self, done: ReachDone, s: f64) -> TaskId {
         let id = done.id();
         match id.is_decode() {
             true => self.tally.decode_s += s,
@@ -246,11 +246,11 @@ impl Driver {
 fn parallel(file: &Arc<Vec<u8>>, jobs: usize) -> String {
     let tasks = jobs - 1;
     let mut pass =
-        Parallel::new(SPACING, CHUNK, SPECULATION_LIMIT, file.len() as u64).expect("a pass");
+        Parallel::new(SPACING, REACH, SPECULATION_LIMIT, file.len() as u64).expect("a pass");
     pass.set_lead(env_count("LEAD", 4) as u64);
     let (work, queue) = mpsc::channel::<Slot>();
     let queue = Arc::new(Mutex::new(queue));
-    let (landing, landed) = mpsc::channel::<(ChunkDone, f64)>();
+    let (landing, landed) = mpsc::channel::<(ReachDone, f64)>();
     let workers: Vec<_> = (0..tasks)
         .map(|_| {
             let (queue, landing, file) = (Arc::clone(&queue), landing.clone(), Arc::clone(file));

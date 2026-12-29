@@ -1,11 +1,11 @@
-//! The chunks ahead of the frontier: what the speculations guessed, and the
+//! The reaches ahead of the frontier: what the speculations guessed, and the
 //! decodes through the engine those guesses let begin.
 //!
-//! **Each chunk's window is resolved in order.** From a place the frontier
+//! **Each reach's window is resolved in order.** From a place the frontier
 //! stands at with its history known — the chain's anchor — a guess beginning
 //! there gives the history at its stop: its marked end resolved against the
 //! history at its start. So, guess by guess while each begins where the last
-//! stops, every chunk's start gets a window before the frontier reaches it,
+//! stops, every reach's start gets a window before the frontier gets to it,
 //! and the engine's decode of each can begin at once, on whatever thread the
 //! caller has. Each window rests on every guess before it; the frontier proves
 //! one only by standing at that decode's start with that very history, which
@@ -14,9 +14,9 @@
 //! bound only lengthens the chain by a link. **A guess stopping short of
 //! where the next begins ends the chain**, refusals or a false start having
 //! cut it: the frontier decodes on to the next guess, anchors there, and
-//! decodes that chunk itself.
+//! decodes that reach itself.
 //!
-//! Guesses and decodes are held by the bit they begin at, a chunk holding as
+//! Guesses and decodes are held by the bit they begin at, a reach holding as
 //! many as its guess was cut into.
 //!
 //! **A generation is one anchor's chain**: anchoring again, or a window the
@@ -35,18 +35,18 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use crate::chunk::{ChunkDecode, ChunkDecoded};
+use crate::reach::{ReachDecode, ReachDecoded};
 use crate::speculate::{Guess, Point};
 
 use super::task::TaskId;
 
 /// What the chain holds for a place the frontier stands at.
 pub(super) enum Here {
-    /// The engine's decode of the chunk beginning here.
-    Decoded(ChunkDecoded),
+    /// The engine's decode of the reach beginning here.
+    Decoded(ReachDecoded),
     /// That decode is running: wait for it.
     Running(TaskId),
-    /// The frontier decodes the chunk beginning here itself: its decode was
+    /// The frontier decodes the reach beginning here itself: its decode was
     /// never handed out, or the chain was anchored here.
     Frontier,
     /// Nothing begins here.
@@ -56,18 +56,18 @@ pub(super) enum Here {
 pub(super) struct Chain {
     file_len: u64,
     generation: u64,
-    /// What each speculation guessed, with its chunk, by the bit it begins
+    /// What each speculation guessed, with its reach, by the bit it begins
     /// at, until the frontier passes it.
     guesses: BTreeMap<u64, (u64, Guess)>,
-    /// Where the last chunk given a decode stops, and the history there as
+    /// Where the last reach given a decode stops, and the history there as
     /// resolved: `None` where no more can be resolved until the frontier
     /// anchors again.
     end: Option<(Point, Vec<u8>)>,
-    queued: VecDeque<ChunkDecode>,
+    queued: VecDeque<ReachDecode>,
     /// Each of this generation's decodes handed out, by the bit it begins
-    /// at, with its chunk and where it begins.
+    /// at, with its reach and where it begins.
     running: BTreeMap<u64, (u64, Point)>,
-    decoded: BTreeMap<u64, ChunkDecoded>,
+    decoded: BTreeMap<u64, ReachDecoded>,
     /// The room a plaintext buffer is made with: the pass's limit and a byte.
     room: usize,
     /// The plaintext buffers no decode holds.
@@ -96,16 +96,16 @@ impl Chain {
         }
     }
 
-    /// Chunk `chunk`'s guess, with the frontier at `bit`.
-    pub(super) fn guessed(&mut self, chunk: u64, guess: Guess, bit: u64) {
+    /// Reach `reach`'s guess, with the frontier at `bit`.
+    pub(super) fn guessed(&mut self, reach: u64, guess: Guess, bit: u64) {
         if !behind(&guess, bit) {
-            self.guesses.insert(guess.start.bit(), (chunk, guess));
+            self.guesses.insert(guess.start.bit(), (reach, guess));
             self.extend();
         }
     }
 
     /// A decode's result, with the frontier at `bit`.
-    pub(super) fn decoded(&mut self, decoded: ChunkDecoded, bit: u64) {
+    pub(super) fn decoded(&mut self, decoded: ReachDecoded, bit: u64) {
         let start = decoded.start.bit();
         let current =
             decoded.generation == self.generation && self.running.remove(&start).is_some();
@@ -116,10 +116,10 @@ impl Chain {
         }
     }
 
-    /// The next decode to hand out, in chunk order, lent a plaintext buffer.
-    pub(super) fn next_task(&mut self) -> Option<ChunkDecode> {
+    /// The next decode to hand out, in reach order, lent a plaintext buffer.
+    pub(super) fn next_task(&mut self) -> Option<ReachDecode> {
         let mut task = self.queued.pop_front()?;
-        self.running.insert(task.start().bit(), (task.chunk(), task.start()));
+        self.running.insert(task.start().bit(), (task.reach(), task.start()));
         let buffer = match self.spare.pop() {
             Some(buffer) => buffer,
             None => {
@@ -167,12 +167,12 @@ impl Chain {
     pub(super) fn at(&mut self, point: Point, history: impl FnOnce() -> Vec<u8>) -> Here {
         let bit = point.bit();
         if self.decoded.get(&bit).is_some_and(|d| d.start == point) {
-            return Here::Decoded(self.decoded.remove(&bit).expect("a decoded chunk"));
+            return Here::Decoded(self.decoded.remove(&bit).expect("a decoded reach"));
         }
-        if let Some(&(chunk, start)) = self.running.get(&bit)
+        if let Some(&(reach, start)) = self.running.get(&bit)
             && start == point
         {
-            return Here::Running(TaskId::decode(chunk, bit, self.generation));
+            return Here::Running(TaskId::decode(reach, bit, self.generation));
         }
         if let Some(i) = self.queued.iter().position(|task| task.start() == point) {
             self.queued.remove(i);
@@ -223,8 +223,8 @@ impl Chain {
     /// of those queued and of its end, and the spare plaintext buffers.
     pub(super) fn held(&self) -> usize {
         self.guesses.values().map(|(_, guess)| guess.held()).sum::<usize>()
-            + self.decoded.values().map(ChunkDecoded::held).sum::<usize>()
-            + self.queued.iter().map(ChunkDecode::held).sum::<usize>()
+            + self.decoded.values().map(ReachDecoded::held).sum::<usize>()
+            + self.queued.iter().map(ReachDecode::held).sum::<usize>()
             + self.end.as_ref().map_or(0, |(_, window)| window.capacity())
             + self.spare.iter().map(Vec::capacity).sum::<usize>()
     }
@@ -232,19 +232,19 @@ impl Chain {
     /// Queue a decode of each guess beginning where the chain ends.
     fn extend(&mut self) {
         while let Some((point, window)) = self.end.take() {
-            let Some((chunk, guess)) = self.guess_at(point) else {
+            let Some((reach, guess)) = self.guess_at(point) else {
                 self.end = Some((point, window));
                 return;
             };
             let next = resolved(guess, &window);
             let (stop, len) = (guess.stop, guess.len);
-            let id = (chunk, self.generation);
-            self.queued.push_back(ChunkDecode::new(id, point, window, stop, len, self.file_len));
+            let id = (reach, self.generation);
+            self.queued.push_back(ReachDecode::new(id, point, window, stop, len, self.file_len));
             self.end = next;
         }
     }
 
-    /// The guess beginning at `point`, and its chunk: one found there, or at
+    /// The guess beginning at `point`, and its reach: one found there, or at
     /// an alias of a stored header there, every one of which lies within
     /// seven bits of the next
     /// ([`stored_length_at`](crate::find::stored_length_at)).
@@ -253,7 +253,7 @@ impl Chain {
         self.guesses
             .range(bit.saturating_sub(8)..=bit)
             .rev()
-            .map(|(_, (chunk, guess))| (*chunk, guess))
+            .map(|(_, (reach, guess))| (*reach, guess))
             .find(|(_, guess)| guess.begins_at(point))
     }
 

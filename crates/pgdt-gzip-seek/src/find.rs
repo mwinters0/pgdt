@@ -45,7 +45,7 @@ pub(crate) enum Found {
 /// fed, and a true block whose check fails on them is passed over for good,
 /// the guess beginning at a later candidate or none and the frontier decoding
 /// the gap. **(c) unowned**; promoted by a speculation seen to miss its
-/// chunk's first block.
+/// reach's first block.
 const CHEAP_BITS: u64 = 64;
 
 /// Search `input` from bit `from` to bit `until` for the first candidate,

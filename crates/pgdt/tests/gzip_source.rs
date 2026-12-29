@@ -206,7 +206,7 @@ fn stderr_ok(args: &[&str]) -> String {
 
 /// **A gzip first pass says it ran, once, and why the run is serial**, as the
 /// `.xz` walk does (`docs/design/decisions.md`, "D64"): a cold `parse` of a
-/// file of one chunk says it started, naming the codec and that it reads
+/// file of one reach says it started, naming the codec and that it reads
 /// serially while it builds the index, and that it completed, naming the pallets and members the index
 /// holds; a `parse` and an `info` over the complete cache it saved say
 /// nothing of it.
@@ -279,14 +279,14 @@ fn two_table_gzip(dir: &Path, rows: u64) -> std::path::PathBuf {
 }
 
 /// **A first pass says whether it inflates in parallel**: over a local file
-/// of several chunks, a cold `parse` at three workers says it inflates in
+/// of several reaches, a cold `parse` at three workers says it inflates in
 /// parallel on them, and at one that it reads serially;
 /// both build one index.
 #[test]
 fn a_gzip_first_pass_says_whether_it_inflates_in_parallel() {
     let dir = tempfile::tempdir().unwrap();
     let gz = two_table_gzip(dir.path(), 2_000_000);
-    assert!(std::fs::metadata(&gz).unwrap().len() > 8 << 20, "three chunks or more");
+    assert!(std::fs::metadata(&gz).unwrap().len() > 8 << 20, "three reaches or more");
     let gz_arg = gz.to_str().unwrap();
     let mut described = Vec::new();
     for (jobs, says) in [

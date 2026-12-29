@@ -64,13 +64,13 @@ async fn parsed(
 }
 
 /// The file at `path` opened, a gzip dump's pass cut so that a few MiB of its
-/// text are several parcels and its tasks' chunks many.
+/// text are several parcels and its tasks' reaches many.
 async fn opened(path: &Path, mode: &CacheMode) -> Opened {
     if path.extension().is_none_or(|suffix| suffix != "gz") {
         return mode.open(&Origin::local(path)).await.unwrap();
     }
-    let (spacing, chunk) = (NonZeroU64::new(1 << 20).unwrap(), NonZeroU64::new(128 << 10).unwrap());
-    mode.open_source(gzip_first_pass_cut(path, spacing, chunk)).await.unwrap()
+    let (spacing, reach) = (NonZeroU64::new(1 << 20).unwrap(), NonZeroU64::new(128 << 10).unwrap());
+    mode.open_source(gzip_first_pass_cut(path, spacing, reach)).await.unwrap()
 }
 
 /// [`parsed`] of what is `opened` already, each read as `read` says.
@@ -258,7 +258,7 @@ const ENTRIES: [WideStored; 6] = [
 ];
 
 /// A `COPY` block's rows, and a run's, each some parcels of an entry and more than
-/// one chunk of a gzip file.
+/// one reach of a gzip file.
 const WIDE: [(WideRows, u64); 2] = [(WideRows::Copy, 700_000), (WideRows::Inserts, 500_000)];
 
 /// **An archive's entry a first pass reads forward is shared so too**, its `COPY`
@@ -436,7 +436,7 @@ async fn a_gzip_file_s_tasks_and_readers_divide_the_count() {
         let (_dir, dump) =
             written(one(block, 1_000_000, if block { "\\.\n" } else { "" }).as_bytes(), ".gz");
         let dir = tempfile::tempdir().unwrap();
-        // Several chunks at the length one is of an archive's file.
+        // Several reaches at the length one is of an archive's file.
         let rows = if block { (WideRows::Copy, 2_500_000) } else { (WideRows::Inserts, 1_500_000) };
         let stored = WideStored::Directory(".gz");
         let archive = wide_archive(dir.path(), stored, rows, |stream| stream).await;

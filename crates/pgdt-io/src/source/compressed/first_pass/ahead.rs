@@ -305,7 +305,7 @@ impl<C: PassCodec> Shared<C> {
         let left = budget.checked_sub(ahead.at(2))? / self.sizing.task_bytes;
         let held = usize::try_from(left).unwrap_or(usize::MAX);
         let tasks = self.afforded(self.recorded()).saturating_sub(2);
-        Some(tasks.min(held).min(self.chunks_ahead()))
+        Some(tasks.min(held).min(self.reaches_ahead()))
     }
 
     /// **How many threads the readers scanning and the tasks have between them**,

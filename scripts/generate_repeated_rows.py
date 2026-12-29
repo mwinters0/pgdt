@@ -3,12 +3,12 @@
 `scripts/measure.py` already generates, each row it keeps written `REPEAT`
 times in a run, deflated as `pg_dump -Z` writes it.
 
-**What it is for is a gzip member whose chunks reach the speculation limit.**
+**What it is for is a gzip member whose reaches fill the speculation limit.**
 A first pass's task is charged `pgdt_gzip_seek::SPECULATION_LIMIT` of plaintext six
-times over, and those terms fill only where a chunk of `CHUNK_BYTES`
+times over, and those terms fill only where a reach of `REACH_BYTES`
 compressed bytes inflates to the limit or past it, about 4 : 1. `control`
 deflates at about that ratio, so a leg reading it fills them only on the
-chunks packing tighter than its mean, and no reading over it can say whether
+reaches packing tighter than its mean, and no reading over it can say whether
 the charge is a bound (`docs/design/decisions.md`, "D124"). A row repeated in a run is coded as matches into the copy
 before it, which deflate's window holds, `control`'s rows being far shorter
 than the window, so the member packs several times tighter; `REPEAT` is chosen
@@ -51,7 +51,7 @@ import generate_gzip_input as gz
 
 #: How many times each kept row is written: enough that `control`'s rows pack
 #: well past the speculation limit's ratio at `pg_dump`'s level 6, so every
-#: chunk's plaintext reaches the limit and not only the file's mean, which
+#: reach's plaintext fills the limit and not only the file's mean, which
 #: `measurement.figures.gzip_resident.gzip_limit_ratio_problem` asks of the generated file. Moving it
 #: moves the bytes, which `measurement.inputs.input_stamp` hashes.
 REPEAT = 8

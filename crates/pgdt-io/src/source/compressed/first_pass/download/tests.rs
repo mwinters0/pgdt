@@ -60,20 +60,20 @@ async fn each_piece_is_fetched_once_whoever_reads_it() {
 /// **What is held is the room from the frontier's piece on**: a piece the
 /// frontier has passed is dropped and refused a task, as is one past the
 /// room, while the frontier reads behind it without holding what it fetched;
-/// the last chunk a speculation may be handed out on is the one whose next
+/// the last reach a speculation may be handed out on is the one whose next
 /// piece the room still holds.
 #[tokio::test]
 async fn what_is_held_is_the_room_from_the_frontier_s_piece_on() {
     let raw = Recording::over(1000);
     let download = Download::new(Arc::clone(&raw) as Arc<dyn ByteRangeSource>, PIECE, 1000);
     download.set_room(3);
-    assert_eq!(download.last_chunk(), 1);
+    assert_eq!(download.last_reach(), 1);
     for at in [0, 100, 200] {
         assert!(download.read(at).await.unwrap().is_some(), "{at}");
     }
     assert!(download.read(300).await.unwrap().is_none(), "past the room");
     download.release_before(250);
-    assert_eq!((download.held(), download.last_chunk()), (1, 3));
+    assert_eq!((download.held(), download.last_reach()), (1, 3));
     assert!(download.read(100).await.unwrap().is_none(), "behind the frontier");
     assert!(download.read(400).await.unwrap().is_some());
     assert_eq!(&download.read_frontier(120).await.unwrap()[..], &raw.bytes[120..200]);

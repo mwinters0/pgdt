@@ -55,7 +55,7 @@ impl EntryCodec {
     /// charged a decode of `decoder` bytes, any other's its codec's constant.
     ///
     /// **It is told no length**, meeting the stream's end, but for a gzip
-    /// file's, which is cut into the chunks its tasks decode ahead
+    /// file's, which is cut into the reaches its tasks decode ahead
     /// (`docs/design/decisions.md`, "D331").
     ///
     /// # Errors
@@ -121,13 +121,13 @@ impl EntryCodec {
         }
     }
 
-    /// **How many chunks a first pass over a file of its own**, `stored` bytes
+    /// **How many reaches a first pass over a file of its own**, `stored` bytes
     /// long, is cut into: one but for a gzip file, the only pass with tasks
     /// ahead of its frontier. What a dump is told of each such entry
     /// ([`OpenedDump::expect_passes`](crate::OpenedDump::expect_passes)).
-    pub fn pass_chunks(self, stored: u64) -> u64 {
+    pub fn pass_reaches(self, stored: u64) -> u64 {
         match self {
-            Self::Gzip => deflate::pass_sizing(stored).chunks,
+            Self::Gzip => deflate::pass_sizing(stored).reaches,
             Self::Lz4 | Self::Zstd => 1,
         }
     }

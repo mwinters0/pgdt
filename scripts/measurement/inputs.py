@@ -436,7 +436,7 @@ INPUTS["control_zst_long_tail"] = InputSpec(
 
 #: `gzip-resident`'s limit leg: `control`'s rows repeated in runs and deflated
 #: into one member as `control_gz` is (`generate_repeated_rows.py`), so it
-#: packs past the speculation limit's ratio and every chunk's plaintext reaches
+#: packs past the speculation limit's ratio and every reach's plaintext fills
 #: the limit (`gzip_limit_ratio_problem`). **Not a compression of `control`**:
 #: its plaintext is another file of `control`'s length, so it is no
 #: `gzip-first-pass` writer, whose legs differ by their blocks alone. Its

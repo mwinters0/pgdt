@@ -1,5 +1,5 @@
 //! A zlib stream's first pass, nothing run ahead of its frontier: its end need
-//! not be stated, which a gzip file's pass, cut into chunks, has to be told
+//! not be stated, which a gzip file's pass, cut into reaches, has to be told
 //! (`docs/design/decisions.md`, "D331").
 
 use std::num::NonZeroU64;
@@ -64,10 +64,10 @@ pub(in crate::source::compressed) fn serial_sizing() -> Sizing {
     SIZING
 }
 
-/// What the pass holds, running nothing ahead of its frontier: one chunk,
+/// What the pass holds, running nothing ahead of its frontier: one reach,
 /// and no task.
 const SIZING: Sizing = Sizing {
-    chunks: 1,
+    reaches: 1,
     pass_bytes: 2 * DECODE_BYTES + SKIP_SCRATCH as u64,
     decoder_bytes: DECODE_BYTES,
     task_bytes: 0,

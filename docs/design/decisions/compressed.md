@@ -161,18 +161,18 @@ file then indexed per arm. Reopens: a fetched source recommending more than one 
 `placement.rs`; `open_remote`. Evidence: `a_remote_bgzf_file_is_read_once_by_a_first_pass_that_builds_the_walk_s_index`.
 
 ### D117 A parallel first pass speculates with a decoder of `pgdt-gzip-seek`'s own, and hands out only the engine's plaintext
-No zlib-API engine decodes from unknown history, so a speculation finds a chunk's bounds and ending history natively, by
+No zlib-API engine decodes from unknown history, so a speculation finds a reach's bounds and ending history natively, by
 decoding it or off its BGZF headers; the engine decodes from there, and the frontier takes a decode only standing at its
 start with that history, so the index is the serial pass's. Its decoder decides who decodes a byte, never what it is: a
 member's only check is its trailer, so a defect in ours would reach a caller unchecked till the member ends. Rejected:
-native plaintext handed out, saving the engine's share of the CPU; the frontier waiting on its own chunk's speculation,
+native plaintext handed out, saving the engine's share of the CPU; the frontier waiting on its own reach's speculation,
 slower than serial; per-task fetches. Reopens: the second decode keeping the pass from lifting the inflate. Code:
 `pgdt_gzip_seek::Parallel`.
 
 ### D118 A checkpoint inside a static block is placed by walking its codes beside the engine
 A writer ending no block across a spacing is checkpointed as any other, with no inflater of our own: the engine walks a
 static block's codes on the native decoder's tables, writing nothing, and caps its own output at the symbol (D117).
-Rejected: `Z_TREES`'s header stop for a block's type (RT23); a taken chunk's decode walking its static blocks, which
+Rejected: `Z_TREES`'s header stop for a block's type (RT23); a taken reach's decode walking its static blocks, which
 needs marks only the frontier holds; holding a pallet ending at a symbol to its compressed end, a second walk on every
 read to refuse a pallet sooner than the next pallet's CRC-32 does; a bound on the bytes consumed, catching only a
 misplacement past the lookahead. Reopens: a consumer acting on `IndexMismatch` apart from `PalletCheck`; a profile giving
@@ -180,54 +180,54 @@ the walk more than the engine's inflate of the same symbols. Code: `native/walk.
 `a_checkpoint_moved_inside_a_static_block_is_refused`.
 
 ### D120 A parallel first pass gives decodes a room of their own, and places its speculations a lead ahead
-A decode begins only once the frontier anchors the chain before its chunk, and the frontier waits for most of one begun
+A decode begins only once the frontier anchors the chain before its reach, and the frontier waits for most of one begun
 just ahead of it. So `Ahead::top_up` hands decodes out under `DECODES_A_TASK` a task, apart from the speculations and
-guesses it holds under `GUESSES_A_TASK`, and a speculation is placed `Chunking::lead` chunks past where it would land
-just ahead of the frontier, where the bound reaches (`Parallel::set_lead`). Rejected: one room for both, guesses held
+guesses it holds under `GUESSES_A_TASK`, and a speculation is placed `Reaches::lead` reaches past where it would land
+just ahead of the frontier, where the bound allows (`Parallel::set_lead`). Rejected: one room for both, guesses held
 keeping a worker from a decode; one run of guesses in flight at a time; a worker kept for decodes; the frontier
 running another queued decode while it waits. Reopens: the second decode removed (D117). Code: `ahead.rs`. Evidence:
 `a_speculation_is_placed_its_lead_past_where_it_lands`, `decodes_and_speculations_are_handed_out_and_counted_apart`.
 
-### D121 A parallel first pass cuts its file at rapidgzip's chunk, four input chunks
-`Chunking::SHIPPED`'s chunk is four of the input chunks a local gzip decode pulls, rapidgzip's length: at the default
+### D121 A parallel first pass cuts its file into reaches of rapidgzip's length, four input chunks
+`Reaches::SHIPPED`'s reach is four of the input chunks a local gzip decode pulls, rapidgzip's length: at the default
 count the input chunk beats it on no file and is beaten on two level-6 writers'. Every task is charged it twice, as its
-chunk and its feed, which the figure, affording every count its memory, does not price. Rejected: the input chunk
-(`gzip-1mib-chunks`), the limit held, which a local task reads in one positioned read. Reopens: a re-take at the default
+reach and its feed, which the figure, affording every count its memory, does not price. Rejected: the input chunk
+(`gzip-1mib-reach`), the limit held, which a local task reads in one positioned read. Reopens: a re-take at the default
 count on which the input chunk beats the shipped one on two of the three level-6 writers' files and is beaten on none.
-Code: `ahead.rs` (`CHUNK_BYTES`). Evidence: `gzip-first-pass`.
+Code: `ahead.rs` (`REACH_BYTES`). Evidence: `gzip-first-pass`.
 
-### D122 A speculation's guess is cut at a bound on its events and on its bytes past its chunk, and continued
+### D122 A speculation's guess is cut at a bound on its events and on its bytes past its reach, and continued
 The limit counts plaintext, and an empty fixed block is ten bits of none, so a run of them grows a speculation's input
-and the events a taken chunk's decode records without bound. So a guess is cut at the last boundary it reached past
-`EVENTS_A_GUESS` events or the limit's worth of compressed bytes past its chunk, and continued from its stop as a
+and the events a taken reach's decode records without bound. So a guess is cut at the last boundary it met past
+`EVENTS_A_GUESS` events or the limit's worth of compressed bytes past its reach, and continued from its stop as a
 limit-cut guess is; its sinks grow to the limit's room and no further. Rejected: charging them instead, a cost on every
 worker for writers zlib is not; the count a parameter a test sets small, the shipped one untested. Reopens: a writer
 whose guesses the count cuts often. Code: `speculate.rs` (`EVENTS_A_GUESS`, `bound_past`), `native/sink.rs`
-(`Held::new`). Evidence: `a_run_of_empty_blocks_inside_a_chunk_is_cut_at_the_event_bound`,
+(`Held::new`). Evidence: `a_run_of_empty_blocks_inside_a_reach_is_cut_at_the_event_bound`,
 `a_marked_run_grows_its_sink_no_further_than_the_limit_asks`.
 
-### D123 A taken chunk's decode records a BGZF member as its start, header and end, three events a chain read counts
-Inside a BGZF member the placement owes nothing but its start (D116, D118), so a taken chunk's decode records, in one
+### D123 A taken reach's decode records a BGZF member as its start, header and end, three events a chain read counts
+Inside a BGZF member the placement owes nothing but its start (D116, D118), so a taken reach's decode records, in one
 whose header it reads, no static block, no block's end but its stop and one piece a member, and a chain read counts
-three events a member against `EVENTS_A_GUESS`, cut and continued as D122's guesses are: a chunk of members of empty
+three events a member against `EVENTS_A_GUESS`, cut and continued as D122's guesses are: a reach of members of empty
 blocks is bounded by construction. Rejected: handing back nothing past an event bound, which wastes the decode; cutting
 it at its last boundary under the bound, as `cut_at_static` does, a cut where nothing need be recorded. Reopens: a
-checkpoint owed inside a BGZF member. Code: `chunk.rs` (`Running::event`), `speculate/members.rs` (`EVENTS_A_MEMBER`).
+checkpoint owed inside a BGZF member. Code: `reach.rs` (`Running::event`), `speculate/members.rs` (`EVENTS_A_MEMBER`).
 Evidence: `a_decode_through_bgzf_members_records_only_their_starts_headers_and_ends`,
 `a_chain_the_event_count_cuts_is_continued`.
 
 ### D124 A gzip first pass charges a task what `pgdt-gzip-seek` bounds it to write, and frees no decode buffer while it runs
-`Chunking::task_bytes` sums bounds the crate states beside its code (`ChunkTask::speculation_bytes`, `decode_bytes`,
+`Reaches::task_bytes` sums bounds the crate states beside its code (`ReachTask::speculation_bytes`, `decode_bytes`,
 `GUESS_BYTES`), counting what is written. A decode's plaintext buffer, made for the limit, is kept and lent the next
 decode handed out, never outnumbering the decodes charged (but `KD153`). Rejected: counting capacity, pages no write
 touches; the larger sink alone, which a member begun inside a marked decode passes; a freed buffer charged, a fit to
 what allocators keep; a mapping a buffer, zeroing a limit each decode. Reopens: `gzip-resident` under-billing. Code:
-`Chunking::task_bytes`; `most_held` in `speculate.rs` and `chunk.rs`; `parallel/chain.rs`. Evidence:
+`Reaches::task_bytes`; `most_held` in `speculate.rs` and `reach.rs`; `parallel/chain.rs`. Evidence:
 `a_speculation_s_sinks_fill_together_within_its_bound`, `a_decode_of_a_guess_the_count_cut_records_within_its_bound`,
 `a_decode_s_plaintext_buffer_is_lent_the_next`.
 
 ### D125 A parallel first pass hands out no speculation from when one finds nothing until its frontier crosses a block or member start
-A speculation finds a chunk's start by a block's header, so over a member whose writer ends no block before its last
+A speculation finds a reach's start by a block's header, so over a member whose writer ends no block before its last
 every one finds nothing, and the searches slow the frontier past the serial pass. The frontier's own block and member
 starts are the signal: a pause lasts one block over a writer ending blocks often, and the member's rest over one ending
 none. Rejected: a run of empty speculations before pausing, a constant to choose; recognising such a file and reading it
@@ -405,7 +405,7 @@ until it is done; a piece refused is given the next. Why: the best split moves w
 worker is billed a task (D344), the frontier, its parcels ahead and a reader inside two; a park gives back a reader's
 parcel and read, never a task's. Rejected: a fixed split; the readers seated taken off, which leaves the tasks none; a
 thread given back between cuts, level in every reading; a method on the source, a tar's member being read through
-another (D327). Left: a file of one chunk, its bill holding no parcel but beside a longer in its archive. Reopens:
+another (D327). Left: a file of one reach, its bill holding no parcel but beside a longer in its archive. Reopens:
 gzip's pass billed what it holds. Code: `holdings/division.rs`, `run_region`, `Ahead::top_up`. Evidence:
 `a_gzip_file_s_tasks_and_readers_divide_the_count`, `runs/51.9-gzip-fold/`, `runs/51.9.2-gzip-entry/`.
 
@@ -438,16 +438,16 @@ the others answer with nothing. A gzip file's frontier hands its tasks out and t
 one. Rejected: a gzip file's pass apart, a second copy of the decode behind; an entry's pass (D331) as the parallel one
 with no task, one more framing where members are searched for; a trait in a crate beneath the leaf crates, each licensed
 apart (D296). Reopens: tasks that place or serve what the frontier's step does not see. Code: `pgdt_io`'s `PassCodec`,
-`ForwardDecode::lift`. Evidence: each adapter's tests; `a_lifted_frontier_takes_the_chunks_its_tasks_decoded`.
+`ForwardDecode::lift`. Evidence: each adapter's tests; `a_lifted_frontier_takes_the_reaches_its_tasks_decoded`.
 
 ### D331 A stream's end is told or met, and the pass over it keeps which
 A decode pulls its stream's bytes through a positioned read stating a length or none. A serial first pass keeps where
 the stream ends: the length told at its open, a read short of which is refused, or the offset where a read of its
 frontier, or of the decode behind it, first fell short, which every later read is held to. A resumed pass is always
-told, no index being saved of an entry unfinished, and so is gzip's of a file, whose length cuts its chunks. Why: a
+told, no index being saved of an entry unfinished, and so is gzip's of a file, whose length cuts its reaches. Why: a
 custom archive's entry states no compressed length, ending at a zero chunk length (I109). Rejected: the pass asking
 the stream for the end it met, which one told its length never meets; the entry's chunks hopped for
-its length before the pass reads them, each visited twice. Reopens: a pass cut into chunks over a stream stating no
+its length before the pass reads them, each visited twice. Reopens: a pass cut into reaches over a stream stating no
 length. Code: `pgdt_io`'s `Positioned`, `Pass`. Evidence: `first_pass/tests/unmet.rs`.
 
 ### D305 A zlib stream is read as a gzip file of one member, each parcel's Adler-32 beside its CRC-32

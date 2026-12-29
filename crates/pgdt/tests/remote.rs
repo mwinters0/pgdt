@@ -1400,7 +1400,7 @@ fn parse_over_a_remote_bgzf_file_announces_its_first_pass_and_no_walk() {
 // ---------------------------------------------------------------------------
 
 /// A dump of `tables` tables of about `table_bytes` each, its rows' values
-/// scattered so the member compresses to several of the pass's chunks,
+/// scattered so the member compresses to several of the pass's reaches,
 /// compressed as one gzip member flushed every 256 KiB, so its deflate blocks
 /// end whatever backend `flate2` is built over.
 fn scattered_gzip_dump(tables: usize, table_bytes: usize) -> Vec<u8> {
@@ -1448,11 +1448,11 @@ fn ranges_after_the_probe(oracle: &Oracle) -> Vec<(u64, u64)> {
 #[tokio::test]
 async fn a_remote_gzip_member_is_downloaded_once_by_a_first_pass_inflating_ahead() {
     // A fetched first pass recommends one worker (D2), and under a stated
-    // count runs chunks of the member ahead of its frontier on the workers
+    // count runs reaches of the member ahead of its frontier on the workers
     // its parallelism affords, every one of them and the frontier reading one
     // download, so the ranged GETs after the probe tile the object once.
     let bytes = scattered_gzip_dump(3, 12 << 20);
-    assert!(bytes.len() > 12 << 20, "{} bytes, a few of the pass's chunks", bytes.len());
+    assert!(bytes.len() > 12 << 20, "{} bytes, a few of the pass's reaches", bytes.len());
     let oracle = Oracle::serving(bytes.clone()).start();
     let source = source_of(&oracle.url_for("dump.sql.gz")).await;
     assert_eq!(source.default_workers(), pgdt_io::Recommendation::Workers(1));
@@ -1481,7 +1481,7 @@ fn parse_and_query_over_a_remote_gzip_member_inflate_ahead_and_answer_what_the_l
     // the one worker a fetched pass recommends, answers what the local file
     // answers.
     let bytes = scattered_gzip_dump(3, 12 << 20);
-    assert!(bytes.len() > 12 << 20, "{} bytes, a chunk for each worker", bytes.len());
+    assert!(bytes.len() > 12 << 20, "{} bytes, a reach for each worker", bytes.len());
     let oracle = Oracle::serving(bytes.clone()).start();
     let url = oracle.url_for("dump.sql.gz");
     let dir = tempfile::tempdir().unwrap();

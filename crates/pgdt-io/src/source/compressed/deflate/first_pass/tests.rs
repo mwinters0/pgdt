@@ -694,21 +694,21 @@ async fn a_damaged_file_is_refused_where_the_pass_meets_it() {
     }
 }
 
-/// Chunks small enough that the test payload is a dozen of them, the shipped
+/// Reaches small enough that the test payload is a dozen of them, the shipped
 /// lead's. Its member as [`gzip_compress`] writes it ends a deflate block
-/// only every few chunks; [`flushed_indexed`]'s ends several in each.
-const CHUNKING: Chunking = Chunking {
+/// only every few reaches; [`flushed_indexed`]'s ends several in each.
+const REACHES: Reaches = Reaches {
     bytes: NonZeroU64::new(8 * 1024).unwrap(),
     limit: 256 * 1024,
-    lead: Chunking::SHIPPED.lead,
+    lead: Reaches::SHIPPED.lead,
 };
 
 /// A parallelism of `jobs` workers whose budget affords every one of them.
 fn lifted(jobs: usize) -> Parallelism {
-    Parallelism::workers(jobs, 64 * CHUNKING.task_bytes())
+    Parallelism::workers(jobs, 64 * REACHES.task_bytes())
 }
 
-/// How many chunks' decodes `pass`'s frontier has taken from a task so far.
+/// How many reaches' decodes `pass`'s frontier has taken from a task so far.
 fn taken(pass: &GzipFirstPass) -> u64 {
     pass.lock().frontier().map_or(0, |frontier| frontier.taken())
 }
@@ -725,23 +725,23 @@ async fn a_pass_inflates_ahead_on_either_feed_and_builds_the_serial_index() {
     let payload = gzip_test_payload();
     let (compressed, expected) = gzip_indexed(&payload, SPACING.get());
     let stored = std::fs::metadata(compressed.path()).unwrap().len();
-    assert!(CHUNKING.chunks(stored) > 8, "{stored} bytes");
+    assert!(REACHES.count(stored) > 8, "{stored} bytes");
     let cores = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
     let cores = crate::cores::physical_cores().map_or(cores, |physical| cores.min(physical));
     for feed_name in FEEDS {
         for jobs in [1, 2, 4, 8] {
             let what = format!("{feed_name} at {jobs}");
-            let pass = GzipFirstPass::chunked(
+            let pass = GzipFirstPass::cut(
                 named(compressed.path()),
                 feed(feed_name, compressed.path()),
                 stored,
                 SPACING,
-                CHUNKING,
+                REACHES,
                 &WindowStore::default().unbudgeted(),
             )
             .unwrap();
             let recommended = match feed_name {
-                "pulled" => cores.min(CHUNKING.chunks(stored) as usize),
+                "pulled" => cores.min(REACHES.count(stored) as usize),
                 _ => 1,
             };
             assert_eq!(pass.default_workers(), Recommendation::Workers(recommended), "{what}");
@@ -770,7 +770,7 @@ async fn passes_over_one_owner_divide_the_tasks_ahead() {
         let stream = Arc::new(crate::source::local::DumpFile::open(compressed.path()).unwrap());
         let feed = Feed::Pulled { stream, owner: owner.clone() };
         let store = WindowStore::default();
-        GzipFirstPass::chunked(named(compressed.path()), feed, stored, SPACING, CHUNKING, &store)
+        GzipFirstPass::cut(named(compressed.path()), feed, stored, SPACING, REACHES, &store)
             .unwrap()
     };
     let first = pass();
@@ -830,12 +830,12 @@ async fn a_fetched_pass_downloads_the_object_once_with_tasks_ahead() {
     let stored = std::fs::metadata(compressed.path()).unwrap().len();
     for jobs in [1, 2, 4, 8] {
         let (raw, transport) = Recording::over(compressed.path());
-        let pass = GzipFirstPass::chunked(
+        let pass = GzipFirstPass::cut(
             named(compressed.path()),
             Feed::Fetched(transport),
             stored,
             SPACING,
-            CHUNKING,
+            REACHES,
             &WindowStore::default().unbudgeted(),
         )
         .unwrap();
@@ -856,7 +856,7 @@ async fn a_fetched_pass_downloads_the_object_once_with_tasks_ahead() {
 }
 
 /// The test payload as one gzip member flushed every 8 KiB of plaintext, so
-/// its deflate blocks end several times a [`CHUNKING`] chunk whatever backend
+/// its deflate blocks end several times a [`REACHES`] reach whatever backend
 /// `flate2` is built over, and its complete index at [`SPACING`].
 fn flushed_indexed(payload: &[u8]) -> (tempfile::NamedTempFile, GzipIndex) {
     use std::io::Write as _;
@@ -872,11 +872,11 @@ fn flushed_indexed(payload: &[u8]) -> (tempfile::NamedTempFile, GzipIndex) {
 }
 
 /// How long a test waits for a task ahead to land before failing: far past
-/// what decoding one chunk of the test payload takes on a loaded machine.
+/// what decoding one reach of the test payload takes on a loaded machine.
 const LANDING_BOUND: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// A read short of any chunk's plaintext, so no read carries the frontier
-/// across a whole chunk.
+/// A read short of any reach's plaintext, so no read carries the frontier
+/// across a whole reach.
 const STEP: usize = 1024;
 
 /// Read `pass` on from `got.len()` a [`STEP`] at a time, letting every task
@@ -904,16 +904,16 @@ async fn read_until_a_decode_is_ready(pass: &GzipFirstPass, got: &mut Vec<u8>, e
     false
 }
 
-/// **The frontier takes the chunks its tasks decoded**, on either feed at
-/// every count above one, over a member ending several blocks a chunk: read a
+/// **The frontier takes the reaches its tasks decoded**, on either feed at
+/// every count above one, over a member ending several blocks a reach: read a
 /// step at a time, every task let land between steps, until a decode is held
 /// ahead of the frontier, then read on — at a read size that ends nowhere in
-/// particular and at one wider than a chunk's plaintext — and that chunk is
+/// particular and at one wider than a reach's plaintext — and that reach is
 /// taken. Sequenced rather than raced: whether a decode lands before the
-/// frontier reaches it is otherwise the scheduler's
+/// frontier comes to it is otherwise the scheduler's
 /// (`docs/design/decisions.md`, "D73").
 #[tokio::test]
-async fn a_lifted_frontier_takes_the_chunks_its_tasks_decoded() {
+async fn a_lifted_frontier_takes_the_reaches_its_tasks_decoded() {
     let payload = gzip_test_payload();
     let (compressed, expected) = flushed_indexed(&payload);
     let stored = std::fs::metadata(compressed.path()).unwrap().len();
@@ -921,12 +921,12 @@ async fn a_lifted_frontier_takes_the_chunks_its_tasks_decoded() {
         for jobs in [2, 4, 8] {
             for read in [4099, 1 << 20] {
                 let what = format!("{feed_name} at {jobs}, reads of {read}");
-                let pass = GzipFirstPass::chunked(
+                let pass = GzipFirstPass::cut(
                     named(compressed.path()),
                     feed(feed_name, compressed.path()),
                     stored,
                     SPACING,
-                    CHUNKING,
+                    REACHES,
                     &WindowStore::default().unbudgeted(),
                 )
                 .unwrap();
@@ -939,7 +939,7 @@ async fn a_lifted_frontier_takes_the_chunks_its_tasks_decoded() {
                     got.extend_from_slice(&pass.read_range(got.len() as u64, len).await.unwrap());
                 }
                 // Before the end, where the pass hands over and its frontier goes.
-                assert!(taken(&pass) > 0, "{what}: every chunk decoded by the frontier");
+                assert!(taken(&pass) > 0, "{what}: every reach decoded by the frontier");
                 got.extend_from_slice(&scanned(&pass, most as u64, read).await);
                 assert_eq!(got, payload, "{what}");
                 assert_eq!(gzip_index_of(pass.dump()), expected, "{what}");
@@ -959,24 +959,24 @@ async fn a_lifted_pass_resumes_into_the_uninterrupted_index() {
     for feed_name in FEEDS {
         for stop in [payload.len() / 2, 100] {
             let what = format!("{feed_name}, stopped at {stop}");
-            let interrupted = GzipFirstPass::chunked(
+            let interrupted = GzipFirstPass::cut(
                 named(compressed.path()),
                 feed(feed_name, compressed.path()),
                 stored,
                 SPACING,
-                CHUNKING,
+                REACHES,
                 &WindowStore::default().unbudgeted(),
             )
             .unwrap();
             read_under(&interrupted, lifted(4));
             interrupted.read_range(0, stop).await.unwrap();
             let saved = gzip_index_of(interrupted.dump());
-            let resumed = GzipFirstPass::resumed_chunked(
+            let resumed = GzipFirstPass::resumed_cut(
                 named(compressed.path()),
                 feed(feed_name, compressed.path()),
                 stored,
                 saved,
-                CHUNKING,
+                REACHES,
                 &WindowStore::default().unbudgeted(),
             )
             .unwrap();
@@ -992,7 +992,7 @@ async fn a_lifted_pass_resumes_into_the_uninterrupted_index() {
 
 /// **Damage is refused with tasks ahead as without**: a file cut short
 /// inside its member fails the read that meets the cut, whichever decoded
-/// the chunks before it, on either feed.
+/// the reaches before it, on either feed.
 #[tokio::test]
 async fn a_damaged_file_is_refused_with_tasks_ahead() {
     let payload = gzip_test_payload();
@@ -1001,12 +1001,12 @@ async fn a_damaged_file_is_refused_with_tasks_ahead() {
     let damaged = bytes[..bytes.len() - 20].to_vec();
     let (file, _source) = source_of(&damaged);
     for feed_name in FEEDS {
-        let pass = GzipFirstPass::chunked(
+        let pass = GzipFirstPass::cut(
             named(file.path()),
             feed(feed_name, file.path()),
             damaged.len() as u64,
             SPACING,
-            CHUNKING,
+            REACHES,
             &WindowStore::default().unbudgeted(),
         )
         .unwrap();
@@ -1019,9 +1019,9 @@ async fn a_damaged_file_is_refused_with_tasks_ahead() {
 /// of one blocking thread, which the frontier's step holds, every task handed
 /// out during a read queues behind it, and behind the thread a pulled frontier
 /// keeps between reads (`docs/design/decisions.md`, "D126"). So one read, a
-/// step into the first chunk, is let land its speculations once that thread is
-/// retired, nothing anchored behind them; the next, wider than the chunks they
-/// guessed, anchors at the first guess and reaches the decodes it then hands
+/// step into the first reach, is let land its speculations once that thread is
+/// retired, nothing anchored behind them; the next, wider than the reaches they
+/// guessed, anchors at the first guess and comes to the decodes it then hands
 /// out with none started, a pulled frontier running each it waits for itself.
 /// Both feeds reach the end with the serial pass's index. **A fetched
 /// frontier's wait is not reached here, and no test reaches it**: it steps a
@@ -1030,11 +1030,11 @@ async fn a_damaged_file_is_refused_with_tasks_ahead() {
 /// still running.
 #[test]
 fn a_frontier_waits_for_a_task_that_nothing_has_started_on_either_feed() {
-    // No lead: the guesses the first read lets land are of the first chunks,
-    // whose block starts are the chain the wide read anchors. Each chunk holds
+    // No lead: the guesses the first read lets land are of the first reaches,
+    // whose block starts are the chain the wide read anchors. Each reach holds
     // one, so none of those guesses finds nothing and pauses the rest
     // (`docs/design/decisions.md`, "D125").
-    let chunking = Chunking { lead: 0, bytes: NonZeroU64::new(64 * 1024).unwrap(), ..CHUNKING };
+    let reaches = Reaches { lead: 0, bytes: NonZeroU64::new(64 * 1024).unwrap(), ..REACHES };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .max_blocking_threads(1)
         .enable_time()
@@ -1045,12 +1045,12 @@ fn a_frontier_waits_for_a_task_that_nothing_has_started_on_either_feed() {
     let stored = std::fs::metadata(compressed.path()).unwrap().len();
     for feed_name in FEEDS {
         runtime.block_on(async {
-            let pass = GzipFirstPass::chunked(
+            let pass = GzipFirstPass::cut(
                 named(compressed.path()),
                 feed(feed_name, compressed.path()),
                 stored,
                 SPACING,
-                chunking,
+                reaches,
                 &WindowStore::default().unbudgeted(),
             )
             .unwrap();
@@ -1082,20 +1082,20 @@ fn a_frontier_waits_for_a_task_that_nothing_has_started_on_either_feed() {
     }
 }
 
-/// Chunks a few BGZF members long, as the shipped chunk is many: the frontier
-/// then stands at a member start within each chunk, passing the guesses it
-/// holds as it goes, where in a chunk shorter than a member it holds them for
-/// chunks at a time.
-const BGZF_CHUNKING: Chunking = Chunking {
+/// Reaches a few BGZF members long, as the shipped reach is many: the frontier
+/// then stands at a member start within each reach, passing the guesses it
+/// holds as it goes, where in a reach shorter than a member it holds them for
+/// reaches at a time.
+const BGZF_REACHES: Reaches = Reaches {
     bytes: NonZeroU64::new(64 * 1024).unwrap(),
     limit: 1024 * 1024,
-    lead: Chunking::SHIPPED.lead,
+    lead: Reaches::SHIPPED.lead,
 };
 
-/// **A fetched BGZF file inflates ahead over one download**, each chunk ahead
+/// **A fetched BGZF file inflates ahead over one download**, each reach ahead
 /// of the frontier read off its members' headers (`pgdt_gzip_seek`'s
-/// `a_bgzf_chunk_is_read_off_its_members_headers`): at every count above one the frontier takes a chunk its tasks decoded —
-/// sequenced as [`a_lifted_frontier_takes_the_chunks_its_tasks_decoded`] is —
+/// `a_bgzf_reach_is_read_off_its_members_headers`): at every count above one the frontier takes a reach its tasks decoded —
+/// sequenced as [`a_lifted_frontier_takes_the_reaches_its_tasks_decoded`] is —
 /// the pass builds the index a forward pass builds, which is the walk's
 /// (`docs/design/decisions.md`, "D116"), and every compressed byte is asked of
 /// the transport exactly once.
@@ -1106,19 +1106,19 @@ async fn a_fetched_bgzf_file_inflates_ahead_over_one_download() {
     let bytes = std::fs::read(file.path()).unwrap();
     let expected = crate::source::gzip_indexed_in_memory(&bytes, SPACING.get());
     let stored = bytes.len() as u64;
-    assert!(BGZF_CHUNKING.chunks(stored) > 8, "{stored} bytes");
+    assert!(BGZF_REACHES.count(stored) > 8, "{stored} bytes");
     for jobs in [2, 4, 8] {
         let (raw, transport) = Recording::over(file.path());
-        let pass = GzipFirstPass::chunked(
+        let pass = GzipFirstPass::cut(
             named(file.path()),
             Feed::Fetched(transport),
             stored,
             SPACING,
-            BGZF_CHUNKING,
+            BGZF_REACHES,
             &WindowStore::default().unbudgeted(),
         )
         .unwrap();
-        read_under(&pass, Parallelism::workers(jobs, 64 * BGZF_CHUNKING.task_bytes()));
+        read_under(&pass, Parallelism::workers(jobs, 64 * BGZF_REACHES.task_bytes()));
         let (mut got, most) = (Vec::new(), payload.len() * 3 / 4);
         let ready = read_until_a_decode_is_ready(&pass, &mut got, most).await;
         assert!(ready, "at {jobs}: no decode landed ahead of the frontier");
@@ -1126,7 +1126,7 @@ async fn a_fetched_bgzf_file_inflates_ahead_over_one_download() {
             let len = 4099.min(most - got.len());
             got.extend_from_slice(&pass.read_range(got.len() as u64, len).await.unwrap());
         }
-        assert!(taken(&pass) > 0, "at {jobs}: every chunk decoded by the frontier");
+        assert!(taken(&pass) > 0, "at {jobs}: every reach decoded by the frontier");
         got.extend_from_slice(&scanned(&pass, most as u64, 4099).await);
         assert!(got == payload, "at {jobs}");
         assert_eq!(gzip_index_of(pass.dump()), expected, "at {jobs}");
@@ -1173,12 +1173,12 @@ async fn a_local_pass_reads_on_the_calling_thread_until_it_hands_over() {
     let stored = std::fs::metadata(compressed.path()).unwrap().len();
     let end = payload.len() as u64;
     for jobs in [1, 4] {
-        let pass = GzipFirstPass::chunked(
+        let pass = GzipFirstPass::cut(
             named(compressed.path()),
             feed("pulled", compressed.path()),
             stored,
             SPACING,
-            CHUNKING,
+            REACHES,
             &WindowStore::default().unbudgeted(),
         )
         .unwrap();

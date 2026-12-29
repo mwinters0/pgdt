@@ -1,10 +1,10 @@
-//! A BGZF chunk's guess read off its members' headers and trailers, with
+//! A BGZF reach's guess read off its members' headers and trailers, with
 //! nothing decoded.
 //!
 //! **A BGZF member states where the next begins and how much plaintext it
 //! holds** — its header's `BSIZE`, its trailer's `ISIZE` — and begins with no
-//! history, so the guess a speculation would decode a chunk to reach is read
-//! off the chain instead: from the first BGZF header at or past the chunk's
+//! history, so the guess a speculation would decode a reach to find is read
+//! off the chain instead: from the first BGZF header at or past the reach's
 //! first byte to the first member start at or past its end, where a decoded
 //! speculation stops too unless a block inside that member ends first
 //! (`super`), its length the `ISIZE`s between and
@@ -15,8 +15,8 @@
 //! **Each member is read by its own header**, as the placement rule decides
 //! each by its own (`docs/design/decisions.md`, "D116"): the chain ends at a
 //! member start whose header is a plain gzip member's, which states no
-//! length. **Every stated length is borne out**, the member reaching the
-//! chunk's end included: one is taken only where a BGZF header, a plain
+//! length. **Every stated length is borne out**, the member running to the
+//! reach's end included: one is taken only where a BGZF header, a plain
 //! member's magic or the file's end follows it. The chain is cut at the last
 //! member start it reached wherever the bytes after a member begin no member,
 //! an `ISIZE` passes BGZF's most, or a member runs past the file's end; where
@@ -24,9 +24,9 @@
 //! so no guess begins at a lone header the bytes do not bear out. Plaintext
 //! that would pass the limit cuts the chain there too, and so does a member
 //! past the events a guess may span, three a member — its start, header and
-//! end, all the engine's decode of the chunk records of it — the guess marked
-//! cut for the pass to read on from (`super`). A chunk holding no BGZF header is
-//! searched as any file's chunk is, once the scan for one has read it to its
+//! end, all the engine's decode of the reach records of it — the guess marked
+//! cut for the pass to read on from (`super`). A reach holding no BGZF header is
+//! searched as any file's reach is, once the scan for one has read it to its
 //! end; a continuation looks for one only where it begins.
 
 use crate::bgzf::{BGZF_HEADER_LEN, BGZF_MAX_PLAINTEXT, MIN_MEMBER, bgzf_member_len};
@@ -42,16 +42,16 @@ const EVENTS_A_MEMBER: usize = 3;
 pub(super) enum Read {
     /// It needs the bytes from [`Input::end`] on.
     Input,
-    /// The chunk's chain, or nothing where its first member alone passes the
+    /// The reach's chain, or nothing where its first member alone passes the
     /// limit.
     Done(Option<Walked>),
-    /// No BGZF chain begins in the chunk.
+    /// No BGZF chain begins in the reach.
     Search,
 }
 
-/// A read of one chunk's member chain.
+/// A read of one reach's member chain.
 pub(super) struct Members {
-    /// The chunk's first byte, where a search of the chunk as any file's
+    /// The reach's first byte, where a search of the reach as any file's
     /// begins.
     pub(super) from: u64,
     /// The next byte searched for a BGZF header, while no chain is begun.
@@ -61,7 +61,7 @@ pub(super) struct Members {
     chain: Option<Chain>,
 }
 
-/// A chunk's chain as read: the member start it begins at, the member start
+/// A reach's chain as read: the member start it begins at, the member start
 /// it stops at — `None` at the file's end — and the plaintext between, in
 /// bytes. Its history at the stop is none, a member beginning with none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -110,14 +110,14 @@ impl Members {
     }
 
     /// A read of the chain beginning at byte `at` and nowhere else: a
-    /// continuation's, which searches its chunk as any file's from `at`
+    /// continuation's, which searches its reach as any file's from `at`
     /// where no BGZF header begins there.
     pub(super) fn at(at: u64) -> Members {
         Members { pinned: true, ..Members::new(at) }
     }
 
-    /// Read on through `input`, held from the chunk's first byte, to `until`,
-    /// the next chunk's first bit, holding at most `limit` bytes of
+    /// Read on through `input`, held from the reach's first byte, to `until`,
+    /// the next reach's first bit, holding at most `limit` bytes of
     /// plaintext and spanning at most `events` events.
     pub(super) fn read(&mut self, input: &Input, until: u64, limit: usize, events: usize) -> Read {
         let file_len = input.file_len();
@@ -178,7 +178,7 @@ impl Members {
                     self.chain = Some(Chain { len, ..reached });
                 }
                 // A plain member states no length: the chain ends at its
-                // start, as it does at the first member start past the chunk.
+                // start, as it does at the first member start past the reach.
                 Follows::Bgzf(_) | Follows::Plain => {
                     return Read::Done(Some(walked(reached, Some(next))));
                 }

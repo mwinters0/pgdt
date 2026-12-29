@@ -15,8 +15,8 @@ import generate_gzip_input
 import generate_perf_data as perf
 import generate_repeated_rows as gen
 
-#: `measurement.gzip_charge.GZIP_SPECULATION_LIMIT` over `measurement.gzip_charge.GZIP_CHUNK`: the ratio a
-#: chunk must inflate past to reach the limit. Restated rather than imported,
+#: `measurement.gzip_charge.GZIP_SPECULATION_LIMIT` over `measurement.gzip_charge.GZIP_REACH`: the ratio a
+#: reach must inflate past to fill the limit. Restated rather than imported,
 #: `measure` being the module whose check this generator answers to.
 LIMIT_RATIO = 2 * ((1 << (9 + 6)) - 1) * 258 / (4 << 20)
 
@@ -84,7 +84,7 @@ class RepeatRows(unittest.TestCase):
         self.assertLessEqual(written, read + longest * gen.REPEAT)
 
     def test_the_rows_pack_past_the_limits_ratio_at_pg_dumps_level(self):
-        # The point of the input: at level 6, a chunk inflates past the
+        # The point of the input: at level 6, a reach inflates past the
         # speculation limit. `measure` asks it of the whole generated file
         # before a sitting reads it; this asks it of a sample.
         _, out, member, _ = self._generate(8 << 20)

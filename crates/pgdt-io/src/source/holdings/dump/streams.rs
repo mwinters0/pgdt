@@ -47,7 +47,7 @@ struct Table {
     entries: StreamCost,
     /// How many pallets the indexed entry of the most has.
     pallets: usize,
-    /// How many chunks a first pass is cut into over each entry it can run
+    /// How many reaches a first pass is cut into over each entry it can run
     /// ahead in, more than one, until the entry is indexed.
     passes: BTreeMap<Arc<EntryName>, u64>,
 }
@@ -63,13 +63,13 @@ impl Streams {
         table.rows.insert(stream, row);
     }
 
-    /// A first pass over the entry `stream` is cut into `chunks`: kept where
+    /// A first pass over the entry `stream` is cut into `reaches`: kept where
     /// that is more than one and the entry is not indexed yet.
-    pub(super) fn expect_pass(&self, stream: Arc<EntryName>, chunks: u64) {
+    pub(super) fn expect_pass(&self, stream: Arc<EntryName>, reaches: u64) {
         let mut table = self.table();
         let indexed = table.rows.contains_key(&Some(Arc::clone(&stream)));
-        if chunks > 1 && !indexed {
-            table.passes.insert(stream, chunks);
+        if reaches > 1 && !indexed {
+            table.passes.insert(stream, reaches);
         }
     }
 
@@ -111,8 +111,8 @@ impl Streams {
         self.table().entries
     }
 
-    /// The most pallets of any entry indexed, and the most chunks a first pass
-    /// is cut into over any that is not: at least one chunk.
+    /// The most pallets of any entry indexed, and the most reaches a first pass
+    /// is cut into over any that is not: at least one reach.
     pub(super) fn widest(&self) -> (usize, u64) {
         let table = self.table();
         (table.pallets, table.passes.values().copied().max().unwrap_or(1))

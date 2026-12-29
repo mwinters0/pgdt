@@ -16,7 +16,7 @@ fn decode(
     feed: usize,
 ) -> Option<Decoded> {
     let window = truth.window(truth.offset_of(start).unwrap()).to_vec();
-    let mut task = ChunkDecode::new((0, 0), start, window, until, limit, file.len() as u64);
+    let mut task = ReachDecode::new((0, 0), start, window, until, limit, file.len() as u64);
     while let Some(at) = task.wants() {
         let at = at as usize;
         task.supply(&file[at..(at + feed).min(file.len())]);

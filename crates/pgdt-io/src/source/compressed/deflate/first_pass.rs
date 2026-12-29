@@ -12,7 +12,7 @@
 //! A fetched BGZF file is read here too, the rule coalescing its members as
 //! the local arm's walk does (`docs/design/decisions.md`, "D116").
 //!
-//! **The frontier is `pgdt_gzip_seek`'s parallel pass**, which runs chunks of
+//! **The frontier is `pgdt_gzip_seek`'s parallel pass**, which runs reaches of
 //! the file ahead of it on as many of the caller's threads as its parallelism
 //! allows, lifting the inflate but not the scan (`ahead.rs`), a fetched
 //! file's tasks and frontier reading the shell's one download of it.
@@ -31,7 +31,7 @@ mod ahead;
 mod codec;
 mod zlib;
 
-use self::ahead::{Chunking, Frontier};
+use self::ahead::{Frontier, Reaches};
 use self::codec::Deflate;
 pub(crate) use self::zlib::ZlibFirstPass;
 pub(in crate::source::compressed) use self::zlib::serial_sizing;
@@ -50,8 +50,8 @@ const SPILLING: Spilling = Spilling {
 ///
 /// Deficiency register: `deficiency: KD152` — a fetched frontier's input is
 /// the rest of the download's piece it stands in (`Download::read_frontier`),
-/// up to a chunk, where this charges `INPUT_CHUNK`: a fetched first pass holds
-/// up to a chunk less an input chunk that no term names, the download's own
+/// up to a reach, where this charges `INPUT_CHUNK`: a fetched first pass holds
+/// up to a reach less an input chunk that no term names, the download's own
 /// term billing the piece and not this copy of it. **(c) unowned**; promoted
 /// by a reading of a fetched first pass's resident.
 const DECODE_BYTES: u64 =
@@ -80,7 +80,7 @@ const PASS_BYTES: u64 = 2 * DECODE_BYTES + SKIP_SCRATCH as u64;
 pub(crate) type GzipFirstPass = FirstPass<Deflate<Frontier>>;
 
 /// **A first pass over the gzip file at `path` from its first byte**, its
-/// checkpoints `spacing` plaintext bytes apart and its tasks' chunks `chunk`
+/// checkpoints `spacing` plaintext bytes apart and its tasks' reaches `reach`
 /// compressed ones: what a test reads a small file by several tasks through.
 ///
 /// # Panics
@@ -90,17 +90,17 @@ pub(crate) type GzipFirstPass = FirstPass<Deflate<Frontier>>;
 pub fn first_pass_cut(
     path: &std::path::Path,
     spacing: NonZeroU64,
-    chunk: NonZeroU64,
+    reach: NonZeroU64,
 ) -> crate::OwnedSource {
     let (feed, stored) = (Feed::file(path).unwrap(), std::fs::metadata(path).unwrap().len());
-    let chunking = Chunking { bytes: chunk, ..Chunking::SHIPPED };
+    let reaches = Reaches { bytes: reach, ..Reaches::SHIPPED };
     let store = WindowStore::default();
-    GzipFirstPass::chunked("gzip".into(), feed, stored, spacing, chunking, &store).unwrap().into()
+    GzipFirstPass::cut("gzip".into(), feed, stored, spacing, reaches, &store).unwrap().into()
 }
 
 /// What a pass over a file `stored_size` bytes long holds, cut as it ships.
 pub(in crate::source::compressed) fn shipped_sizing(stored_size: u64) -> Sizing {
-    sizing(Chunking::SHIPPED, stored_size)
+    sizing(Reaches::SHIPPED, stored_size)
 }
 
 impl FirstPass<Deflate<Frontier>> {
@@ -126,27 +126,27 @@ impl FirstPass<Deflate<Frontier>> {
         spacing: NonZeroU64,
         store: &WindowStore,
     ) -> Result<GzipFirstPass> {
-        Self::chunked(named, feed, stored_size, spacing, Chunking::SHIPPED, store)
+        Self::cut(named, feed, stored_size, spacing, Reaches::SHIPPED, store)
     }
 
-    /// [`FirstPass::spaced`], cutting the file as `chunking` says for the
+    /// [`FirstPass::spaced`], cutting the file as `reaches` says for the
     /// tasks run ahead of the frontier.
-    fn chunked(
+    fn cut(
         named: Named,
         feed: Feed,
         stored_size: u64,
         spacing: NonZeroU64,
-        chunking: Chunking,
+        reaches: Reaches,
         store: &WindowStore,
     ) -> Result<GzipFirstPass> {
         let mut pass =
-            pgdt_gzip_seek::Parallel::new(spacing, chunking.bytes, chunking.limit, stored_size)
+            pgdt_gzip_seek::Parallel::new(spacing, reaches.bytes, reaches.limit, stored_size)
                 .map_err(gzip_error)?;
-        pass.set_lead(chunking.lead);
+        pass.set_lead(reaches.lead);
         let windows = PassWindows::fresh(0, store, &SPILLING);
         let frontier = Frontier::new(pass, stored_size);
         let pass = Pass::new(Deflate::new(), Some(stored_size), frontier, 0, Arc::new(windows));
-        let sizing = sizing(chunking, stored_size);
+        let sizing = sizing(reaches, stored_size);
         Ok(FirstPass::over(named, feed, Some(stored_size), pass, sizing, Started::Fresh))
     }
 
@@ -168,16 +168,16 @@ impl FirstPass<Deflate<Frontier>> {
         index: GzipIndex,
         store: &WindowStore,
     ) -> Result<GzipFirstPass> {
-        Self::resumed_chunked(named, feed, stored_size, index, Chunking::SHIPPED, store)
+        Self::resumed_cut(named, feed, stored_size, index, Reaches::SHIPPED, store)
     }
 
-    /// [`FirstPass::resumed`], cutting the file as `chunking` says.
-    fn resumed_chunked(
+    /// [`FirstPass::resumed`], cutting the file as `reaches` says.
+    fn resumed_cut(
         named: Named,
         feed: Feed,
         stored_size: u64,
         index: GzipIndex,
-        chunking: Chunking,
+        reaches: Reaches,
         store: &WindowStore,
     ) -> Result<GzipFirstPass> {
         let GzipIndex { index, windows, spend } = index;
@@ -201,12 +201,12 @@ impl FirstPass<Deflate<Frontier>> {
         let mut pass = pgdt_gzip_seek::Parallel::resume(
             &index,
             &window,
-            chunking.bytes,
-            chunking.limit,
+            reaches.bytes,
+            reaches.limit,
             stored_size,
         )
         .map_err(gzip_error)?;
-        pass.set_lead(chunking.lead);
+        pass.set_lead(reaches.lead);
         // A pass resumed at a member start places that checkpoint again.
         let placed = checkpoints.len() - usize::from(last.start == pgdt_gzip_seek::Start::Member);
         let base = checkpoints.len();
@@ -215,23 +215,23 @@ impl FirstPass<Deflate<Frontier>> {
         let started = Started::Resumed { checkpoint: base - 1, plaintext: last.plaintext };
         let end = Some(stored_size);
         let pass = Pass::new(Deflate::new(), end, frontier, placed, Arc::new(pass_windows));
-        let sizing = sizing(chunking, stored_size);
+        let sizing = sizing(reaches, stored_size);
         Ok(FirstPass::over(named, feed, Some(stored_size), pass, sizing, started))
     }
 }
 
-/// What a pass cutting a file `stored_size` bytes long as `chunking` says
+/// What a pass cutting a file `stored_size` bytes long as `reaches` says
 /// holds, and how far it runs ahead.
-fn sizing(chunking: Chunking, stored_size: u64) -> Sizing {
+fn sizing(reaches: Reaches, stored_size: u64) -> Sizing {
     Sizing {
-        chunks: chunking.chunks(stored_size),
+        reaches: reaches.count(stored_size),
         pass_bytes: PASS_BYTES,
         decoder_bytes: DECODE_BYTES,
-        task_bytes: chunking.task_bytes(),
+        task_bytes: reaches.task_bytes(),
         #[cfg(any(feature = "http", test))]
-        piece: chunking.bytes,
+        piece: reaches.bytes,
         #[cfg(any(feature = "http", test))]
-        download_bytes: chunking.download_bytes(),
+        download_bytes: reaches.download_bytes(),
     }
 }
 

@@ -152,7 +152,7 @@ fn a_park_gives_back_the_pass_it_is_credited() {
 /// **An archive with a compressed entry is recommended what the widest of its
 /// compressed streams allows** (`docs/design/decisions.md`, "D336"): one
 /// worker where none is indexed and no pass runs ahead, however long a zstd or
-/// lz4 file; the chunks of its longest gzip file until that is indexed, told
+/// lz4 file; the reaches of its longest gzip file until that is indexed, told
 /// again or not; and an indexed one's pallets where they allow more. With
 /// nothing compressed it keeps a plain file's ceiling.
 #[test]
@@ -167,22 +167,22 @@ fn an_archive_is_recommended_what_its_widest_stream_allows() {
     recommended(1);
 
     let told = |codec: EntryCodec, place, stored| {
-        dump.expect_passes([(named(place), codec.pass_chunks(stored))]);
+        dump.expect_passes([(named(place), codec.pass_reaches(stored))]);
     };
     told(EntryCodec::Zstd, 1, 1 << 40);
     told(EntryCodec::Lz4, 2, 1 << 40);
     told(EntryCodec::Gzip, 3, 1);
     told(EntryCodec::Gzip, 4, 10);
-    assert_eq!(dump.known.streams.widest(), (0, 1), "one chunk each");
+    assert_eq!(dump.known.streams.widest(), (0, 1), "one reach each");
     recommended(1);
     let long = || {
         told(EntryCodec::Gzip, 3, 9 << 20);
         told(EntryCodec::Gzip, 4, 1 << 40);
     };
     long();
-    let (_, chunks) = dump.known.streams.widest();
-    assert_eq!(chunks, EntryCodec::Gzip.pass_chunks(1 << 40));
-    assert!(chunks > physical as u64);
+    let (_, reaches) = dump.known.streams.widest();
+    assert_eq!(reaches, EntryCodec::Gzip.pass_reaches(1 << 40));
+    assert!(reaches > physical as u64);
     recommended(physical);
 
     let (indexed, index) = gzip_indexed(&gzip_test_payload(), 64 << 10);
@@ -191,8 +191,8 @@ fn an_archive_is_recommended_what_its_widest_stream_allows() {
     let pallets = codec.pallet_count();
     dump.file_index(Some(named(4)), Arc::clone(&codec));
     long();
-    let left = EntryCodec::Gzip.pass_chunks(9 << 20);
-    assert!((2..pallets as u64).contains(&left), "{left} chunks, {pallets} pallets");
+    let left = EntryCodec::Gzip.pass_reaches(9 << 20);
+    assert!((2..pallets as u64).contains(&left), "{left} reaches, {pallets} pallets");
     assert_eq!(dump.known.streams.widest(), (pallets, left));
     recommended(given.min(pallets));
     dump.file_index(Some(named(3)), codec);

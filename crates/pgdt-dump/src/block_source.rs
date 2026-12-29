@@ -158,7 +158,7 @@ pub fn entry_codec(entry: &ArchiveEntry) -> Option<EntryCodec> {
 /// by its first whose place is known, read over the archive's owner; and the
 /// framed bytes a custom archive's uncompressed one is taken out of ("D335").
 /// Nothing, where every one is a run of a file's own bytes. A directory's
-/// compressed files are told beside it, each by its first pass's chunks, for how
+/// compressed files are told beside it, each by its first pass's reaches, for how
 /// many workers their first reads allow ("D336").
 pub(crate) async fn announce_entry_charge(file: &OwnedSource, index: &DumpIndex) {
     let Some(archive) = index.archive.as_deref() else { return };
@@ -197,8 +197,8 @@ pub(crate) async fn announce_entry_charge(file: &OwnedSource, index: &DumpIndex)
                     ArchiveFormat::Directory => {
                         let files = stored(file, archive, codec).await;
                         let longest = files.iter().map(|(_, stored)| *stored).max();
-                        let chunks = |(name, stored)| (name, codec.pass_chunks(stored));
-                        file.dump().expect_passes(files.into_iter().map(chunks));
+                        let reaches = |(name, stored)| (name, codec.pass_reaches(stored));
+                        file.dump().expect_passes(files.into_iter().map(reaches));
                         longest.unwrap_or(0)
                     }
                     // Nothing states one's length, and no pass over it asks.

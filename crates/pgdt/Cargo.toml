@@ -40,11 +40,11 @@ introspect = [
     "pgdt-query/introspect",
     "datafusion-cli-pgdump/introspect",
 ]
-# The `gzip-first-pass` figure's chunk-length leg: the shipped build but for
-# a gzip first pass's chunk, the 1 MiB input chunk in place of rapidgzip's
+# The `gzip-first-pass` figure's reach-length leg: the shipped build but for
+# a gzip first pass's reach, the 1 MiB input chunk in place of rapidgzip's
 # 4 MiB (`pgdt-io`'s feature of the same name). `pgdt --version` names it, so
 # the harness asks the leg what it is before timing it. Never shipped.
-gzip-1mib-chunks = ["pgdt-io/gzip-1mib-chunks"]
+gzip-1mib-reach = ["pgdt-io/gzip-1mib-reach"]
 
 [dependencies]
 anyhow = "1.0.104"

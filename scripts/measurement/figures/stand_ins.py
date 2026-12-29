@@ -275,7 +275,7 @@ def gzip_resident(spec: RunSpec, digest: bytes) -> StandIn:
     resolved another count or billed other than the mirror charges
     (`gzip_charge.gzip_leg_charge`), a first-pass leg that opened no first
     pass, and a parcel-path leg that did. Billed over the leg's nominal size,
-    which a first pass's charge reads only for whether it is past one chunk;
+    which a first pass's charge reads only for whether it is past one reach;
     an indexed leg's strict parse over a parcel at the spacing."""
     if spec.command.startswith(shapes.GZRSS_PARCEL):
         jobs = spec.command.removeprefix(shapes.GZRSS_PARCEL)

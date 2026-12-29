@@ -75,7 +75,7 @@ fn the_first_findable_block_after_any_bit_is_found() {
             };
             assert_eq!(found, expected, "level {level}, from bit {from}");
         }
-        // Rare enough that a chunk's search meets few: each costs a decode
+        // Rare enough that a reach's search meets few: each costs a decode
         // that soon fails.
         let per_bit = false_candidates.len() as f64 / end as f64;
         assert!(per_bit < 1e-5, "level {level}: {} false candidates", false_candidates.len());

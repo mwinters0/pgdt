@@ -117,7 +117,7 @@ pub mod internal {
     /// beside it: what a test above this crate builds an index through.
     #[cfg(feature = "test-support")]
     pub use crate::source::zstd_indexed_in_memory;
-    /// A first pass over a gzip file, its spacing and its tasks' chunks a test's:
+    /// A first pass over a gzip file, its spacing and its tasks' reach a test's:
     /// what one above this crate reads a small file by several tasks through.
     #[cfg(feature = "test-support")]
     pub use crate::source::{ThreadsTaken, gzip_first_pass_cut};

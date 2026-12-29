@@ -22,12 +22,12 @@ pub(crate) fn reading(pallets: usize) -> usize {
     given().min(pallets.max(1))
 }
 
-/// How many workers a first pass cut into `chunks` chunks is recommended: the
-/// cores given, no more of them than are physical, one a chunk, and one at the
+/// How many workers a first pass cut into `reaches` reaches is recommended: the
+/// cores given, no more of them than are physical, one a reach, and one at the
 /// fewest.
-pub(crate) fn passing(chunks: u64) -> usize {
+pub(crate) fn passing(reaches: u64) -> usize {
     let cores = physical_cores().map_or_else(given, |physical| given().min(physical));
-    cores.min(usize::try_from(chunks).unwrap_or(usize::MAX)).max(1)
+    cores.min(usize::try_from(reaches).unwrap_or(usize::MAX)).max(1)
 }
 
 /// How many physical cores hold the CPUs this process's affinity allows: each

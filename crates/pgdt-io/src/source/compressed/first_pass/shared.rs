@@ -251,11 +251,11 @@ impl<C: PassCodec> Shared<C> {
     /// How many tasks may run ahead of the frontier: its share, among the
     /// passes running over its owner, of the workers the runs registered with
     /// it afford together at a task's charge, but the one the frontier is; none
-    /// where none is registered, and no more than there are chunks past the
+    /// where none is registered, and no more than there are reaches past the
     /// first.
     pub(crate) fn ahead_tasks(&self) -> usize {
         let task = WorkerMemory::per_worker(self.charges().1);
-        self.afforded(task).saturating_sub(1).min(self.chunks_ahead())
+        self.afforded(task).saturating_sub(1).min(self.reaches_ahead())
     }
 
     /// How many workers holding `memory` the runs registered afford, for each
@@ -264,9 +264,9 @@ impl<C: PassCodec> Shared<C> {
         worker_count(self.holdings.together(), memory) / self.holdings.passes().max(1)
     }
 
-    /// How many chunks past the first a task could be on.
-    pub(super) fn chunks_ahead(&self) -> usize {
-        usize::try_from(self.sizing.chunks - 1).unwrap_or(usize::MAX)
+    /// How many reaches past the first a task could be on.
+    pub(super) fn reaches_ahead(&self) -> usize {
+        usize::try_from(self.sizing.reaches - 1).unwrap_or(usize::MAX)
     }
 
     /// What the pass holds besides its tasks, and what a task ahead holds: a

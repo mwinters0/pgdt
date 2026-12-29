@@ -1,8 +1,8 @@
-//! A chunk decoded by the engine: from where a speculation guessed it begins,
+//! A reach decoded by the engine: from where a speculation guessed it begins,
 //! with the history the parallel pass resolved for it there, to the first
 //! block boundary or member start at or past where the speculation stopped.
 //!
-//! **This is the plaintext a taken chunk hands out**
+//! **This is the plaintext a taken reach hands out**
 //! (`docs/design/decisions.md`, "D117"): the decode a pallet is resumed with
 //! (D112), begun from a window the pass supplies rather than one an index
 //! recorded, and run on whatever thread the caller has. It records the events
@@ -12,7 +12,7 @@
 //! header, end and any stop inside it (D123) — and
 //! each piece's CRC-32, and
 //! reads each trailer without comparing it, the member's plaintext before the
-//! chunk being the pass's to know. Whether its start and window were right is settled where the pass
+//! reach being the pass's to know. Whether its start and window were right is settled where the pass
 //! takes it: only standing at its start, with the very history it began with,
 //! so by the engine's own decode of everything before it.
 //!
@@ -29,11 +29,11 @@ use crate::zlib::{DECODER_BYTES, WINDOW_SIZE};
 /// and header a speculation passes between two of its checks of the count.
 const EVENTS_A_GUESSED: usize = EVENTS_A_GUESS + 3;
 
-/// The most pieces a chunk's decode records: one at each block's or member's
+/// The most pieces a reach's decode records: one at each block's or member's
 /// end its guess spans.
 pub(crate) const PIECES_A_DECODE: usize = EVENTS_A_GUESSED;
 
-/// The most events a chunk's decode records: those its guess spans, a static
+/// The most events a reach's decode records: those its guess spans, a static
 /// block's start beside each block's end, and its stop. Inside a BGZF member
 /// it records three a member, which a chain read counts
 /// (`docs/design/decisions.md`, "D123").
@@ -46,10 +46,10 @@ pub(crate) const PIECES_A_DECODE: usize = EVENTS_A_GUESSED;
 pub(crate) const EVENTS_A_DECODE: usize = 2 * EVENTS_A_GUESSED + 1;
 
 const _: () = assert!(
-    std::mem::size_of::<ChunkDecode>() + std::mem::size_of::<Running>() <= STATE_BYTES as usize
+    std::mem::size_of::<ReachDecode>() + std::mem::size_of::<Running>() <= STATE_BYTES as usize
 );
 
-/// The most bytes one chunk's decode holds written, under `limit`, handed out
+/// The most bytes one reach's decode holds written, under `limit`, handed out
 /// or done: its window, its plaintext and the byte past it, its events and
 /// pieces, and its engine while it runs ([`DECODER_BYTES`]). Bytes a buffer
 /// has room for and never wrote are not counted (`docs/design/decisions.md`,
@@ -61,7 +61,7 @@ pub(crate) const fn most_held(limit: usize) -> u64 {
     buffers as u64 + DECODER_BYTES + STATE_BYTES
 }
 
-/// A chunk's plaintext from its start, as the engine decoded it.
+/// A reach's plaintext from its start, as the engine decoded it.
 pub(crate) struct Decoded {
     pub(crate) stop: Point,
     pub(crate) plain: Vec<u8>,
@@ -74,7 +74,7 @@ pub(crate) struct Decoded {
 }
 
 impl Decoded {
-    /// The chunk's plaintext length.
+    /// The reach's plaintext length.
     pub(crate) fn len(&self) -> u64 {
         self.plain.len() as u64
     }
@@ -86,9 +86,9 @@ impl Decoded {
     }
 }
 
-/// What a chunk's decode came to.
-pub(crate) struct ChunkDecoded {
-    pub(crate) chunk: u64,
+/// What a reach's decode came to.
+pub(crate) struct ReachDecoded {
+    pub(crate) reach: u64,
     pub(crate) generation: u64,
     pub(crate) start: Point,
     /// The history it began with, which the pass compares with its own.
@@ -98,7 +98,7 @@ pub(crate) struct ChunkDecoded {
     pub(crate) spare: Vec<u8>,
 }
 
-impl ChunkDecoded {
+impl ReachDecoded {
     pub(crate) fn held(&self) -> usize {
         self.window.capacity()
             + self.spare.capacity()
@@ -111,19 +111,19 @@ impl ChunkDecoded {
     }
 }
 
-/// One chunk's decode through the engine, fed by its caller: `Send`, holding
+/// One reach's decode through the engine, fed by its caller: `Send`, holding
 /// no borrow.
 ///
 /// It holds its window, and once fed an engine and room for the plaintext
 /// the speculation found from its start to its stop, and a byte to show a
 /// decode running past it, which nothing zeroes: the engine writes it, in the
-/// buffer the pass lent it at dispatch where it did ([`ChunkDecode::lend`]);
+/// buffer the pass lent it at dispatch where it did ([`ReachDecode::lend`]);
 /// and
 /// its events and pieces, at most twice the events its guess counted against
 /// `EVENTS_A_GUESS`, a BGZF member's being its start, header and end alone
 /// (`docs/design/decisions.md`, "D123"), but for a crafted chain (`KD154`).
-pub(crate) struct ChunkDecode {
-    chunk: u64,
+pub(crate) struct ReachDecode {
+    reach: u64,
     generation: u64,
     start: Point,
     window: Vec<u8>,
@@ -162,26 +162,26 @@ struct Running {
     bgzf: bool,
 }
 
-impl ChunkDecode {
-    /// Chunk `chunk` decoded from `start`, with `window` the history before it,
+impl ReachDecode {
+    /// Reach `reach` decoded from `start`, with `window` the history before it,
     /// to the first boundary or member start at or past `until`, writing at
     /// most `limit` bytes of plaintext; `generation` is the pass's, for the
     /// result to be recognised by.
     pub(crate) fn new(
-        (chunk, generation): (u64, u64),
+        (reach, generation): (u64, u64),
         start: Point,
         window: Vec<u8>,
         until: Point,
         limit: u64,
         file_len: u64,
-    ) -> ChunkDecode {
+    ) -> ReachDecode {
         let limit = usize::try_from(limit).unwrap_or(usize::MAX - 1);
         let until = match until {
             Point::Block(bit) | Point::Member(bit) => bit,
             Point::End => u64::MAX,
         };
-        ChunkDecode {
-            chunk,
+        ReachDecode {
+            reach,
             generation,
             start,
             window,
@@ -200,8 +200,8 @@ impl ChunkDecode {
         self.buffer = buffer;
     }
 
-    pub(crate) fn chunk(&self) -> u64 {
-        self.chunk
+    pub(crate) fn reach(&self) -> u64 {
+        self.reach
     }
 
     pub(crate) fn generation(&self) -> u64 {
@@ -232,7 +232,7 @@ impl ChunkDecode {
         }
     }
 
-    /// Take the file's bytes from [`ChunkDecode::wants`] on, as many as the
+    /// Take the file's bytes from [`ReachDecode::wants`] on, as many as the
     /// caller has, and decode as far as they go.
     pub(crate) fn supply(&mut self, bytes: &[u8]) {
         if let State::Ready = self.state {
@@ -263,14 +263,14 @@ impl ChunkDecode {
     }
 
     /// What the decode came to; one not yet done hands back nothing.
-    pub(crate) fn finish(self) -> ChunkDecoded {
-        let ChunkDecode { chunk, generation, start, window, buffer, state, .. } = self;
+    pub(crate) fn finish(self) -> ReachDecoded {
+        let ReachDecode { reach, generation, start, window, buffer, state, .. } = self;
         let (found, spare) = match state {
             State::Done(found) => (found, buffer),
             State::Running(running) => (None, running.out),
             State::Ready => (None, buffer),
         };
-        ChunkDecoded { chunk, generation, start, window, found, spare }
+        ReachDecoded { reach, generation, start, window, found, spare }
     }
 
     fn begin(&mut self) -> Option<Running> {
@@ -306,7 +306,7 @@ struct Refused;
 
 impl Running {
     /// Decode `input`, the bytes from the engine's position on: `Some` with
-    /// the stop once the decode reaches it, `None` for more input.
+    /// the stop once the decode comes to it, `None` for more input.
     fn run(
         &mut self,
         input: &[u8],

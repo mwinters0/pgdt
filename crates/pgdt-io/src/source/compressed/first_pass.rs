@@ -85,7 +85,7 @@ pub(crate) use self::windows::PassWindows;
 ///
 /// **One forward pass at the frontier**, behind a lock and taken one read
 /// at a time, so the checkpoints are placed in file order whoever reads,
-/// whichever of the caller's threads decoded the chunks it takes; a read
+/// whichever of the caller's threads decoded the reaches it takes; a read
 /// behind it is the pass's to serve ([`Pass::route`]) as far as the
 /// frontier stands, and the frontier's past it ([`Leg`]).
 ///
@@ -387,7 +387,7 @@ impl<C: PassCodec> ByteRangeSource for FirstPass<C> {
 
     /// On a local file, the cores this process was given, no more of them
     /// than the physical cores its affinity allows, capped at the file's
-    /// chunk count: every worker past the frontier runs a chunk ahead of it, or
+    /// count of reaches: every worker past the frontier runs one ahead of it, or
     /// scans what it decoded. A fetched one, one,
     /// as the fetched source answers: its tasks run only under a stated
     /// count, each reading the one download its frontier reads
@@ -398,7 +398,7 @@ impl<C: PassCodec> ByteRangeSource for FirstPass<C> {
             return done.default_workers();
         }
         match &self.feed {
-            Feed::Pulled { .. } => Recommendation::Workers(cores::passing(self.sizing.chunks)),
+            Feed::Pulled { .. } => Recommendation::Workers(cores::passing(self.sizing.reaches)),
             #[cfg(any(feature = "http", test))]
             Feed::Fetched(_) => Recommendation::Workers(1),
         }

@@ -73,7 +73,7 @@ is fixed by gating that code on the feature reaching it.
 **So is every other build the project makes or names to an embedder**
 (`FEATURE_BUILDS`), each a named feature set linted at both of a library's
 builds: the instrument over the workspace, `pgdt`'s allocator legs and its 1 MiB
-gzip chunks, `pgdt-gzip-seek`'s engine legs, `pgdt-xz-seek`'s unsafe-free build, `datafusion-pgdump` with `http`. A feature no linted build turns
+gzip reaches, `pgdt-gzip-seek`'s engine legs, `pgdt-xz-seek`'s unsafe-free build, `datafusion-pgdump` with `http`. A feature no linted build turns
 on compiles nowhere a warning would surface, so `test_check` asserts off
 `cargo metadata` that every feature a member declares is turned on by one --
 the workspace's, a library's alone or a set -- or is exempted in
@@ -90,7 +90,7 @@ only one set compiles** (`FeatureBuild.tests`), and those alone: the
 instrument's, `#![cfg(feature = "introspect")]` whole, which the suite builds
 empty, so one that failed would fail unseen. `test_check` holds every such file
 to a set naming it. They build into a target directory of their own
-(`tested_target`), the suite running beside them. The allocator, chunk and engine legs stay lint-only: they
+(`tested_target`), the suite running beside them. The allocator, reach and engine legs stay lint-only: they
 exist to be timed, and their code is the default build's. The check is not named `nextest`, which
 `release.py suite` selects by name: a released binary never builds such a
 set.
@@ -1202,7 +1202,7 @@ FEATURE_BUILDS: tuple[FeatureBuild, ...] = (
     ),
     FeatureBuild("pgdt", ("jemalloc",), default_features=False),
     FeatureBuild("pgdt", ("system",), default_features=False),
-    FeatureBuild("pgdt", ("gzip-1mib-chunks",)),
+    FeatureBuild("pgdt", ("gzip-1mib-reach",)),
     FeatureBuild("pgdt-gzip-seek", ("zlib-ng",), default_features=False),
     FeatureBuild("pgdt-gzip-seek", ("zlib",), default_features=False),
     FeatureBuild("pgdt-xz-seek", ("xz4rust",), default_features=False, tested=True),

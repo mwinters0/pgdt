@@ -15,7 +15,7 @@ who resolved no arrangement, so silence means concurrency.
 A local plain file recommends a ceiling at `available_parallelism`, which a mapping pass probes from one (D201) and a
 query's replay takes at one (`ArrangementRequest::planned`): a run's pieces gain on solid state and lose on the HDD: no
 count suits all (D10), and a replay's sub-streams are held flat by `KD57` (D25). A local compressed one recommends it as
-a count capped at its pallets, a gzip first pass at its chunks (`RT7`) and its affinity's physical cores (`RT27`); a
+a count capped at its pallets, a gzip first pass at its reaches (`RT7`) and its affinity's physical cores (`RT27`); a
 fetched one, one: more connects to a third party unasked. Rejected: a plain count of one, a run read serially unasked
 (`KD9`); a plain count of the quota, a replay's too; a compressed ceiling, no `.xz` curve being read since a block's
 waiting piece frees its reader (D340); a fetched first pass's cores, its tasks fetching no more; a first pass's logical
@@ -24,9 +24,9 @@ Evidence: `scan-throughput-*`, `parallel-scan-throughput`, `gzip-first-pass`.
 
 ### D336 An archive with a compressed entry recommends a compressed dump's count, capped at what its widest stream allows
 Each compressed stream of an archive allows what a dump compressed so does (D2): one indexed its pallets, a gzip file
-unread its chunks and the physical cores, any other unread one. The archive's source recommends the most of them, asked
+unread its reaches and the physical cores, any other unread one. The archive's source recommends the most of them, asked
 again at each run, so a first parse's one becomes a count once an entry is indexed. The dump is told each gzip file's
-chunks as it opens, where the first does, which leave the count as its index is filed. An uncompressed file beside
+reaches as it opens, where the first does, which leave the count as its index is filed. An uncompressed file beside
 compressed ones adds nothing and is read at their count; an archive of none compressed keeps its file's ceiling. Why:
 one arrangement serves every entry (D299), and a block whose stream allows fewer is cut by its own advice. Rejected: a
 count an entry, the arrangement carved once; the CPUs uncapped, each reader billed and none seated; a ceiling, as D2

@@ -267,25 +267,25 @@ impl OpenedDump {
         parcel_slot(self.windows().spacing().get())
     }
 
-    /// **Tell how many chunks a first pass over each of `entries` is cut into**
-    /// ([`EntryCodec::pass_chunks`](crate::EntryCodec::pass_chunks)), before a
+    /// **Tell how many reaches a first pass over each of `entries` is cut into**
+    /// ([`EntryCodec::pass_reaches`](crate::EntryCodec::pass_reaches)), before a
     /// run over the archive is carved: what a first read of one allows is then
     /// part of what its file's source recommends, until that read has indexed
     /// it (`docs/design/decisions.md`, "D336").
     pub fn expect_passes(&self, entries: impl IntoIterator<Item = (Arc<EntryName>, u64)>) {
-        for (name, chunks) in entries {
-            self.known.streams.expect_pass(name, chunks);
+        for (name, reaches) in entries {
+            self.known.streams.expect_pass(name, reaches);
         }
     }
 
     /// **How many workers the widest of its entries' compressed streams
     /// allows**, each recommended what a dump compressed so is: an indexed one
-    /// its pallets, a gzip file no read has finished its chunks
+    /// its pallets, a gzip file no read has finished its reaches
     /// ([`Self::expect_passes`]), any other one (`docs/design/decisions.md`,
     /// "D336").
     pub(in crate::source) fn entry_workers(&self) -> usize {
-        let (pallets, chunks) = self.known.streams.widest();
-        cores::reading(pallets).max(cores::passing(chunks))
+        let (pallets, reaches) = self.known.streams.widest();
+        cores::reading(pallets).max(cores::passing(reaches))
     }
 
     /// **Where a first pass over one of its entries keeps its windows**, told

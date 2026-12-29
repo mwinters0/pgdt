@@ -40,51 +40,51 @@ use crate::source::positioned::Positioned;
 
 /// How many decodes a task may have handed out or held for the frontier,
 /// and how many speculations or their guesses: what `Ahead::top_up` hands out
-/// to and [`Chunking::task_bytes`] charges, two consumers of one pair. A
+/// to and [`Reaches::task_bytes`] charges, two consumers of one pair. A
 /// decode has a room of its own, so guesses held never keep a worker from
 /// the decodes they let begin (`docs/design/decisions.md`, "D120").
 const DECODES_A_TASK: usize = 2;
 const GUESSES_A_TASK: usize = 5;
 
-/// How many compressed bytes a chunk of the file is, which a speculation
+/// How many compressed bytes a reach of the file is, which a speculation
 /// guesses the start of and the engine then decodes: rapidgzip's length,
-/// four input chunks, so a local task reads its chunk in four positioned
+/// four input chunks, so a local task reads its reach in four positioned
 /// reads (`docs/design/decisions.md`, "D121").
-#[cfg(not(feature = "gzip-1mib-chunks"))]
-const CHUNK_BYTES: NonZeroU64 = NonZeroU64::new(4 << 20).unwrap();
+#[cfg(not(feature = "gzip-1mib-reach"))]
+const REACH_BYTES: NonZeroU64 = NonZeroU64::new(4 << 20).unwrap();
 
 /// The input chunk every gzip decode pulls in place of the shipped length,
-/// the limit held: the `gzip-first-pass` figure's chunk-length leg, which is
-/// never shipped (`scripts/measurement/builds/leg_binaries.py`, `GZPASS_CHUNK_LEG`).
-#[cfg(feature = "gzip-1mib-chunks")]
-const CHUNK_BYTES: NonZeroU64 = NonZeroU64::new(INPUT_CHUNK).unwrap();
+/// the limit held: the `gzip-first-pass` figure's reach-length leg, which is
+/// never shipped (`scripts/measurement/builds/leg_binaries.py`, `GZPASS_REACH_LEG`).
+#[cfg(feature = "gzip-1mib-reach")]
+const REACH_BYTES: NonZeroU64 = NonZeroU64::new(INPUT_CHUNK).unwrap();
 
-/// How a pass cuts its file into chunks: their compressed length, the most
-/// plaintext one speculation or decode holds, and how many chunks past where
+/// How a pass cuts its file into reaches: their compressed length, the most
+/// plaintext one speculation or decode holds, and how many reaches past where
 /// it would land just ahead of the frontier a speculation is placed
 /// (`pgdt_gzip_seek::Parallel::set_lead`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Chunking {
+pub(super) struct Reaches {
     pub(super) bytes: NonZeroU64,
     pub(super) limit: usize,
     pub(super) lead: u64,
 }
 
-impl Chunking {
-    /// The chunking a pass ships with: the limit `pgdt_gzip_seek`'s, a constant of
-    /// its writers' blocks rather than of the chunk, a guess it cuts being
+impl Reaches {
+    /// The reaches a pass ships with: the limit `pgdt_gzip_seek`'s, a constant of
+    /// its writers' blocks rather than of the reach, a guess it cuts being
     /// continued from its stop; and a lead far enough that the decodes a
     /// guess lets begin begin far enough ahead of the frontier that it seldom
     /// waits for one (`docs/design/decisions.md`, "D120"). Placing them
     /// further buys two or four jobs nothing, their guesses landing too far
-    /// apart to chain: two to six chunks past the lag is one plateau, and
+    /// apart to chain: two to six reaches past the lag is one plateau, and
     /// three or four times the lag overshoots.
-    pub(super) const SHIPPED: Chunking =
-        Chunking { bytes: CHUNK_BYTES, limit: pgdt_gzip_seek::SPECULATION_LIMIT, lead: 4 };
+    pub(super) const SHIPPED: Reaches =
+        Reaches { bytes: REACH_BYTES, limit: pgdt_gzip_seek::SPECULATION_LIMIT, lead: 4 };
 
-    /// How many chunks a compressed file `stored_size` bytes long is cut
+    /// How many reaches a compressed file `stored_size` bytes long is cut
     /// into, at least one.
-    pub(super) fn chunks(self, stored_size: u64) -> u64 {
+    pub(super) fn count(self, stored_size: u64) -> u64 {
         stored_size.div_ceil(self.bytes.get()).max(1)
     }
 
@@ -92,7 +92,7 @@ impl Chunking {
     /// it, each term but the last a bound `pgdt_gzip_seek` states on what the
     /// code writes: a
     /// running speculation, the larger of the two kinds of task, fed a read
-    /// of [`INPUT_CHUNK`] on a local file or a piece of a chunk on a fetched
+    /// of [`INPUT_CHUNK`] on a local file or a piece of a reach on a fetched
     /// one; [`DECODES_A_TASK`] decodes handed out or held for the frontier,
     /// and [`GUESSES_A_TASK`] guesses with the windows of the decodes queued
     /// behind them (`Ahead::top_up` holding the results to those multiples of
@@ -116,28 +116,28 @@ impl Chunking {
     /// `gzip-resident` reads. **(c) unowned**; promoted by a reading over a
     /// file whose speculations fill their sinks.
     pub(super) const fn task_bytes(self) -> u64 {
-        let (chunk, limit) = (self.bytes.get(), self.limit);
-        let feed = if chunk > INPUT_CHUNK { chunk } else { INPUT_CHUNK };
-        let speculation = pgdt_gzip_seek::ChunkTask::speculation_bytes(chunk, limit, feed);
-        let decode = pgdt_gzip_seek::ChunkTask::decode_bytes(limit);
+        let (reach, limit) = (self.bytes.get(), self.limit);
+        let feed = if reach > INPUT_CHUNK { reach } else { INPUT_CHUNK };
+        let speculation = pgdt_gzip_seek::ReachTask::speculation_bytes(reach, limit, feed);
+        let decode = pgdt_gzip_seek::ReachTask::decode_bytes(limit);
         let running = if speculation > decode { speculation } else { decode };
         let (decodes, guesses) = (DECODES_A_TASK as u64, GUESSES_A_TASK as u64);
-        let held = decodes * decode + guesses * pgdt_gzip_seek::ChunkTask::GUESS_BYTES;
+        let held = decodes * decode + guesses * pgdt_gzip_seek::ReachTask::GUESS_BYTES;
         running + held + INPUT_CHUNK
     }
 
     /// How many pieces a fetched pass's download may hold with `tasks` run
     /// ahead, two a worker: the piece the frontier stands in, twice as many
-    /// chunks ahead of it as tasks run — how far ahead its speculations are
+    /// reaches ahead of it as tasks run — how far ahead its speculations are
     /// handed out (`pgdt_gzip_seek::Parallel::speculation_through`) — and the piece
-    /// after the last, where its speculation stops (`Download::last_chunk`).
+    /// after the last, where its speculation stops (`Download::last_reach`).
     #[cfg(any(feature = "http", test))]
     pub(super) const fn download_pieces(tasks: usize) -> u64 {
         2 * (tasks as u64 + 1)
     }
 
-    /// What a fetched pass's download holds a worker: two pieces of a chunk
-    /// each ([`Chunking::download_pieces`]).
+    /// What a fetched pass's download holds a worker: two pieces of a reach
+    /// each ([`Reaches::download_pieces`]).
     #[cfg(any(feature = "http", test))]
     pub(super) const fn download_bytes(self) -> u64 {
         2 * self.bytes.get()
@@ -148,7 +148,7 @@ impl Chunking {
 /// where its feed runs any, and the download a fetched one reads.
 pub(crate) struct Frontier {
     pass: pgdt_gzip_seek::Parallel,
-    /// The compressed file's length, told at the open: what its chunks are cut
+    /// The compressed file's length, told at the open: what its reaches are cut
     /// from.
     stored_size: u64,
     ahead: Option<Ahead>,
@@ -184,7 +184,7 @@ impl Frontier {
         out: &mut [u8],
     ) -> Result<(pgdt_gzip_seek::ParallelStep, Option<pgdt_gzip_seek::TaskId>)> {
         self.release();
-        let last = self.last_chunk();
+        let last = self.last_reach();
         if let Some(ahead) = &mut self.ahead {
             ahead.reap(&mut self.pass);
             ahead.top_up(&mut self.pass, last);
@@ -221,17 +221,17 @@ impl Frontier {
         }
     }
 
-    /// The last chunk a speculation may be handed out on: any on a local
-    /// file, one the download's room reaches on a fetched one.
-    fn last_chunk(&self) -> u64 {
+    /// The last reach a speculation may be handed out on: any on a local
+    /// file, one the download's room holds on a fetched one.
+    fn last_reach(&self) -> u64 {
         #[cfg(any(feature = "http", test))]
         if let Some(download) = &self.download {
-            return download.last_chunk();
+            return download.last_reach();
         }
         u64::MAX
     }
 
-    /// How many chunks' decodes the frontier has taken from a task.
+    /// How many reaches' decodes the frontier has taken from a task.
     #[cfg(test)]
     pub(super) fn taken(&self) -> u64 {
         self.pass.taken()
@@ -252,7 +252,7 @@ impl Frontier {
     #[cfg(test)]
     pub(super) fn settle(&mut self) -> (usize, usize) {
         self.release();
-        let last = self.last_chunk();
+        let last = self.last_reach();
         let Some(ahead) = &mut self.ahead else { return (self.pass.ready(), 0) };
         ahead.reap(&mut self.pass);
         ahead.top_up(&mut self.pass, last);
@@ -282,7 +282,7 @@ impl Decode for Frontier {
         })
     }
 
-    /// A step may hand out a chunk's plaintext, or move past one, with no
+    /// A step may hand out a reach's plaintext, or move past one, with no
     /// compressed input at all.
     fn steps_without_input(&self) -> bool {
         true
@@ -307,7 +307,7 @@ impl ForwardDecode for Frontier {
     fn lift(&mut self, lift: &Lift) {
         #[cfg(any(feature = "http", test))]
         if let Reads::Fetched(download) = &lift.reads {
-            download.set_room(Chunking::download_pieces(lift.tasks));
+            download.set_room(Reaches::download_pieces(lift.tasks));
             self.download = Some(Arc::clone(download));
         }
         if lift.tasks == 0 && self.ahead.is_none() {
@@ -365,11 +365,11 @@ struct Ahead {
 
 /// A task handed out and the thread it has, taken by whichever runs it first:
 /// the frontier, whose own thread it then is, gives the task's back.
-type Slot = Arc<Mutex<Option<(pgdt_gzip_seek::ChunkTask, TaskSeat)>>>;
+type Slot = Arc<Mutex<Option<(pgdt_gzip_seek::ReachTask, TaskSeat)>>>;
 
 /// What a task came back with.
 enum Landed {
-    Done(pgdt_gzip_seek::ChunkDone),
+    Done(pgdt_gzip_seek::ReachDone),
     Failed(pgdt_gzip_seek::TaskId),
 }
 
@@ -389,9 +389,9 @@ impl Ahead {
     /// Hand out tasks while fewer than `tasks` run and the dump's readers leave
     /// each a thread ([`Seats::take`]): a decode while the pass
     /// has fewer than [`DECODES_A_TASK`] times that many handed out or held
-    /// for the frontier, and otherwise a speculation, on a chunk at or before
+    /// for the frontier, and otherwise a speculation, on a reach at or before
     /// `last`, while it has fewer than [`GUESSES_A_TASK`] times as many
-    /// handed out or guesses held ([`Chunking::task_bytes`]).
+    /// handed out or guesses held ([`Reaches::task_bytes`]).
     ///
     /// None is handed out from when a speculation finds nothing until the
     /// frontier next crosses a block or member start
@@ -496,7 +496,7 @@ impl Ahead {
     /// blocking thread of its own unless the frontier has taken it to run
     /// first, or on the runtime over the download, each piece decoded on a
     /// blocking thread.
-    fn spawn(&mut self, task: pgdt_gzip_seek::ChunkTask, seat: TaskSeat) {
+    fn spawn(&mut self, task: pgdt_gzip_seek::ReachTask, seat: TaskSeat) {
         let (stored_size, landing, notify) =
             (self.stored_size, self.landing.clone(), Arc::clone(&self.notify));
         let id = task.id();
@@ -535,7 +535,7 @@ impl Ahead {
 }
 
 /// The task in `slot`, where nothing has taken it yet.
-fn take(slot: &Slot) -> Option<(pgdt_gzip_seek::ChunkTask, TaskSeat)> {
+fn take(slot: &Slot) -> Option<(pgdt_gzip_seek::ReachTask, TaskSeat)> {
     slot.lock().unwrap_or_else(|e| e.into_inner()).take()
 }
 
@@ -544,7 +544,7 @@ fn take(slot: &Slot) -> Option<(pgdt_gzip_seek::ChunkTask, TaskSeat)> {
 /// download refuses or fails to fetch leaves it unfinished, so it hands back
 /// nothing and the frontier meets those bytes, and the failure, itself.
 #[cfg(any(feature = "http", test))]
-async fn run_downloaded(mut task: pgdt_gzip_seek::ChunkTask, download: &Download) -> Landed {
+async fn run_downloaded(mut task: pgdt_gzip_seek::ReachTask, download: &Download) -> Landed {
     let id = task.id();
     while let Some(at) = task.wants() {
         let Ok(Some(bytes)) = download.read(at).await else { break };
@@ -570,7 +570,7 @@ async fn run_downloaded(mut task: pgdt_gzip_seek::ChunkTask, download: &Download
 
 /// `task` run to its result, a panic landing as its failure.
 fn run_caught(
-    task: pgdt_gzip_seek::ChunkTask,
+    task: pgdt_gzip_seek::ReachTask,
     stream: &dyn Positioned,
     stored_size: u64,
 ) -> Landed {
@@ -586,10 +586,10 @@ fn run_caught(
 /// unfinished, so it hands back nothing and the frontier meets those bytes,
 /// and the failure, itself.
 fn run_task(
-    mut task: pgdt_gzip_seek::ChunkTask,
+    mut task: pgdt_gzip_seek::ReachTask,
     stream: &dyn Positioned,
     stored_size: u64,
-) -> pgdt_gzip_seek::ChunkDone {
+) -> pgdt_gzip_seek::ReachDone {
     let mut buf = Vec::new();
     while let Some(at) = task.wants() {
         let want = INPUT_CHUNK.min(stored_size.saturating_sub(at)) as usize;
@@ -607,7 +607,7 @@ fn run_task(
 /// rather than waited on forever.
 fn unrun(id: pgdt_gzip_seek::TaskId) -> Error {
     Error::Io(std::io::Error::other(format!(
-        "this gzip file's first pass waits for the task on chunk {} that nothing runs",
-        id.chunk()
+        "this gzip file's first pass waits for the task on reach {} that nothing runs",
+        id.reach()
     )))
 }

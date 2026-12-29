@@ -163,7 +163,7 @@ class XzDecodeScaling(unittest.TestCase):
         # pass workers' charge being far past the register's container.
         "gzip-resident",
         # Its own allowance, affording twenty-four first pass workers a task
-        # each at either chunk length (`GZPASS_BUDGET`).
+        # each at either reach length (`GZPASS_BUDGET`).
         "gzip-first-pass",
         # That budget, `gzip-first-pass`'s shape over a zstd or lz4 frame.
         "frame-first-pass",

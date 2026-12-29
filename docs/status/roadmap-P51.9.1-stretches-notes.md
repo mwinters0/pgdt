@@ -19,7 +19,7 @@ second.
 | 4 GiB | 24, 20 | 24, 21 | 24, 17 |
 
 - **The middle column is the least that can be claimed and is not true today.** A buffer lent again keeps every page its
-  longest text touched ("D124"), and a chunk's text is cut into a full one and a few hundred KiB, so the short ones pin as
+  longest text touched ("D124"), and a reach's text is cut into a full one and a few hundred KiB, so the short ones pin as
   much as the long. The last column counts them over `c.sql.gz`, and bounds no other file.
 - **A reader apart from the others pins two edges a parcel**, about 60 MiB for 28, and by that bound seats fewer at 1 and
   2 GiB in both shapes.

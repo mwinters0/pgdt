@@ -42,7 +42,9 @@ what a reader holds: each slot one parcel on either arm, decoded by a decoder ke
 standing between a pallet's parcels, the fetched one's handed a parcel's window at a
 time. A codec's own
 block keeps the word, named by its format where several codecs' meet: a
-deflate, lz4, zstd or `.xz` block.
+deflate, lz4, zstd or `.xz` block. A **reach** is the run of compressed bytes one
+gzip task speculates on and decodes (D121); "chunk" is never this, being what
+one read asks for, or a piece a custom archive frames an entry in.
 
 - **pgdt-io** — `source/`: the whole concept, below the parsers that read
   through it — the read contract with its arms nested under it, a fold telling a
@@ -101,16 +103,16 @@ deflate, lz4, zstd or `.xz` block.
   pass found (D334), read by the compressed layer's own first pass and source, by
   the index the dump holds of it (D313, D333).
 - **pgdt-gzip-seek** — `index.rs`, `forward.rs`, `placement.rs`, `parallel/`,
-  `speculate/`, `find.rs`, `native/`, `chunk.rs`, `pallet.rs`, `bgzf.rs`,
+  `speculate/`, `find.rs`, `native/`, `reach.rs`, `pallet.rs`, `bgzf.rs`,
   `engine.rs`, `member.rs`, `framing.rs`, `check.rs`, `zlib.rs`, `error.rs`:
   a gzip file's positioned read, and a zlib stream's — its index of checkpoints, the forward pass that builds one and the
   parallel pass that builds the same one, the placement rule both apply, the
   tasks the parallel pass hands its caller and the chain resolving each
-  chunk's window in order, the speculations guessing where a chunk begins and
-  the history it ends with or reading a BGZF chunk's guess off its members'
+  reach's window in order, the speculations guessing where a reach begins and
+  the history it ends with or reading a BGZF reach's guess off its members'
   headers, the search for where one may begin and the
   crate's own deflate decoder they run, which also walks a static block for
-  where a checkpoint inside it goes, a chunk decoded by the engine from
+  where a checkpoint inside it goes, a reach decoded by the engine from
   its window, a pallet decoded from
   its checkpoint, the BGZF walk, the decode under them, gzip's framing and
   zlib's, the checks a parcel carries and how two parcels' combine, and

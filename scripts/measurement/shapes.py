@@ -451,7 +451,7 @@ FIRST_PARSE_JOBS: tuple[int, ...] = (1, 4, GZPASS_PHYSICAL, GZPASS_LOGICAL)
 
 #: The read-buffer budget every leg of `gzip-first-pass`, `gzip-resident` and
 #: `first-parse-readers` states (`stated_allowance`), and so a first pass's
-#: allowance: one that affords the widest row a task each at either chunk
+#: allowance: one that affords the widest row a task each at either reach
 #: length under `margin_allowance` as well as under the budget, which
 #: `PARALLEL_BUDGET` does not. A row whose run resolves another count refuses
 #: its figure.
@@ -2479,7 +2479,7 @@ GZIP_RSS_JOBS: tuple[int, ...] = (1, 4, 24)
 #: two are compressions of `control` at `pg_dump`'s level, so neither's
 #: plaintext or zlib differs from the other's.
 #:
-#: **The second is the first pass's falsifier**: a member whose chunks reach
+#: **The second is the first pass's falsifier**: a member whose reaches fill
 #: the speculation limit (`repeated_gz`) with room, so each fills the plaintext
 #: terms most of a task's charge is (`gzip_task_bytes`), where `control_gz`'s
 #: only about do: the one on which an added worker holding more than it was

@@ -4,9 +4,9 @@
 /// the shell charges a worker, recommends, and fetches a download in.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Sizing {
-    /// How many chunks the file is cut into for the tasks run ahead of the
+    /// How many reaches the file is cut into for the tasks run ahead of the
     /// frontier, at least one.
-    pub(crate) chunks: u64,
+    pub(crate) reaches: u64,
     /// What the pass holds besides its tasks: its decodes, and what a read
     /// skipping to its first wanted byte decodes into.
     ///
@@ -33,16 +33,16 @@ pub(crate) struct Sizing {
 
 impl Sizing {
     /// Whether the codec's pass runs tasks ahead of its frontier, however few
-    /// chunks this file has: a gzip file's alone.
+    /// reaches this file has: a gzip file's alone.
     pub(crate) fn runs_tasks(&self) -> bool {
         self.task_bytes > 0
     }
 
     /// What each worker of a pass that runs tasks holds: the pass, or a task
-    /// where that is more and the file has a chunk for one. `None` where the
+    /// where that is more and the file has a reach for one. `None` where the
     /// pass is one decode whatever the count.
     pub(crate) fn each(&self) -> Option<u64> {
-        let task = if self.chunks > 1 { self.task_bytes } else { 0 };
+        let task = if self.reaches > 1 { self.task_bytes } else { 0 };
         self.runs_tasks().then(|| self.pass_bytes.max(task))
     }
 }

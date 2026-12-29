@@ -153,7 +153,7 @@ pub(in crate::source::compressed) fn sizing() -> Sizing {
 /// What the pass holds, running nothing ahead of its frontier: one chunk,
 /// and no task.
 const SIZING: Sizing = Sizing {
-    chunks: 1,
+    reaches: 1,
     pass_bytes: PASS_BYTES,
     decoder_bytes: DECODE_BYTES,
     task_bytes: 0,

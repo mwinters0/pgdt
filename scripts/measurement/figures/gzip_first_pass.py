@@ -23,17 +23,17 @@ if TYPE_CHECKING:
     from measurement.timing import Session
 
 
-#: The count the chunk-length leg is read at beside the shipped length: the
+#: The count the reach-length leg is read at beside the shipped length: the
 #: default, the physical count (`docs/design/decisions.md`, "D2"), since the
 #: leg prices a constant every default pass runs (D121).
-GZPASS_CHUNK_JOBS = shapes.GZPASS_PHYSICAL
+GZPASS_REACH_JOBS = shapes.GZPASS_PHYSICAL
 
-#: The writers the chunk leg must beat the shipped length on to replace it,
-#: and on how many of them (`gzpass_chunk_verdict`): the level-6 files, two of
+#: The writers the reach leg must beat the shipped length on to replace it,
+#: and on how many of them (`gzpass_reach_verdict`): the level-6 files, two of
 #: the three, and beaten on none of `GZPASS_WRITERS` (D121's `Reopens`).
-GZPASS_CHUNK_WRITERS: tuple[str, ...] = ("control_gz", "control_gz_ng", "control_gz_gnu")
+GZPASS_REACH_WRITERS: tuple[str, ...] = ("control_gz", "control_gz_ng", "control_gz_gnu")
 
-GZPASS_CHUNK_WINS = 2
+GZPASS_REACH_WINS = 2
 
 #: How many reps each leg takes, alternated within each and paired by rep:
 #: the count of the hand probe whose pairs this figure's rule was fixed on
@@ -190,19 +190,19 @@ def gzpass_verdict(outcomes: Mapping[str, str]) -> str:
     )
 
 
-def gzpass_chunk_verdict(marks: Mapping[str, str], labels: Mapping[str, str]) -> str:
-    """What the chunk leg settles, from each writer's mark against the shipped
-    length at `GZPASS_CHUNK_JOBS` — `beats`, `beaten` or `level`, keyed by
-    the writer's input — with `labels` naming each: the leg's chunk replaces
-    the shipped one where it beats it on at least `GZPASS_CHUNK_WINS` of
-    `GZPASS_CHUNK_WRITERS` and is beaten on none, and the shipped one stands
+def gzpass_reach_verdict(marks: Mapping[str, str], labels: Mapping[str, str]) -> str:
+    """What the reach leg settles, from each writer's mark against the shipped
+    length at `GZPASS_REACH_JOBS` — `beats`, `beaten` or `level`, keyed by
+    the writer's input — with `labels` naming each: the leg's reach replaces
+    the shipped one where it beats it on at least `GZPASS_REACH_WINS` of
+    `GZPASS_REACH_WRITERS` and is beaten on none, and the shipped one stands
     otherwise."""
-    leg, shipped = f"{leg_binaries.GZPASS_CHUNK_BYTES >> 20} MiB", f"{gzip_charge.GZIP_CHUNK >> 20} MiB"
-    wins = [w for w in GZPASS_CHUNK_WRITERS if marks[w] == "beats"]
+    leg, shipped = f"{leg_binaries.GZPASS_REACH_BYTES >> 20} MiB", f"{gzip_charge.GZIP_REACH >> 20} MiB"
+    wins = [w for w in GZPASS_REACH_WRITERS if marks[w] == "beats"]
     beaten = [w for w in marks if marks[w] == "beaten"]
     tally = (
-        f"the {leg} chunk beats the shipped {shipped} on {len(wins)} of the "
-        f"{len(GZPASS_CHUNK_WRITERS)} level-6 writers' files"
+        f"the {leg} reach beats the shipped {shipped} on {len(wins)} of the "
+        f"{len(GZPASS_REACH_WRITERS)} level-6 writers' files"
         + (f" ({', '.join(labels[w] for w in wins)})" if wins else "")
         + (
             f" and is beaten on {', '.join(labels[w] for w in beaten)}"
@@ -210,18 +210,18 @@ def gzpass_chunk_verdict(marks: Mapping[str, str], labels: Mapping[str, str]) ->
             else " and is beaten on none"
         )
     )
-    if len(wins) >= GZPASS_CHUNK_WINS and not beaten:
-        return f"**The chunk leg replaces the shipped chunk**: {tally}."
+    if len(wins) >= GZPASS_REACH_WINS and not beaten:
+        return f"**The reach leg replaces the shipped reach**: {tally}."
     return (
-        f"**The shipped chunk stands**: {tally}, where replacing it asks "
-        f"{GZPASS_CHUNK_WINS} and none."
+        f"**The shipped reach stands**: {tally}, where replacing it asks "
+        f"{GZPASS_REACH_WINS} and none."
     )
 
 
 def _gzpass_specs() -> list[runspec.RunSpec]:
     """Every leg, a sweep a writer: the plain `parse` the pass falls toward,
     read in each sweep, then the writer's file at every count and at the
-    chunk-length leg's."""
+    reach-length leg's."""
     figure = "gzip-first-pass"
     specs = []
     for gi, (leg, label, _) in enumerate(register.GZPASS_WRITERS):
@@ -236,8 +236,8 @@ def _gzpass_specs() -> list[runspec.RunSpec]:
         ]
         specs.append(
             runspec.RunSpec(
-                leg_binaries.GZPASS_CHUNK_BINARY, leg, f"{shapes.GZPASS_FAMILY}{GZPASS_CHUNK_JOBS}", "warm-parallel",
-                f"{label}, {leg_binaries.GZPASS_CHUNK_BYTES >> 20} MiB chunks, {GZPASS_CHUNK_JOBS}j",
+                leg_binaries.GZPASS_REACH_BINARY, leg, f"{shapes.GZPASS_FAMILY}{GZPASS_REACH_JOBS}", "warm-parallel",
+                f"{label}, {leg_binaries.GZPASS_REACH_BYTES >> 20} MiB reaches, {GZPASS_REACH_JOBS}j",
             )
         )
     return specs
@@ -273,7 +273,7 @@ def leg_problems(
 def run_gzip_first_pass(session: Session) -> str:
     """Wall clock of `pgdt parse` over one gzip member — its first pass —
     by four writers, at the serial count, four, the physical count, the
-    logical count less one and the logical count, and at 1 MiB chunks at the
+    logical count less one and the logical count, and at 1 MiB reaches at the
     physical count; beside each writer's sweep, the plain `parse` of
     `control`, the scan's floor a first pass falls toward.
 
@@ -290,17 +290,17 @@ def run_gzip_first_pass(session: Session) -> str:
     beats an upper count on is named as a regression and settles nothing
     (`GZPASS_UNLIFTED`).
 
-    **It prices the chunk length too**: 1 MiB, the input chunk, against the
+    **It prices the reach length too**: 1 MiB, the input chunk, against the
     shipped 4 MiB, rapidgzip's, at the physical count, the default, the
     speculation limit held, by the same pairs — a separate build, whose layout is a second
-    difference no pair removes — and says which chunk ships
-    (`gzpass_chunk_verdict`), by a rule written before any reading.
+    difference no pair removes — and says which reach ships
+    (`gzpass_reach_verdict`), by a rule written before any reading.
 
     **Every leg is checked against its own run**: the count each `scan
     started` line resolved must be the row's, a gzip leg must say its first
     pass ran that many workers, and the floor must open none; the shipped
-    binary must cut the shipped chunk and the leg its own
-    (`ensure_chunk_binary`); and the machine must be the one the rows are
+    binary must cut the shipped reach and the leg its own
+    (`ensure_reach_binary`); and the machine must be the one the rows are
     named for (`gzpass_topology_problem`).
     """
     figure = "gzip-first-pass"
@@ -309,10 +309,10 @@ def run_gzip_first_pass(session: Session) -> str:
     if to_sweep and not session.cfg.dry_run:
         if problem := gzpass_topology_problem(gzpass_topology()):
             raise RuntimeError(f"{figure} cannot be taken here: {problem}")
-        if (shipped := leg_binaries.binary_chunk(session.cfg.bin_pgdt)) != gzip_charge.GZIP_CHUNK:
+        if (shipped := leg_binaries.binary_reach(session.cfg.bin_pgdt)) != gzip_charge.GZIP_REACH:
             raise RuntimeError(
-                f"{figure}: the shipped binary cuts {shipped}-byte chunks, not the shipped "
-                f"{gzip_charge.GZIP_CHUNK}: it is a leg's build, and every other row would read it"
+                f"{figure}: the shipped binary cuts {shipped}-byte reaches, not the shipped "
+                f"{gzip_charge.GZIP_REACH}: it is a leg's build, and every other row would read it"
             )
     session.build_before_sweep(to_sweep)
 
@@ -360,12 +360,12 @@ def run_gzip_first_pass(session: Session) -> str:
             cells.append(cell)
         rows.append(cells)
     rows.append(
-        [f"`{GZPASS_CHUNK_JOBS}`, {leg_binaries.GZPASS_CHUNK_BYTES >> 20} MiB chunks"]
+        [f"`{GZPASS_REACH_JOBS}`, {leg_binaries.GZPASS_REACH_BYTES >> 20} MiB reaches"]
         + [
             f"{formatting.fmt_median_spread(v)} · {formatting.fmt_rate(plain, formatting.median(v))} · "
             f"{formatting.median(at(leg, 1)) / formatting.median(v):.2f}× serial"
             for leg, _, _ in register.GZPASS_WRITERS
-            for v in (at(leg, GZPASS_CHUNK_JOBS, leg_binaries.GZPASS_CHUNK_BINARY),)
+            for v in (at(leg, GZPASS_REACH_JOBS, leg_binaries.GZPASS_REACH_BINARY),)
         ]
     )
     table = formatting.md_table(["`--jobs`", *labels], rows)
@@ -381,13 +381,13 @@ def run_gzip_first_pass(session: Session) -> str:
 
     p, l1, lg = shapes.GZPASS_PHYSICAL, shapes.GZPASS_LOGICAL - 1, shapes.GZPASS_LOGICAL
     outcomes: dict[str, str] = {}
-    chunk_marks: dict[str, str] = {}
+    reach_marks: dict[str, str] = {}
     pair_rows = []
     for leg, label, _ in register.GZPASS_WRITERS:
         outcome = gzpass_outcome(at(leg, 1), at(leg, p), at(leg, l1), at(leg, lg))
         outcomes[label] = outcome
-        chunk_marks[leg] = mark(
-            at(leg, GZPASS_CHUNK_JOBS, leg_binaries.GZPASS_CHUNK_BINARY), at(leg, GZPASS_CHUNK_JOBS)
+        reach_marks[leg] = mark(
+            at(leg, GZPASS_REACH_JOBS, leg_binaries.GZPASS_REACH_BINARY), at(leg, GZPASS_REACH_JOBS)
         )
         pair_rows.append(
             [
@@ -397,7 +397,7 @@ def run_gzip_first_pass(session: Session) -> str:
                 pair(at(leg, lg), at(leg, p)),
                 pair(at(leg, l1), at(leg, p)),
                 pair(at(leg, l1), at(leg, lg)),
-                pair(at(leg, GZPASS_CHUNK_JOBS, leg_binaries.GZPASS_CHUNK_BINARY), at(leg, GZPASS_CHUNK_JOBS)),
+                pair(at(leg, GZPASS_REACH_JOBS, leg_binaries.GZPASS_REACH_BINARY), at(leg, GZPASS_REACH_JOBS)),
                 f"**{outcome}**",
             ]
         )
@@ -409,8 +409,8 @@ def run_gzip_first_pass(session: Session) -> str:
             f"`{lg}` against `{p}`",
             f"`{l1}` against `{p}`",
             f"`{l1}` against `{lg}`",
-            f"{leg_binaries.GZPASS_CHUNK_BYTES >> 20} MiB against {gzip_charge.GZIP_CHUNK >> 20} MiB chunks, "
-            f"`{GZPASS_CHUNK_JOBS}`",
+            f"{leg_binaries.GZPASS_REACH_BYTES >> 20} MiB against {gzip_charge.GZIP_REACH >> 20} MiB reaches, "
+            f"`{GZPASS_REACH_JOBS}`",
             "Outcome",
         ],
         pair_rows,
@@ -435,8 +435,8 @@ def run_gzip_first_pass(session: Session) -> str:
         "pass, no cache preceding it, and its started line names the workers it may run. `--jobs` "
         "counts the frontier and not the scan's thread. Each writer's file is its own sweep, "
         "with the plain `parse` of `control` read in it, the floor a first pass falls toward. "
-        f"The {leg_binaries.GZPASS_CHUNK_BYTES >> 20} MiB row is a build of its own, the shipped build but "
-        "for the chunk (`pgdt --version` names it), so its layout differs too.\n\n"
+        f"The {leg_binaries.GZPASS_REACH_BYTES >> 20} MiB row is a build of its own, the shipped build but "
+        "for the reach (`pgdt --version` names it), so its layout differs too.\n\n"
         + files
         + "\n\n**Paired by rep.** Every leg of a sweep runs in each rep, the order reversed "
         "in the second half, so a count is read against another rep by rep. The first column "
@@ -452,7 +452,7 @@ def run_gzip_first_pass(session: Session) -> str:
         + "\n\n"
         + gzpass_verdict(outcomes)
         + " "
-        + gzpass_chunk_verdict(chunk_marks, {leg: label for leg, label, _ in register.GZPASS_WRITERS})
+        + gzpass_reach_verdict(reach_marks, {leg: label for leg, label, _ in register.GZPASS_WRITERS})
         + "\n\n"
         + prose._per_rep(figure, session, specs)
     )

@@ -1,4 +1,4 @@
-"""The builds a figure's legs differ by -- allocator, release profile, chunk size, purge delay, the
+"""The builds a figure's legs differ by -- allocator, release profile, gzip reach, purge delay, the
 instrument -- each built once a sitting and asked which it is before it is timed."""
 
 from __future__ import annotations
@@ -276,78 +276,81 @@ def ensure_profile_binary(cfg: Config, leg: str, log: Callable[[str], None]) -> 
     log(f"  {out.name}: {leg}, {allocator}")
     return out
 
-#: The `gzip-first-pass` figure's chunk-length leg: `pgdt`'s feature naming
+#: The `gzip-first-pass` figure's reach-length leg: `pgdt`'s feature naming
 #: it, and the binary a `RunSpec` names it by. The shipped build but for a
-#: first pass's chunk, the 1 MiB input chunk in place of rapidgzip's 4 MiB,
+#: first pass's reach, the 1 MiB input chunk in place of rapidgzip's 4 MiB,
 #: the speculation limit held: the length D121 rejects, so a re-take can meet
 #: its `Reopens` (`docs/design/decisions.md`, "D121").
-GZPASS_CHUNK_LEG = "gzip-1mib-chunks"
+GZPASS_REACH_LEG = "gzip-1mib-reach"
 
-GZPASS_CHUNK_BINARY = f"chunk:{GZPASS_CHUNK_LEG}"
+#: The binary a `RunSpec` names that leg by.
+#:
+#: M404: "chunk" here is a gzip task's reach, kept until `gzip-first-pass`'s next sitting renames it.
+GZPASS_REACH_BINARY = "chunk:gzip-1mib-chunks"
 
-#: The chunk length that leg's first pass cuts, in bytes, and what its
-#: `--version` names (`crates/pgdt/src/version.rs`, `CHUNK_MARKER`); a build
-#: naming none cuts the shipped `GZIP_CHUNK`.
-GZPASS_CHUNK_BYTES = 1 * config.MIB
+#: The reach length that leg's first pass cuts, in bytes, and what its
+#: `--version` names (`crates/pgdt/src/version.rs`, `REACH_MARKER`); a build
+#: naming none cuts the shipped `GZIP_REACH`.
+GZPASS_REACH_BYTES = 1 * config.MIB
 
-CHUNK_RE = re.compile(r"\(gzip chunk: (\d+) MiB\)")
+REACH_RE = re.compile(r"\(gzip reach: (\d+) MiB\)")
 
 
-def binary_chunk(binary: Path) -> int:
-    """The chunk length a built `pgdt`'s gzip first pass cuts, in bytes, read
+def binary_reach(binary: Path) -> int:
+    """The reach length a built `pgdt`'s gzip first pass cuts, in bytes, read
     out of the binary for `binary_allocator`'s reason: two legs differing by
     a feature are a comparison of two identical binaries the moment the
     feature is dropped. A binary naming none cuts the shipped length."""
     out = host.run([str(binary), "--version"], capture=True)
-    match = CHUNK_RE.search(out)
-    return int(match.group(1)) * config.MIB if match else gzip_charge.GZIP_CHUNK
+    match = REACH_RE.search(out)
+    return int(match.group(1)) * config.MIB if match else gzip_charge.GZIP_REACH
 
 #: Legs built by this process, and legs a dry run has announced, for
 #: `_ALLOC_BUILT`'s and `_ALLOC_ANNOUNCED`'s reasons.
-_CHUNK_BUILT: set[str] = set()
+_REACH_BUILT: set[str] = set()
 
-_CHUNK_ANNOUNCED: set[str] = set()
+_REACH_ANNOUNCED: set[str] = set()
 
 
-def ensure_chunk_binary(cfg: Config, leg: str, log: Callable[[str], None]) -> Path:
-    """`gzip-first-pass`'s chunk-length leg, built and then interrogated.
+def ensure_reach_binary(cfg: Config, leg: str, log: Callable[[str], None]) -> Path:
+    """`gzip-first-pass`'s reach-length leg, built and then interrogated.
 
-    `ensure_allocator_binary`'s details, with the chunk in the allocator's
+    `ensure_allocator_binary`'s details, with the reach in the allocator's
     place: **the default features plus the leg's**, so it links the shipped
-    allocator and differs from the shipped binary by the chunk alone; **its
-    own target dir**; **`--version` read back**, naming this leg's chunk, the
+    allocator and differs from the shipped binary by the reach alone; **its
+    own target dir**; **`--version` read back**, naming this leg's reach, the
     shipped allocator and `release`, or the leg is refused; and **once per
     process**. Built in the release image (`build_in_image`), as the shipped
     binary is. What a separate build cannot remove is its layout, which a
     constant moved may move (`measurements.md`, "Two builds of one source can
     differ by layout"); the figure's table says so."""
-    if leg != GZPASS_CHUNK_LEG:
-        raise ValueError(f"unknown chunk leg {leg!r}")
+    if leg != GZPASS_REACH_LEG:
+        raise ValueError(f"unknown reach leg {leg!r}")
     out = cfg.out_dir / f"pgdt-{leg}"
-    if leg in _CHUNK_BUILT:
+    if leg in _REACH_BUILT:
         return out
     target = image.image_target_dir(cfg, leg)
     if cfg.dry_run:
-        if leg not in _CHUNK_ANNOUNCED:
-            _CHUNK_ANNOUNCED.add(leg)
-            log(f"  [dry-run] would build the {leg} chunk leg into {target}")
+        if leg not in _REACH_ANNOUNCED:
+            _REACH_ANNOUNCED.add(leg)
+            log(f"  [dry-run] would build the {leg} reach leg into {target}")
         return out
-    log(f"  building the {leg} chunk leg into {target}")
+    log(f"  building the {leg} reach leg into {target}")
     cfg.out_dir.mkdir(parents=True, exist_ok=True)
     built = image.build_in_image(cfg, release.Build(features=(leg,)), target_dir=target)
     shutil.copyfile(built, out)
     out.chmod(0o755)
-    _CHUNK_BUILT.add(leg)
-    chunk, allocator, profile = binary_chunk(out), binary_allocator(out), binary_profile(out)
-    if (chunk, allocator, profile) != (GZPASS_CHUNK_BYTES, ALLOCATOR_LEGS[0], "release"):
+    _REACH_BUILT.add(leg)
+    reach, allocator, profile = binary_reach(out), binary_allocator(out), binary_profile(out)
+    if (reach, allocator, profile) != (GZPASS_REACH_BYTES, ALLOCATOR_LEGS[0], "release"):
         out.unlink()
-        _CHUNK_BUILT.discard(leg)
+        _REACH_BUILT.discard(leg)
         raise RuntimeError(
-            f"the {leg} leg reports a {chunk}-byte chunk, allocator `{allocator}` and profile "
-            f"`{profile}`: a leg is the shipped build but for a {GZPASS_CHUNK_BYTES}-byte "
-            "chunk, or timing it publishes a comparison of something else"
+            f"the {leg} leg reports a {reach}-byte reach, allocator `{allocator}` and profile "
+            f"`{profile}`: a leg is the shipped build but for a {GZPASS_REACH_BYTES}-byte "
+            "reach, or timing it publishes a comparison of something else"
         )
-    log(f"  {out.name}: {chunk >> 20} MiB chunks, {allocator}, {profile}")
+    log(f"  {out.name}: {reach >> 20} MiB reaches, {allocator}, {profile}")
     return out
 
 #: Whether the instrument build has already been made by this process, for

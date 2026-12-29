@@ -272,7 +272,7 @@ ARCHIVE_READ = (
 #: registered input, the writer that wrote it, and what that file is to a
 #: reader. **Every one is `control`**, so a leg's plaintext and its rate's
 #: denominator are one file's and the legs differ by their writer's blocks
-#: alone, which is what a speculation finds a chunk's start by.
+#: alone, which is what a speculation finds a reach's start by.
 GZPASS_WRITERS: tuple[tuple[str, str, str], ...] = (
     ("control_gz", f"zlib {ZLIB_VERSION}, level 6", "`pg_dump -Z` over stock zlib"),
     (
@@ -1223,7 +1223,7 @@ FIGURES: list[declaration.Figure] = [
         warm_inputs=("dynfilter",),
     ),
     # gzip's resident against its charge, at three worker counts over two
-    # single members' first passes, one whose chunks reach the speculation
+    # single members' first passes, one whose reaches fill the speculation
     # limit, a BGZF file's parcel path and a member's over its finished index. `depends` is
     # `parallel-peak-rss`'s read path with gzip's in place of xz's, plus the
     # map and the cache, where a per-block cost would read as remainder, and
@@ -1257,8 +1257,8 @@ FIGURES: list[declaration.Figure] = [
         memory=shapes.GZPASS_MEMORY,
     ),
     # A gzip first pass's wall clock against the worker count, over four
-    # writers' single members, and at two chunk lengths. `depends` is
-    # `gzip-resident`'s read path less its resident instrument, plus the chunk
+    # writers' single members, and at two reach lengths. `depends` is
+    # `gzip-resident`'s read path less its resident instrument, plus the reach
     # leg's feature, declared in both manifests.
     declaration.Figure(
         id="gzip-first-pass",

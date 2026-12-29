@@ -30,24 +30,24 @@ GZIP_LIMIT_LEG = shapes.GZIP_RSS_LEGS[1][0]
 #: How far past the speculation limit's ratio the limit leg's member must
 #: pack, plaintext over compressed bytes, before a sitting reads it
 #: (`gzip_limit_ratio_problem`): a quarter, fixed before the sitting, so a
-#: chunk packing looser than the file's mean still inflates to the limit.
+#: reach packing looser than the file's mean still inflates to the limit.
 GZIP_LIMIT_ROOM = 1.25
 
 
 def gzip_limit_ratio_problem(plaintext: int, packed: int) -> str | None:
     """Why a limit leg of `packed` compressed bytes over `plaintext` bytes
-    fills no task's charge, or `None`: its mean ratio must exceed what a chunk
-    of `GZIP_CHUNK` needs to inflate to `GZIP_SPECULATION_LIMIT` by
+    fills no task's charge, or `None`: its mean ratio must exceed what a reach
+    of `GZIP_REACH` needs to inflate to `GZIP_SPECULATION_LIMIT` by
     `GZIP_LIMIT_ROOM`.
 
     `plaintext` is the length of the dump the member was generated from,
     which the member's own plaintext keeps to within one run of rows
     (`generate_repeated_rows.py`)."""
-    need = gzip_charge.GZIP_SPECULATION_LIMIT / gzip_charge.GZIP_CHUNK * GZIP_LIMIT_ROOM
+    need = gzip_charge.GZIP_SPECULATION_LIMIT / gzip_charge.GZIP_REACH * GZIP_LIMIT_ROOM
     if packed <= 0 or plaintext / packed < need:
         ratio = plaintext / packed if packed > 0 else 0.0
         return (
-            f"the limit leg packs {ratio:.2f} : 1, and a chunk reaches the speculation limit "
+            f"the limit leg packs {ratio:.2f} : 1, and a reach fills the speculation limit "
             f"with room only past {need:.2f} : 1, so its first pass fills no task's charge: "
             "move `generate_repeated_rows.REPEAT`"
         )
@@ -141,8 +141,8 @@ def run_gzip_resident(session: Session) -> str:
     counts, not a fit.
 
     **What would falsify a task's charge as a bound** is the limit leg's
-    secant: each added worker holding more than `Chunking::task_bytes` on a
-    member whose chunks reach the limit, an under-bill that admits workers a
+    secant: each added worker holding more than `Reaches::task_bytes` on a
+    member whose reaches fill the limit, an under-bill that admits workers a
     container then kills (D124). The secant table says, leg by
     leg, whether a worker held past its charge. The limit leg is refused
     before any leg is read unless its member packs past the limit's ratio
@@ -327,7 +327,7 @@ def run_gzip_resident(session: Session) -> str:
         "`parse` over the complete cache an untimed metadata-level `parse` wrote in the same "
         "container, every parcel re-read through the parcel cache. The first and the BGZF leg are "
         "`control` at `pg_dump`'s level 6, through one zlib; **the limit leg** is `control`'s rows repeated in runs, deflated the same way, "
-        "so it packs past the ratio at which a chunk inflates to the speculation limit and "
+        "so it packs past the ratio at which a reach inflates to the speculation limit and "
         "fills the plaintext terms of a task's charge (`generate_repeated_rows.py`).\n\n"
         + sizes
         + "\n\n**The charge against what was held**, cell by cell, read against "
@@ -355,7 +355,7 @@ def run_gzip_resident(session: Session) -> str:
         + "\n\n**What each added worker held, against what it was charged**, the secant "
         f"between `--jobs {low}` and `--jobs {high}` over the worst reps: two counts, so a "
         "difference the axis measured and not a fit. On a first-pass leg it is what a task "
-        "ahead holds against `Chunking::task_bytes`, which prices the speculation limit no "
+        "ahead holds against `Reaches::task_bytes`, which prices the speculation limit no "
         "leg varies, and on the limit leg a worker held past it is an under-bill; on the "
         "parcel-path legs, a reader's charge and the parcel its pool grows by above "
         "`POOL_DEPTH`:\n\n"

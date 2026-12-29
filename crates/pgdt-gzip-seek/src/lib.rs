@@ -19,10 +19,10 @@
 //! inside a static block before one of its symbols — and at every member
 //! start but a BGZF member's joining a pallet (below), and handing each
 //! checkpoint's window out as it goes. [`Parallel`] is the same
-//! pass with chunks of the file ahead of it found speculatively — a BGZF
-//! file's read off its members' headers — and decoded,
-//! on whatever threads the caller runs its [`ChunkTask`]s on, and it builds
-//! the same index whatever ran. A **BGZF** file states every
+//! pass with reaches of the file, a fixed count of its compressed bytes each,
+//! found speculatively ahead of it — a BGZF file's read off its members'
+//! headers — and decoded, on whatever threads the caller runs its
+//! [`ReachTask`]s on, and it builds the same index whatever ran. A **BGZF** file states every
 //! member's length in its header, so [`Walk`] reads its index off the headers
 //! and trailers without decoding a byte, coalescing members into pallets of at
 //! least the spacing — and a forward pass over one coalesces them alike,
@@ -31,7 +31,7 @@
 //!
 //! **Nothing here reads a file.** Every type is driven by bytes the caller
 //! supplies — [`Forward::read`], [`Parallel::read`] and [`PalletRead::read`]
-//! take the next compressed bytes and space for plaintext, a [`ChunkTask`]
+//! take the next compressed bytes and space for plaintext, a [`ReachTask`]
 //! and a [`Walk`] say where they need bytes from and take them back — and
 //! none starts a thread, holds a borrow across calls, or has a lifetime, so a
 //! caller decodes on whatever thread and over whatever transport it has.
@@ -93,7 +93,7 @@
 //! otherwise (`docs/design/decisions.md`, "D112") — and [`engine`] names the
 //! one a build links. A speculation decodes with a deflate decoder of the
 //! crate's own, the one decode the zlib API cannot make — from a block found
-//! mid-member, its history unknown — but only to find where a chunk begins and
+//! mid-member, its history unknown — but only to find where a reach begins and
 //! what history it ends with: every byte of plaintext the crate hands out is
 //! the engine's (`docs/design/decisions.md`, "D117").
 // upstream: UF4 -- the root raises nothing above the workspace's
@@ -102,7 +102,6 @@
 
 mod bgzf;
 mod check;
-mod chunk;
 mod engine;
 mod error;
 mod find;
@@ -114,6 +113,7 @@ mod native;
 mod pallet;
 mod parallel;
 mod placement;
+mod reach;
 mod speculate;
 #[cfg(test)]
 mod test_support;
@@ -127,6 +127,6 @@ pub use framing::Framing;
 pub use index::{Checkpoint, End, Index, PalletTask, ParcelStart, Size, Start};
 pub use member::GZIP_MAGIC;
 pub use pallet::{PalletRead, Progress};
-pub use parallel::{ChunkDone, ChunkTask, Parallel, ParallelStep, TaskId};
+pub use parallel::{Parallel, ParallelStep, ReachDone, ReachTask, TaskId};
 pub use speculate::SPECULATION_LIMIT;
 pub use zlib::{DECODER_BYTES, WINDOW_SIZE, engine};

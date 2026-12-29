@@ -3,9 +3,9 @@
 //! the 32 KiB of history before it unknown.
 //!
 //! **What it is for is speculation.** A
-//! parallel first pass ([`Parallel`](crate::Parallel)) decodes each chunk of
-//! the file from a block boundary it guessed, before the chunk ahead of it is
-//! decoded — a BGZF chunk, read off its members' headers, excepted — so a back-reference into the history before the boundary cannot
+//! parallel first pass ([`Parallel`](crate::Parallel)) decodes each reach of
+//! the file from a block boundary it guessed, before the reach ahead of it is
+//! decoded — a BGZF reach, read off its members' headers, excepted — so a back-reference into the history before the boundary cannot
 //! be resolved yet: this decoder writes a **marker** in its place — a 16-bit
 //! value naming which byte of that history it copies — and the markers are
 //! resolved once the history is known. Once 32 KiB have been written with no
@@ -14,9 +14,9 @@
 //! block.
 //!
 //! **Its plaintext is never handed out.** What a speculation keeps is where
-//! its chunk begins and stops and the history at the stop, still marked; the
-//! pass resolves that into the window the next chunk begins with, and the
-//! engine decodes every chunk from it, so a fault here costs a chunk's
+//! its reach begins and stops and the history at the stop, still marked; the
+//! pass resolves that into the window the next reach begins with, and the
+//! engine decodes every reach from it, so a fault here costs a reach's
 //! parallelism, never a byte (`docs/design/decisions.md`, "D117").
 //!
 //! **It also walks a fixed block** without producing a byte, to find where a

@@ -111,8 +111,8 @@ HEAPTRACK_AXIS: tuple[tuple[str, str], ...] = tuple(
 #: count and at `POOL_DEPTH`'s, `gzip-resident`'s two upper rows.
 #:
 #: **Read as a difference, it names what twenty added workers asked for**, by
-#: call stack: the secant that figure reads against `Chunking::task_bytes`,
-#: attributed term by term. The limit leg, because it is the one whose chunks
+#: call stack: the secant that figure reads against `Reaches::task_bytes`,
+#: attributed term by term. The limit leg, because it is the one whose reaches
 #: fill a task's plaintext terms, so a remainder past them is a worker's own.
 #: The twenty-four-job shape is first, so the diff is it less the four-job one.
 HEAPTRACK_FIRST_PASS_AXIS: tuple[tuple[str, str], ...] = tuple(
