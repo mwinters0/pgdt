@@ -69,7 +69,12 @@ legacy maximum ("D285"), zstd's at the first entry's window.
 
 **Why P52 cares.** Once entries are read beside one another a mapping pass runs several first passes, each keeping
 parcels ahead, and is billed one; the recommendation, by one stream, is too low; which entry sizes the bill, where their
-windows differ, is this phase's.
+windows differ, is this phase's. **What each keeps ahead is a candidate for less**: three whatever its readers ("D295"),
+84 MiB a pass, so eight passes of one reader each, sixteen threads by P51's count, hold 672 MiB in parcels ahead alone,
+and 224 at one each. As many ahead as a pass has readers, up to three, keeps the bill a function of the count. It rests on
+2 jobs alone, where one ahead read level with three over four files, two of those cells noisy, and some text was decoded
+twice, unattributed; at 4 jobs and up one ahead read 3 to 15% slower over lz4 and the archive, and two at 3 jobs is unread
+(`runs/51.8.2-parcels-ahead/`).
 
 **Origin.** The compressed entries' landing, 2026-12-13
 ([`decisions.md`](decisions.md), "D306"). *Contingent on* that file.

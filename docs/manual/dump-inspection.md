@@ -1136,12 +1136,13 @@ the file rather than a sample of it:
 
 **Nothing is killed for want of statistics**, and the remedy is memory: a table
 of a thousand text columns will never gather under a small container however it
-is tuned, so raise `--memory` (or give the container more) and parse again.
+is tuned, so raise `--memory` (or give the container more) until
+`statistics_bytes=` is larger, and parse again.
 
 **The cache records that it declined, and the number it declined under.** A
-later `parse` at the same allowance or a smaller one leaves the block alone and
-prints that line again rather than re-reading 300 GB to decline a second time;
-one at a larger allowance re-reads it. `--row-group-size` and
+later `parse` whose `statistics_bytes=` is the same or smaller leaves the block alone
+and prints that line again rather than re-reading 300 GB to decline a second time;
+one that has more re-reads it. `--row-group-size` and
 `--row-group-min-rows` do not help here: how fine the groups are is your
 choice and is never quietly changed to fit memory, because a cache must not
 depend on the container that happened to write it.
@@ -1673,8 +1674,11 @@ finished block gathered is held until the scan ends. So on a dump long enough
 to reach it, the blocks before that point keep their statistics and **nearly every
 block after it declines**, all but one small enough for what is left — a later query then prunes over the early part of
 the file and reads the rest whole. A run that does this says so once per
-declined block. Raising `--memory` moves the point where it happens, and is
-what re-reads the blocks that declined.
+declined block. A larger `statistics_bytes` moves that point later, and is what
+re-reads the blocks that declined. **Raising `--memory` a little can lower it**:
+where the addition pays for another worker, the worker is paid for first and
+statistics get what is left. So look at `statistics_bytes=` after raising it, and
+raise `--memory` further, or state a smaller `--jobs`, where it fell.
 
 `scan started` below repeats the two resolved numbers without the provenance
 clauses — it keeps the bare `(default)` marker where one worker runs over a source that

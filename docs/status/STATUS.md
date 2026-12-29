@@ -145,8 +145,11 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
   its own table alone.
 - [ ] **51.9** Gzip: a task's text handed on uncopied, its workers dividing themselves, a task's reach; a directory's `.gz`
   entry shared as a gzip dump is, its block and its run.
-- [ ] **51.10** Counts and the rest of the bill: an open stream's ceiling, gzip's first pass billed what it holds, a piece
-  out past the width what it holds (`KD262`, `KD263`).
+- [ ] **51.10** Counts and the rest of the bill: an open stream's ceiling, gzip's first pass billed what it holds, a
+  piece out past the width what it holds (`KD262`, `KD263`). The allowances at which each codec's bill seats fewer than
+  three readers three parcels ahead, and more at one, are worked out, 1 GiB among gzip's raising the depth again
+  ("D295"). A run its budget alone keeps from running ahead says `bound_by="budget"`, and seats what it asked for when
+  given the `would_hold_bytes` it was told; the manual's account of `bound_by=` with it.
 - [ ] **51.11** A fetched compressed dump shared under a stated count, its pass billed once (`KD235`).
 - [ ] **51.12** `first-parse-readers` re-taken, one build: the archive's trigger read.
 - [ ] **51.13** The phase's sitting, and its reading.
@@ -186,14 +189,4 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **A run too short of memory for three parcels ahead still runs one worker, though the spec's condition for looking
-  again is met.** P51's spec, "Counts and the charge", refuses a depth that gives way to the allowance, "reopened if one
-  parcel ahead reads slower than three and is still well worth having". 51.8.2 read both: one ahead is 5% slower than
-  three over a gzip custom archive at 24 jobs, and at two jobs it is 1.3 to 1.5 times as fast as one job, which runs
-  nothing ahead (`runs/51.8.2-parcels-ahead/README.txt`). **The call**: three stays the one depth, and nothing was built,
-  the slice's row asking for a number and not for a second rule. **What is asked**: whether the refusal stands.
-  **Recommended: it stands, with its condition narrowed** to a run held to such an allowance found to matter. By the bills
-  only a stated allowance of about 800 to 900 MiB gains a pass ahead by it, a band some 70 MiB wide for each codec, and
-  the price is what the spec names: a second rule for how deep a run goes. Above the band one ahead would seat up to two
-  readers more for the same bytes, whose walls are unread. **Reconsidering** adds a slice before 51.10, which bills the
-  same formula for gzip; keeping the refusal edits that one line of the spec.
+*(None open.)*

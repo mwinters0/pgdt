@@ -26,7 +26,14 @@ number from its environment (`trial.patch`). The prediction, that one would do, 
   the readers seated after it; a trace of the unread count would say.
 - **At 2 jobs, one or two ahead decodes some text twice**, up to 3% of the archive's file, and three does not.
   Unattributed, and met again by whoever lowers the number.
-- **One parcel ahead is well worth having beside none**, which meets the spec's condition for a depth that gives way to
-  the allowance: [`STATUS.md`](STATUS.md), "Decisions worth another look".
+- **A run the allowance holds to one worker could be over twice as fast one parcel ahead**, and stays as it is: "D295",
+  [`decisions.md`](../design/decisions.md). The stretch, by the bills, at `pg_dump`'s own level: 836 to about 975 MiB
+  allowed over lz4, 795 to about 900 over the archive, 817 to 887 over zstd; a zstd window of 128 MiB puts its at about
+  2,077 to 2,147. By hand, one rep a cell at 4 jobs, two files (`runs/51.8.2-review/`): lz4 at 904 MiB 6.33 s and 2.74,
+  the archive at 848 7.47 and 3.29; from 980 over lz4 and 904 over the archive one is the slower.
+- **The form worth building if it reopens**: one ahead until three readers are seated, then the depth, then more readers.
+  No loss was found by those same readings, which hold no file of short blocks. One ahead only where three does not fit
+  makes more memory slower, and readers first at every count is slower at a high one,
+  over the archive and short blocks.
 - **The readings' inputs are deletable**: `/mnt/ssd/fedora/scratch/pgdump_query/51.7-ahead/` and `51.8.1-entry-fold/`
   beside it. Neither 51.8.3 nor 51.9 has a reading written that names them.

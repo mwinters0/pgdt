@@ -32,6 +32,22 @@ is a censored reading, while the 6.6% headroom on the surviving leg is not.
 
 ---
 
+## More memory can lose a table's statistics that less memory kept
+
+**Fact.** Each reader an allowance newly seats takes what statistics had, so what is kept does not rise with the
+allowance. As built, at 4 stated jobs over a one-table lz4 dump, the table's statistics were kept at 832, 928, 960 and
+1,024 MiB and declined at 912, 944 and 980; over a gzip custom archive, kept at 848 and 928, declined at 880, 904, 912
+and 944 (`runs/51.8.2-review/held.log`, one rep a cell; the table's hold 6 to 10 MiB, 11 to 14 at their peak). Over lz4
+at two and at three workers the run that declined was the faster one. By hand, no figure.
+
+**Why P22 cares.** Who has first claim on that stretch is this phase's to say: "D85" carves the workers first. The answer
+also reopens how far a first pass decodes ahead under a tight allowance ("D295"), refused while it would move where
+statistics are lost.
+
+**Origin.** The review of how many parcels a pass keeps ahead, 2026-12-29. *Contingent on* "D85" and "D344".
+
+---
+
 ## A query bills its loaded statistics rather than reserving them
 
 **Fact.** *A remainder that grows with the statistics volume is billed, not

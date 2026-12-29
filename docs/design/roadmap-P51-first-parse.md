@@ -144,8 +144,15 @@ first, and each thing it takes on rests on a named finding, cited where it is se
   today's counts: gzip its physical cores, the others one. **A fetched source keeps one**, "D2" standing.
 - **Text ahead of the scan is bounded by a few parcels whatever the count**, one number for every run, read and not
   assumed ("What is checked"). A run whose allowance does not hold the pass ahead and one reader is one worker.
-  *Rejected:* a depth that gives way to the allowance, a second rule for how deep a run goes and a bill stating less than
-  the pass holds; reopened if one parcel ahead reads slower than three and is still well worth having.
+  *Rejected:* a depth that gives way to the allowance, though a run held to one worker by it could be over twice as fast
+  one parcel ahead: why, and what reopens it, is "D295".
+- **Where each codec's bill leaves such a run is worked out as gzip's is billed**: the stretch of allowances in which three
+  parcels ahead seat fewer than three readers, four workers with the pass's, and one ahead would seat more, by arithmetic
+  and no reading. Past three readers a depth seating more of them counts for nothing here. A stretch that holds 1 GiB, or
+  another size containers are commonly given, raises the depth again.
+- **A run its budget alone keeps from running ahead says so**: `scan arrangement` names the budget and the bytes that seat
+  what was asked, a run given them seating it, and names the source only where the source holds the run to one reader. A
+  stream held by both, a fetched one under a small allowance, names the source.
 - **The bill is what is held.** The pass, once: its forward decode, the decode behind it and its scratch, as one pass is
   charged today, and the parcels it holds ahead of the scan. A seated reader: the parcel it scans and its carry. A
   reader not seated: nothing, credited as a parked reader is. A piece out past the width: the line it carries, once a
@@ -291,7 +298,8 @@ uses it. **Slice 1 exists to produce evidence**, and slices 13 and 14 are the tw
    **an archive's entry whose pass is one decode**; 51.8.2, **how far ahead the pass runs**, read; and 51.8.3, **an
    archive's `INSERT` run, first read**, a bare archive's with it, one loop serving a run whatever source holds it.
 9. **Gzip**: a task's text handed on, workers dividing themselves, the reach, over a directory's `.gz` entry as over a dump.
-10. **Counts and the rest of the bill**: the ceiling, gzip's pass, a piece out past the width.
+10. **Counts and the rest of the bill**: the ceiling, gzip's pass, a piece out past the width; where each codec's bill leaves
+    a run one worker, worked out; and a run its budget holds to one reader saying so.
 11. **A fetched source under a stated count.**
 12. **The figure re-taken**, one build: the archive's trigger read.
 13. **The sitting and its reading.**
