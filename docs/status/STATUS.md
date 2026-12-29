@@ -160,11 +160,17 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
   a file of one reach among them, which is shared under a stated count as a longer one is; and the allowances at which
   each codec's bill seats fewer than three readers three parcels ahead, and more at one, worked out, 1 GiB among gzip's
   ("D344", "D295", [notes](roadmap-P51.10-gzip-bill-notes.md)).
-- [ ] **51.10.1** A piece out past the width billed what it holds, once a pass (`KD262`, `KD263`).
-- [ ] **51.10.2** An open stream's unstated count a ceiling at the CPU quota where rows are gathered or checked, a reader
-  seated as a parcel is ready for it.
+- [ ] **51.10.1** A block's or a run's piece out past the width billed what it holds: its line once a pass, and a decode
+  of its own inside the run's allowance when it makes one, a run that makes none billed none. A test makes that decode
+  happen, over an indexed stream, and another that an open one's is billed already (`KD262`, `KD263`).
+- [ ] **51.10.2** An open stream's unstated count, a dump's or an archive's entry's, a ceiling at the CPU quota where rows
+  are gathered or checked, a reader seated as a parcel is ready for it. By default a directory of short `.gz` files, and a
+  custom archive of short tables, are no slower than before it, past their reps' ranges. What a default parse keeps of
+  statistics is read before and after at 1 GiB, over an lz4 dump and a custom archive, and what is lost is said, in the
+  manual too, with the smaller `--jobs` that buys it back.
 - [ ] **51.10.3** A run its budget alone keeps from running ahead says `bound_by="budget"`, and seats what it asked for
-  when given the `would_hold_bytes` it was told; the manual's account of `bound_by=` with it.
+  when given the `would_hold_bytes` it was told; the manual's account with it, of `bound_by=` and of the count a first
+  pass cuts, which name the source for such a run.
 - [ ] **51.11** A fetched compressed dump shared under a stated count, its pass billed once (`KD235`).
 - [ ] **51.12** `first-parse-readers` re-taken, one build: the archive's trigger read.
 - [ ] **51.13** The phase's sitting, and its reading.
@@ -204,13 +210,4 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **A gzip dump's pass still keeps three parcels ahead, though 1 GiB lies in its stretch** (51.10). Allowed 1,020 to
-  1,059 MiB, a gathering parse seats two workers, one of them a reader, where one parcel ahead would seat three; the
-  spec has a stretch holding 1 GiB raise the depth again, and "D295" names it under "Reopens". *The call made*: three
-  stays, and the slice bills it. 1 GiB seats the two workers it seated before the slice, so no run is slower there than
-  it was, and changing the depth is a rule of its own, to be read over every codec. *What it costs, at most*: 40% of the
-  wall at 1 GiB, 2.4 s to 1.4 over one wide block, which is three workers against two with three parcels ahead at each;
-  one ahead was not read. *What reconsidering changes*: the depth in `WorkerMemory::filing` and the pass's limit
-  become one ahead until three readers are seated, then three, then more readers, the form
-  [51.8.2's notes](roadmap-P51.8.2-parcels-ahead-notes.md) give, a slice of its own before 51.10.2, whose ceiling makes
-  a default run in such a container meet it.
+*(None open.)*

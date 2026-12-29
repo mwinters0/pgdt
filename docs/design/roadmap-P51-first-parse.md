@@ -137,8 +137,10 @@ first, and each thing it takes on rests on a named finding, cited where it is se
 - **An unstated count over an open stream is a ceiling at the CPU quota, its logical cores, where rows are gathered
   or checked.** A reader is seated when a parcel is ready for it and the rest stay parked, as a plain file's readers above its width
   are ("D162"). A stream held at its decode seats the few it can feed. It amends "D2"'s refusal of a compressed
-  ceiling for an open stream alone, and "D336"'s one worker for an unread entry. *Rejected:* the quota as a count,
-  which bills workers a stream held at its decode has no work for.
+  ceiling for an open stream alone, and "D336"'s one worker for an unread entry. **It can cost a default first parse of
+  a zstd or lz4 dump, or a compressed archive, statistics its one worker keeps**, under an allowance that does not seat the
+  whole ceiling, the workers being carved first ("D85"): accepted, who has first claim there being P22's. *Rejected:* the
+  quota as a count, which bills workers a stream held at its decode has no work for.
 - **A source's recommendation is asked with whether the pass gathers or checks rows**, so a pass doing neither keeps
   today's counts: gzip its physical cores, the others one. **A fetched source keeps one**, "D2" standing.
 - **Text ahead of the scan is bounded by a few parcels whatever the count**, one number for every run, read and not
@@ -147,18 +149,20 @@ first, and each thing it takes on rests on a named finding, cited where it is se
   one parcel ahead: why, and what reopens it, is "D295".
 - **Where each codec's bill leaves such a run is worked out as gzip's is billed**: the stretch of allowances in which three
   parcels ahead seat fewer than three readers, four workers with the pass's, and one ahead would seat more, by arithmetic
-  and no reading. Past three readers a depth seating more of them counts for nothing here. A stretch that holds 1 GiB, or
-  another size containers are commonly given, raises the depth again.
+  and no reading. Past three readers a depth seating more of them counts for nothing here. Gzip's holds 1 GiB, and three
+  stays there too: "D295".
 - **A run its budget alone keeps from running ahead says so**: `scan arrangement` names the budget and the bytes that seat
   what was asked, a run given them seating it, and names the source only where the source holds the run to one reader. A
   stream held by both, a fetched one under a small allowance, names the source.
 - **The bill is what is held.** The pass, once: its forward decode, the decode behind it and its scratch, as one pass is
   charged today, and the parcels it holds ahead of the scan. A seated reader: the parcel it scans and its carry. A
   reader not seated: nothing, credited as a parked reader is. A piece out past the width: the line it carries, once a
-  pass, and no reader's bill, holding neither parcel nor decoder. The ceiling is cut to the readers the allowance
-  affords, as any count is. It closes `KD235`; `KD157` stays unowned unless the bill closes it. A fold's width
-  is solved against the same formula. *Rejected:* every worker billed a pass; one reader billed until several are seated,
-  a run's back-fill after its pass reading inside the same budget.
+  pass, and no reader's bill, holding neither parcel nor decoder while it waits; and a decode of its own, where that line
+  outruns its neighbour's first parcel, only in the run and at the moment that makes one. The ceiling is cut to the
+  readers the allowance affords, as any count is. It closes `KD235`; `KD157` stays unowned unless the bill closes it. A
+  fold's width is solved against the same formula. *Rejected:* every worker billed a pass; one reader billed until several
+  are seated, a run's back-fill after its pass reading inside the same budget; that decode billed in every run, which
+  almost none makes, a default `.xz` parse then losing statistics in a small container.
 
 ### Which streams
 

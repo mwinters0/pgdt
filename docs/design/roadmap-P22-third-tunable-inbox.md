@@ -40,11 +40,17 @@ allowance. As built, at 4 stated jobs over a one-table lz4 dump, the table's sta
 and 944 (`runs/51.8.2-review/held.log`, one rep a cell; the table's hold 6 to 10 MiB, 11 to 14 at their peak). Over lz4
 at two and at three workers the run that declined was the faster one. By hand, no figure.
 
+**From 51.10.2 it is a default run's too**, over a zstd or lz4 dump or a compressed archive: one worker is billed there
+until it, and the readers a ceiling affords from it, those one decode never feeds among them. At 1 GiB on 24 CPUs that is 8
+to 22 MiB for statistics where 209 to 240 were; the tables, and what four workers would leave, are in
+[2026-12-29](../status/history/2026-12-29.md), "What a ceiling takes from a default parse's statistics".
+
 **Why P22 cares.** Who has first claim on that stretch is this phase's to say: "D85" carves the workers first. The answer
 also reopens how far a first pass decodes ahead under a tight allowance ("D295"), refused while it would move where
 statistics are lost.
 
-**Origin.** The review of how many parcels a pass keeps ahead, 2026-12-29. *Contingent on* "D85" and "D344".
+**Origin.** The reviews of how many parcels a pass keeps ahead and of 51.10's split, 2026-12-29. *Contingent on* "D85",
+"D344" and 51.10.2 landing as specified.
 
 ---
 

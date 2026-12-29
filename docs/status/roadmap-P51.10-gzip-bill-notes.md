@@ -39,8 +39,7 @@ fewer than three readers and one ahead would seat more, at `pg_dump`'s own level
 | A zstd dump; one of a 128 MiB window | 818 to 959 MiB; 2,078 to 2,219 |
 | An lz4 dump | 836 to 978 MiB |
 
-**1 GiB is in gzip's first**, by 4 MiB, which the spec has raise the depth again
-([STATUS](STATUS.md), "Decisions worth another look"). No other size containers are commonly given is in any.
+**1 GiB is in gzip's first**, by 4 MiB, and three stays ("D295"). No other size containers are commonly given is in any.
 
 ## Evidence
 

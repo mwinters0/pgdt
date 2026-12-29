@@ -32,7 +32,10 @@ number from its environment (`trial.patch`). The prediction, that one would do, 
   2,077 to 2,147. By hand, one rep a cell at 4 jobs, two files (`runs/51.8.2-review/`): lz4 at 904 MiB 6.33 s and 2.74,
   the archive at 848 7.47 and 3.29; from 980 over lz4 and 904 over the archive one is the slower.
 - **The form worth building if it reopens**: one ahead until three readers are seated, then the depth, then more readers.
-  No loss was found by those same readings, which hold no file of short blocks. One ahead only where three does not fit
+  Over lz4 and the archive those same readings found no loss, and hold no file of short blocks. **Over a gzip dump at
+  1 GiB it has one**: the third worker leaves statistics 3.9 MiB for 113.7, and neither table read kept its own, in two
+  fifths less wall; and the compressed bytes are read 1.26 and 1.45 times over for once, unattributed
+  (`runs/51.10-review/README.txt`). One ahead only where three does not fit
   makes more memory slower, and readers first at every count is slower at a high one,
   over the archive and short blocks.
 - **The readings' inputs are deletable**: `/mnt/ssd/fedora/scratch/pgdump_query/51.7-ahead/` and `51.8.1-entry-fold/`

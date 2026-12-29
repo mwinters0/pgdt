@@ -1726,9 +1726,13 @@ says — is refused for memory, naming where it starts, the bytes it needs and
 what the statistics took: by `query` before it reads a byte where the map
 records it, and by any pass as it meets it. Two
 things can still cut the count: a compressed dump whose largest block the
-budget cannot hold is read through the streaming decoder, and a gzip, lz4 or
-zstd dump with no complete index through its first pass, each **serial whatever `--jobs`
-said**; and a budget too small for the readers asked for buys fewer of them.
+budget cannot hold is read through the streaming decoder, **serial whatever `--jobs`
+said**, and a gzip, lz4 or zstd dump with no complete index is scanned by one
+reader through its first pass wherever it does not decompress ahead of the scan
+for several (above, "gzip files: the first pass builds the index" and "zstd and
+lz4 files"): where nothing is gathered or checked, over HTTP, or where the
+budget does not hold the text it would keep ready; and a budget too small for
+the readers asked for buys fewer of them.
 Either prints one line, once per scan:
 
 ```
@@ -1738,7 +1742,7 @@ Either prints one line, once per scan:
 
 `jobs=` is what is running, `asked=` is what `scan started` announced,
 `bound_by=` is which of the two cut it — `source` for a container path the
-budget could not afford or a first pass, `budget` for readers it could
+budget could not afford or a first pass one reader scans, `budget` for readers it could
 not afford — and
 `would_hold_bytes=` is what the arrangement that was refused would have held,
 which is the read-buffer budget to raise `--memory` past. **No such line means the

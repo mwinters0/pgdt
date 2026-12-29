@@ -377,15 +377,15 @@ several readers, D291's open serving it. Code: `pgdt_zstd_seek::Forward::check_a
 Evidence: `a_remote_seekable_zstd_file_s_pass_is_held_to_the_checksums_its_table_lists`.
 
 ### D295 A first pass decodes ahead of its readers where their rows are gathered or checked, and inside its reader's read elsewhere
-A reader scanning rows it gathers or checks says so (`Holdings::scanning`). Where that leaves the pass a thread and the
-run's budget its bill (D344), the frontier decodes on the kept thread (D126), a parcel at a time into the parcel cache
-(D332), at most three unread. Why: there the scan outweighs the decode. Rejected: one elsewhere, which won no cell of
-`first-pass-thread`; two unread, or one, slower in some cell; a depth the allowance picks, faster in one narrow stretch,
-a rule more moving where statistics are lost (D85); a queue of the pass's own; speculating as gzip's does (D125),
-failing at a block reusing its predecessor's tables; a read across parcels in a chunk slot, waiting on itself (D5).
-Reopens: elsewhere, a cheaper zstd decode (D286) or dearer scan; the depth, P22 changing who is carved first, or a bill
-whose stretch holds a common container's size. Code: `first_pass/ahead.rs`. Evidence: its tests, `first-pass-thread`,
-`frame-first-pass`, `runs/51.8.2-{parcels-ahead,review}/`, `runs/51.10-gzip-bill/`.
+Where rows are gathered or checked (`Holdings::scanning`), the pass has a thread and the run's budget holds its bill
+(D344), the frontier decodes on the kept thread (D126), a parcel at a time into the parcel cache (D332), at most three
+unread. Why: there the scan outweighs the decode. Rejected: one elsewhere, winning no cell of `first-pass-thread`; two
+unread, or one, slower in some cell; a depth the allowance picks, moving where statistics are lost (D85); a queue of the
+pass's own; speculating as gzip's does (D125), failing at a reused table; a read across parcels in a chunk slot, waiting
+on itself (D5). Accepted, against "A default runs as fast as the allocation permits": a default gzip parse in a gibibyte
+seats two workers, one ahead three, in two fifths less wall. Reopens: elsewhere, a cheaper zstd decode (D286) or dearer
+scan; the depth, P22 changing who is carved first. Code: `first_pass/ahead.rs`. Evidence: `first-pass-thread`,
+`frame-first-pass`, `runs/51.8.2-{parcels-ahead,review}/`, `runs/51.10-review/`.
 
 ### D345 A stream still being indexed is cut as its pass files it, a parcel a piece, and the leader waits for the cut
 Where a first pass runs ahead (D295), its advice places a leader's pieces (`Placing`), each ending where the parcel it
