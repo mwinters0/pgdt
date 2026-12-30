@@ -1,0 +1,22 @@
+// Shared by every machine's untracked runs/.stignore, which is one line:
+// #include shared.stignore
+/shared.stignore
+!/pgdq-koji-*
+/check
+/*/check
+/nextest
+/*/nextest
+/pgdt-*
+/*/pgdt-*
+/pgdq-*
+/*/pgdq-*
+/callgrind-count-pair
+/*/callgrind-count-pair
+/xzseek-probe.xz
+/*/xzseek-probe.xz
+/perf-whole-file.sql
+/*/perf-whole-file.sql
+*-worktree-*
+worktree-verify-*
+*.pgdt
+*.dqcache
