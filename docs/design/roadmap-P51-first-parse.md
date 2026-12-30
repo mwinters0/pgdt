@@ -141,6 +141,14 @@ first, and each thing it takes on rests on a named finding, cited where it is se
   a zstd or lz4 dump, or a compressed archive, statistics its one worker keeps**, under an allowance that does not seat the
   whole ceiling, the workers being carved first ("D85"): accepted, who has first claim there being P22's. *Rejected:* the
   quota as a count, which bills workers a stream held at its decode has no work for.
+- **That ceiling is no more than the stream's parcels can occupy**, a reader for each and one for the pass, by the bytes
+  it is stored in and a packing of 24 times: about a reader a MiB, and one worker where that is one parcel, for a whole
+  dump and an archive's entry alike, an archive going by the widest of its streams. It narrows "at the CPU quota" above:
+  a stream too short to be cut supplies the rest no work, and "a count the file cannot supply work for must not be
+  multiplied into a budget request" ([`roadmap.md`](roadmap.md), "Standing rules"). *Rejected:* the quota whatever the
+  length, or from 1 MiB up, either billing 24 workers for a table one reader has whole; a packing of 6, which ordinary
+  tables pass; the entry alone, a dump's length bounding its statistics too, the same bytes then recommended 24 workers
+  as a dump and three as a directory's file.
 - **A source's recommendation is asked with whether the pass gathers or checks rows**, so a pass doing neither keeps
   today's counts: gzip its physical cores, the others one. **A fetched source keeps one**, "D2" standing.
 - **Text ahead of the scan is bounded by a few parcels whatever the count**, one number for every run, read and not
@@ -307,7 +315,8 @@ uses it. **Slice 1 exists to produce evidence**, and slices 13 and 14 are the tw
    **the reach**, a rename.
 10. **Gzip's first pass billed what it holds**, a dump's and an entry's, a file of one reach among them; and where each
     codec's bill leaves a run one worker, worked out. Then 51.10.1, **a piece out past the width billed**; 51.10.2, **the
-    ceiling**; and 51.10.3, **a run its budget holds to one reader saying so**.
+    ceiling**; 51.10.4, **that ceiling capped by what a stream's length can feed**; and after it 51.10.3, **a run its budget
+    holds to one reader saying so**.
 11. **A fetched source under a stated count.**
 12. **The figure re-taken**, one build: the archive's trigger read.
 13. **The sitting and its reading.**

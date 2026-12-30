@@ -19,8 +19,8 @@ is out for it. The rules are "D2", "D336" and "D162" ([`decisions.md`](../design
 
 ## What was chosen here
 
-- **An archive of short entries keeps the count it had**, which the spec does not say: open in `STATUS.md`, "Decisions
-  worth another look".
+- **An archive of short entries keeps the count it had** ("D336"); 51.10.4 makes that line a cap by the stream's length,
+  a dump's with it ([why](history/2026-12-30.md), "The ceiling over a short stream reviewed: 51.10.4 admitted").
 - **An archive stating no places is told each entry as all of the file past those placed**, `pg_dump`'s own output
   through a pipe among them, so one of short tables takes the ceiling too.
 

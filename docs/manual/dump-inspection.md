@@ -635,7 +635,10 @@ directory's long `.gz` file is the exception, read the first time by a
 worker for each physical core or as many as a CPU quota allows, as a gzip dump is. `parse` reads one
 table at a time, and one that gathers statistics or checks rows takes those CPUs from
 the start wherever a table not read yet is stored in 1 MiB or more, a worker scanning only
-once there is text ready for it. An interrupted one keeps every table it finished and reads the one it
+once there is text ready for it. An archive `pg_dump` wrote through a pipe does not say where
+its tables' data is, so until they are read any of them may be that long, and one of short tables alone takes
+those CPUs too, for nothing; what that can cost its statistics, and the `--jobs` that keeps them, is
+under "`--jobs` and `--memory`" below. An interrupted one keeps every table it finished and reads the one it
 was in again. An uncompressed table's data in a
 directory or a tar is read as a plain dump's is, by as many readers, and in a tar
 compressed whole by as many as a plain dump compressed the same way.

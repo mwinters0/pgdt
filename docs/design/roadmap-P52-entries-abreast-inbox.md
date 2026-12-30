@@ -120,7 +120,9 @@ uncompressed files of a directory somebody compressed in part are read under it:
 file is while it is a ceiling, a compressed entry of some length being unread and the run
 gathering or checking rows, and otherwise by that many, unprobed: one while the compressed ones
 are short, and up to every CPU past that, off a hard disk included
-([`decisions.md`](decisions.md), "D311", "D336").
+([`decisions.md`](decisions.md), "D311", "D336"). **51.10.4 will lower that ceiling to what the widest unread compressed
+entry can feed**, so a large uncompressed file beside one stored in 2 MiB would be probed up to three workers where it is
+probed up to every CPU: accepted there, the rule across kinds being this phase's.
 
 **Why P52 cares.** Its unstated counts are by archive, and readers across entries of both
 kinds are seated by neither's rule.

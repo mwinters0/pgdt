@@ -24,10 +24,11 @@ pub(crate) fn reading(pallets: usize) -> usize {
 
 /// **How many bytes an archive's entry is stored in at the least for its first
 /// read to be shared among readers**, a ceiling recommended for it
-/// (`docs/design/decisions.md`, "D336"): one read chunk. The rows of a shorter one
-/// are one parcel but where they pack some twenty-four times over, and a parcel is
-/// one reader's; sharing it would cost a hand across threads an entry, and the
-/// archive's statistics the memory of readers nothing feeds.
+/// (`docs/design/decisions.md`, "D336"): a parcel's text packed twenty-four times
+/// over, which is no bound on how far rows pack. The rows of a shorter one that
+/// packs less are one parcel, and a parcel is one reader's; sharing it would cost a
+/// hand across threads an entry, and the archive's statistics the memory of readers
+/// nothing feeds.
 pub(crate) const SHARED_ENTRY: u64 = 1 << 20;
 
 /// How many workers a first pass cut into `reaches` reaches is recommended: the

@@ -24,14 +24,14 @@ Evidence: `scan-throughput-*`, `parallel-scan-throughput`, `gzip-first-pass`.
 
 ### D336 An archive with a compressed entry recommends what a dump compressed so does, by the widest of its streams
 Each stream allows what a dump of it does (D2): one indexed its pallets, a gzip file unread its reaches and the physical
-cores, any other unread one. The archive's source recommends the most, asked again at each run; where rows are gathered
-or checked, a ceiling at the quota while an entry unread is stored in `SHARED_ENTRY` or more. The dump is told each
-one's bytes as it opens (`FirstRead`), which leave the count as its index is filed. An uncompressed file beside
-compressed ones adds nothing, probed under a ceiling, read at a count; an archive of none compressed keeps its file's
-ceiling. Why: one arrangement serves every entry (D299), and short tables gain nothing from the carve that would take
-their statistics. Rejected: a count an entry, the arrangement carved once; the CPUs uncapped, each reader billed and
-none seated. Reopens: P52's readers across entries. Code: `OpenedDump::entry_workers`, `Streams::widest`. Evidence:
-`an_archive_is_recommended_what_its_widest_stream_allows`, `runs/cid/51.10.2-ceiling/`.
+cores, any other unread one. The source recommends the most, asked at each run; where rows are gathered or checked, a
+ceiling at the quota while an entry unread is stored in `SHARED_ENTRY` or more, a parcel's text packed 24 times. Each
+one's bytes are told at the open, all the file has left where no place is stated. An uncompressed file beside them is
+probed under a ceiling, read at a count. Why: one arrangement serves every entry (D299), and a parcel is one reader's.
+Rejected: a count an entry; the quota as a count, readers billed and none seated; that line at 6 times, ordinary tables
+passing it; the length a `.gz` ends with, its last member's alone; one worker where no place is stated, a long entry's
+wall doubled. Reopens: P52; tables packed past 24. Code: `OpenedDump::entry_workers`. Evidence:
+`an_archive_is_recommended_what_its_widest_stream_allows`, `runs/cid/51.10.2-{ceiling,review}/`.
 
 ### D201 A ceiling is probed from one, a wider width kept only past the margin over the width kept
 Under `Jobs::Ceiling` a plain file's climb sets each lap's width (`Climb`), a lap that many pieces folded: a step wider
