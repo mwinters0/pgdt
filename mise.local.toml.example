@@ -91,6 +91,10 @@
 # PGDT_MEASURE_SIZE_GIB = "3.0"
 # Pin every CPU's governor for the sweep (`machine_state.SWEEP_GOVERNOR`); default off ("", "0" or "no").
 # PGDT_MEASURE_PIN_GOVERNOR = "1"
+# A command stopping this machine's background work for a sitting, run before its first reading, without a shell (`measurement/quieting.py`); default none.
+# PGDT_MEASURE_QUIET = "syncthing cli config folders <folder-id> paused set true"
+# The command undoing it, run after the last reading; required where the one above is set, and refused alone.
+# PGDT_MEASURE_UNQUIET = "syncthing cli config folders <folder-id> paused set false"
 # Place each leg on L3 groups (`--pin-cpus`); default `off`, and any other is unpublishable.
 # PGDT_MEASURE_PIN_CPUS = "off"
 # Mount the timed binaries from tmpfs (`--stage-binaries`); default `on`, and any other is unpublishable.

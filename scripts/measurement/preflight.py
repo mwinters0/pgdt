@@ -1,11 +1,13 @@
 """What is refused before the first reading: an apparatus that cannot run, a container limit the
 machine cannot hold, a mount the container cannot see, a counter that does not count, a cpuset the
-runtime cannot honour, an elevation that does not run the committed helper."""
+runtime cannot honour, an elevation that does not run the committed helper, a quiet command without
+its undo."""
 
 from __future__ import annotations
 
 import os
 import shlex
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -20,6 +22,7 @@ import release
 from measurement import formatting
 from measurement import machine_state
 from measurement import parsing
+from measurement import quieting
 from measurement.builds import image
 
 if TYPE_CHECKING:
@@ -149,6 +152,34 @@ def cpuset_preflight(cfg: Config) -> list[str]:
     if refusal is None:
         return []
     return [f"`--pin-cpus {cfg.pin_cpus}` pins legs by `--cpuset-cpus`; {refusal}"]
+
+
+def quiet_preflight(cfg: Config) -> list[str]:
+    """The quiet command and its undo (`quieting.Quieting`), held to being
+    both set or neither, each to splitting as a command line whose program is
+    there: one problem line for each that is not.
+
+    An undo that could not start would be found only at the sitting's end,
+    with the machine left quieted. It runs neither, so a dry run is held to it
+    too."""
+    problems: list[str] = []
+    empty: dict[str, bool] = {}
+    for var, command in ((quieting.QUIET_VAR, cfg.quiet), (quieting.UNQUIET_VAR, cfg.unquiet)):
+        try:
+            argv = shlex.split(command)
+        except ValueError as exc:
+            problems.append(f"{var} does not split as a command line ({exc}): {command}")
+            continue
+        empty[var] = not argv
+        if argv and shutil.which(argv[0]) is None:
+            problems.append(f"{var} runs {argv[0]!r}, which is no program on this machine's PATH")
+    if len(empty) == 2 and len(set(empty.values())) == 2:
+        unset, given = sorted(empty, key=empty.__getitem__, reverse=True)
+        problems.append(
+            f"{given} is set and {unset} is not: one quiets the machine for a sitting and the other "
+            "undoes it, so set both or neither"
+        )
+    return problems
 
 
 #: What a refused elevation is told to do: where sudo asks for a password,

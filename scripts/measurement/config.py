@@ -193,6 +193,11 @@ class Config:
     # Pin every CPU to SWEEP_GOVERNOR for the sweep. Off by default -- see
     # that constant for the measurement that says why.
     pin_governor: bool = _env("PGDT_MEASURE_PIN_GOVERNOR", "") not in ("", "0", "no")
+    # A command run before a sitting's first reading, to stop the machine's own
+    # background work, and the one undoing it after the last (`quieting.Quieting`);
+    # both or neither (`preflight.quiet_preflight`). A sitting's alone.
+    quiet: str = _env("PGDT_MEASURE_QUIET", "")
+    unquiet: str = _env("PGDT_MEASURE_UNQUIET", "")
     # Place each leg on one or two L3 groups by the threads it states, and the
     # harness on the other die (`PIN_CHOICES`). Off: `M178`'s sittings refuted
     # it, and anything else marks the run unpublishable.

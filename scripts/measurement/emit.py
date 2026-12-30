@@ -22,6 +22,7 @@ from measurement import host
 from measurement import inputs
 from measurement import machine_state
 from measurement import preflight
+from measurement import quieting
 from measurement import replay
 from measurement import separation
 from measurement import staging
@@ -143,8 +144,8 @@ def stopped_lead(finished: int, selected: int) -> str:
         return (
             f"**A sitting stopped in its teardown.** This record was written once the last of the {selected} "
             "figures it selected was over, and a sitting whose teardown ends writes over it, so one still "
-            "carrying this sentence lost no reading, but may have left inputs staged on tmpfs or the "
-            "governor pinned."
+            "carrying this sentence lost no reading, but may have left inputs staged on tmpfs, the "
+            "governor pinned or the machine quieted."
         )
     return (
         f"**A sitting stopped short of its selection.** This record was written once {finished} of the "
@@ -396,6 +397,7 @@ def emit(cfg: Config, figures: Sequence[Figure]) -> int:
     stager.plan(figures)
     problems = stager.preflight(figures)
     problems += preflight.cpuset_preflight(cfg)
+    problems += preflight.quiet_preflight(cfg)
     problems += preflight.elevation_preflight(cfg, log, preflight.drops_caches(figures))
     problems += preflight.apparatus_preflight(cfg, log)
     problems += preflight.memory_preflight(cfg, figures, contained.machine_bytes())
@@ -426,15 +428,25 @@ def emit(cfg: Config, figures: Sequence[Figure]) -> int:
     if glibc is not None:
         session.glibcs[cfg.image] = glibc
     # The apparatus, in the order it has to be established: turn a stop by
-    # SIGTERM or SIGHUP into an exit, then pin the governor (a machine-wide
-    # change, restored below on the normal way out and by `GovernorPin`'s
-    # `atexit` hook on any exit the interpreter runs, those stops included;
-    # SIGKILL leaves it pinned), then start sampling. `--dry-run` touches
-    # none of it: it runs nothing worth witnessing and must not need root.
+    # SIGTERM or SIGHUP into an exit, then quiet the machine's background work,
+    # then pin the governor (each a machine-wide change, undone below on the
+    # normal way out and by its own `atexit` hook on any exit the interpreter
+    # runs, those stops included; SIGKILL leaves both), then start sampling.
+    # `--dry-run` touches none of it: it runs nothing worth witnessing and must
+    # not need root.
     governor = None
     stops = machine_state.ExitOnSignals()
-    if not cfg.dry_run:
+    quiet = quieting.Quieting(cfg.quiet, cfg.unquiet, cfg.out_dir, out_root, log)
+    if cfg.dry_run:
+        quiet.describe()
+    else:
         stops.__enter__()
+        quiet.__enter__()
+        if not quiet.ok:
+            log(f"no reading was taken: {quieting.QUIET_VAR} asks for a quiet machine and it did not get one.")
+            stops.__exit__()
+            log_file.close()
+            return 2
         if cfg.pin_governor:
             governor = machine_state.GovernorPin(cfg.elevation, log=log)
             governor.__enter__()
@@ -620,6 +632,7 @@ def emit(cfg: Config, figures: Sequence[Figure]) -> int:
                         "pinned": bool(governor and governor.ok),
                         "error": governor.error if governor else None,
                     },
+                    "quiet": quiet.record,
                     "cpufreq_policy": cpufreq_policy,
                     "llc_balancing": llc_balancing,
                     "runs": session.records,
@@ -725,6 +738,7 @@ def emit(cfg: Config, figures: Sequence[Figure]) -> int:
         session.sampler.stop()
     if governor is not None:
         governor.__exit__()
+    quiet.__exit__()
     stops.__exit__()
 
     record(figures, whole_sweep=whole_sweep, finished=True)

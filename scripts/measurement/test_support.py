@@ -23,6 +23,8 @@ import importlib
 import pkgutil
 import re
 import release
+import shlex
+import sys
 import tempfile
 import test_container_runtime as runtimes
 import unittest
@@ -41,6 +43,12 @@ from measurement.figures import register
 
 #: A module's stand-in locations, while it runs (`setUpModule`).
 _LOCATIONS: list[tuple[tempfile.TemporaryDirectory, object]] = []
+
+
+def appending(path: Path, word: str, status: int = 0) -> str:
+    """A command line appending `word` to `path`, then exiting `status`."""
+    code = f"open({str(path)!r}, 'a').write({word + ' '!r}); print({word + ' said'!r}); raise SystemExit({status})"
+    return shlex.join([sys.executable, "-c", code])
 
 
 def setUpModule() -> None:

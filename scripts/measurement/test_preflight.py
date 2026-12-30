@@ -33,6 +33,31 @@ def pgdt_elevate_path() -> Path:
     return config.SCRIPTS / "pgdt_elevate.py"
 
 
+class QuietPreflight(unittest.TestCase):
+    """The quiet command and its undo: both or neither, each a program that is
+    there, refused before anything runs."""
+
+    def problems(self, quiet: str, unquiet: str) -> list[str]:
+        return preflight.quiet_preflight(config.Config(quiet=quiet, unquiet=unquiet))
+
+    def test_both_or_neither_is_no_problem(self):
+        self.assertEqual(self.problems("", ""), [])
+        self.assertEqual(self.problems("  ", ""), [])
+        self.assertEqual(self.problems("true a", "true b"), [])
+
+    def test_one_alone_is_refused_naming_which_is_missing(self):
+        (problem,) = self.problems("true", "")
+        self.assertIn("PGDT_MEASURE_QUIET is set and PGDT_MEASURE_UNQUIET is not", problem)
+        (problem,) = self.problems(" ", "true")
+        self.assertIn("PGDT_MEASURE_UNQUIET is set and PGDT_MEASURE_QUIET is not", problem)
+
+    def test_a_command_that_could_not_start_is_refused(self):
+        (problem,) = self.problems("true", "/nowhere/unquiet false")
+        self.assertIn("PGDT_MEASURE_UNQUIET runs '/nowhere/unquiet'", problem)
+        (problem,) = self.problems("true 'open", "true")
+        self.assertIn("PGDT_MEASURE_QUIET does not split", problem)
+
+
 class ApparatusPreflight(unittest.TestCase):
     """The pinned image is the release image's base, so a binary built
     anywhere else may not load in it: before the first reading, `pgdt

@@ -13,10 +13,13 @@ from pathlib import Path
 
 from measurement import config
 from measurement import emit
+from measurement import machine_state
+from measurement import quieting
 from measurement import replay
 from measurement import staging
 from measurement.figures import register
 from measurement.figures import runners
+from measurement.test_support import appending
 
 
 class StampingTheDocument(unittest.TestCase):
@@ -175,6 +178,99 @@ class AStoppedSittingKeepsWhatItFinished(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     emit.write_synced(path, "third\n")
             self.assertEqual(path.read_text(), "second\n")
+
+
+class ASittingQuietsTheMachine(unittest.TestCase):
+    """`PGDT_MEASURE_QUIET` and its undo about a sitting's readings, the
+    sitting itself real but for its containers, root and figure."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.out = Path(tmp.name)
+        #: What ran, in order: the two commands, and `reading` for the figure.
+        self.ran = self.out / "ran"
+        self.ran.touch()
+
+    def _sit(self, quiet: str, unquiet: str, dry_run: bool = False, reading=None) -> int:
+        fig = register.FIGURES[0]
+        cfg = config.Config(
+            dry_run=dry_run, out_dir=self.out, cache_dir=self.out, warm_dir=self.out, quiet=quiet, unquiet=unquiet
+        )
+
+        def body(_session):
+            with self.ran.open("a") as f:
+                f.write("reading ")
+            if reading is not None:
+                raise reading
+            return "| the table |"
+
+        patched = unittest.mock.patch.object
+        with (
+            unittest.mock.patch.dict(runners.RUNS, {fig.id: body}),
+            patched(staging.Stager, "preflight", return_value=[]),
+            patched(staging.Stager, "ensure_generated"),
+            patched(staging.Stager, "cleanup"),
+            patched(emit.timing.Session, "stage"),
+            patched(emit.leg_binaries, "binary_allocator", return_value="mimalloc"),
+            patched(emit.leg_binaries, "glibc_of", return_value="2.41"),
+            patched(emit.preflight, "elevation_preflight", return_value=[]),
+            patched(emit.preflight, "apparatus_preflight", return_value=[]),
+            patched(emit.preflight, "memory_preflight", return_value=[]),
+            patched(emit.preflight, "mount_preflight", return_value=[]),
+            patched(emit.preflight, "counter_preflight", return_value=[]),
+            patched(machine_state, "llc_balancing", return_value=machine_state.LLC_UNREAD),
+            contextlib.redirect_stdout(io.StringIO()) as said,
+        ):
+            try:
+                return emit.emit(cfg, [fig])
+            finally:
+                self.said = said.getvalue()
+
+    def _raw(self) -> dict:
+        (raw,) = self.out.glob("measure-*/raw.json")
+        return json.loads(raw.read_text())
+
+    def test_the_readings_stand_between_the_command_and_its_undo(self):
+        quiet = appending(self.ran, "quiet")
+        self.assertEqual(self._sit(quiet, appending(self.ran, "undo")), 0)
+        self.assertEqual(self.ran.read_text(), "quiet reading undo ")
+        self.assertEqual(self._raw()["quiet"], {"requested": quiet, "quieted": True})
+        self.assertFalse((self.out / quieting.MARKER).exists())
+
+    def test_neither_set_runs_and_says_nothing(self):
+        self.assertEqual(self._sit("", ""), 0)
+        self.assertEqual(self.ran.read_text(), "reading ")
+        self.assertEqual(self._raw()["quiet"], {"requested": None, "quieted": False})
+        self.assertNotIn("quiet", self.said)
+
+    def test_one_alone_is_refused_before_anything_runs(self):
+        self.assertEqual(self._sit(appending(self.ran, "quiet"), ""), 2)
+        self.assertEqual(self.ran.read_text(), "")
+        self.assertIn("PGDT_MEASURE_UNQUIET is not", self.said)
+
+    def test_a_failing_command_is_undone_and_no_reading_taken(self):
+        quiet = appending(self.ran, "quiet", status=3)
+        self.assertNotEqual(self._sit(quiet, appending(self.ran, "undo")), 0)
+        self.assertEqual(self.ran.read_text(), "quiet undo ")
+        self.assertIn(f"`{quiet}` exited 3: quiet said", self.said)
+        self.assertIn("no reading was taken", self.said)
+        self.assertFalse((self.out / quieting.MARKER).exists())
+        self.assertEqual(list(self.out.glob("measure-*/raw.json")), [])
+
+    def test_a_failing_figure_is_still_undone_after(self):
+        self.assertEqual(
+            self._sit(appending(self.ran, "quiet"), appending(self.ran, "undo"), reading=ValueError("boom")), 1
+        )
+        self.assertEqual(self.ran.read_text(), "quiet reading undo ")
+
+    def test_a_dry_run_runs_neither_and_says_both(self):
+        quiet, undo = appending(self.ran, "quiet"), appending(self.ran, "undo")
+        self.assertEqual(self._sit(quiet, undo, dry_run=True), 0)
+        self.assertEqual(self.ran.read_text(), "reading ")
+        self.assertIn(quiet, self.said)
+        self.assertIn(undo, self.said)
+        self.assertFalse(self._raw()["quiet"]["quieted"])
 
 
 class TheCpufreqStateIsRecorded(unittest.TestCase):

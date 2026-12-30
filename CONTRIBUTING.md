@@ -176,8 +176,9 @@ is in its `CLAUDE.local.md`.
   `runs/` is shared by syncthing from `cid`, whose untracked `runs/.stignore`
   is the one line `#include shared.stignore`; a machine receiving it names in
   its own what it wrote outside its directory, which a revert deletes otherwise.
-  Sharing is paused during a sitting, whose readings its disk and CPU use would
-  move.
+  A sitting pauses it where the machine names the commands that do
+  (`docs/design/measurements.md`, "The apparatus"), its disk and CPU use moving
+  readings otherwise.
 - **Work is claimed on `main` before it is started elsewhere**: its checklist
   line or ledger row names the machine that has it, and a session on another
   leaves it.

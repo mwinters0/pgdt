@@ -1046,6 +1046,22 @@ judged on both. Evidence:
 [`../status/history/2026-08-28.md`](../status/history/2026-08-28.md), "A gate
 that passes cannot mean a machine that was quiet". Neither is a normaliser.
 
+**Background work a machine does by itself is stopped for a sitting**, no gate
+seeing its reads. `mise.local.toml` names two commands, `PGDT_MEASURE_QUIET`,
+run ahead of the first reading, and `PGDT_MEASURE_UNQUIET`, which undoes it
+after the last or at any stop but SIGKILL: where syncthing shares `runs/`,
+`syncthing cli config folders <folder-id> paused set true`, and `false`. Each is
+split as a shell splits it and run without one, so nothing in it is expanded.
+Neither set runs nothing, and one alone is refused with the preflight's other
+problems. Where the first fails, its undo runs and the sitting exits 2 with no
+reading taken; where the undo fails, the log names it to run by hand. While the
+machine is quieted, `quieted.json` in the sittings' output directory
+(`PGDT_MEASURE_OUT_DIR`) names the sitting and the undo, and the next sitting to
+find one left says so. `raw.json`'s `quiet` records whether the readings were
+taken under it (`measurement.quieting.Quieting`). A count pair and
+`--count-cells` run neither, reading `instructions:u` and no time, nor does a
+printed recipe.
+
 **The floor is read directionally, against a threshold of its own, and it
 takes two conditions.** Contention makes a floor *slower*, so the disqualifying
 observation is a co-measured warm floor **above** the standing one; one
