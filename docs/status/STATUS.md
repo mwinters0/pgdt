@@ -220,4 +220,13 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-Nothing is open.
+- **51.10.3 was ticked on its first pass alone, its row having said the run** (`KD267`,
+  [notes](roadmap-P51.10.3-bound-by-notes.md), "Left"). The row asked that a run told `would_hold_bytes` seat what it
+  asked for when given it. A zstd or lz4 dump's run reads the tables of its last few parcels after the pass has ended,
+  inside the pass's bill, so it can still say `jobs=3 asked=4 bound_by="budget"`, and no `--memory` raises that budget.
+  The round narrowed the row's words to the first pass, widened `KD267`, unowned, and had the manual say how to read the
+  line. *Why it is a call*: the slice was to make that line true and actionable, here it is neither, and by the notes
+  51.13's harness reads it as a run short of its count. *Recommended*: keep the tick, the pass being what the row was
+  written for and the line older than it, and settle before 51.13 whether its sitting can meet the line and who owns
+  `KD267`. *Reconsidering*: carving the run again as its pass ends is a slice of its own before 51.13, and moves what
+  every such run's last tables are read with.
