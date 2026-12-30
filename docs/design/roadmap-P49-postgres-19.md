@@ -12,7 +12,7 @@ how a value is read is `oid8`'s.
 
 ## How this phase runs
 
-**On branch `he`, beside P51 on `main`**, from `50832ad8`, rebased once when the work here is done. The merge back, the
+**On branch `he`, beside P51 on `main`**, from `8dcf8467`, rebased again when the work here is done. The merge back, the
 phase's wrap and any sitting are `cid`'s, no figure being sat here before P57. Two phases are `Current` at once, P51's
 mechanisms being `pgdt-io`'s and the mapping pass's and P49's the fixtures, the record and the codec. *Rejected:* a
 rebase at each slice, which is the coordination this is meant to spare.
@@ -25,7 +25,7 @@ rebase at each slice, which is the coordination this is meant to spare.
 - **Slices are 49.1 on**, their checklist `STATUS.md`'s, `P49` being allocated already.
 - **History is written in commits holding nothing else**, so the merge may take, trim or skip them. Nothing outside
   `docs/status/history/` cites an entry written here, or skipping one would leave a citation unresolved.
-- **The work here ends** when every slice is ticked and the one rebase passes `mise run check` whole. The cache format
+- **The work here ends** when every slice is ticked and that rebase passes `mise run check` whole. The cache format
   version is then the next above `main`'s, if P51 raised it too. `he` is pushed and `cid`'s agent told, with the merge
   doc and the commits holding only history. `cid` allocates the numbers, repoints, wraps, ticks the README and says
   whether a sitting is owed.
