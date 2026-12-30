@@ -841,9 +841,11 @@ figure. **Any stale figure forces a whole re-sweep** — selection is per figure
 but a sweep is what the session stamp records — so the actionable output is
 binary, re-take the doc or don't, and one true positive settles it. `map.rs` alone is declared by most of the figures a sweep takes, so most
 changes mark most of the doc stale and the tool still answers correctly. Buying
-per-figure detail by narrowing the declarations trades against the only failure
-that matters: an under-declared path costs a false negative when *no* figure
-declares the changed file. The
+per-figure detail by narrowing the declarations trades against the two failures
+that matter: a changed file *no* figure declares is silent here, and one missing
+from a figure that runs it leaves that figure out of a gate over the change,
+which picks figure by figure off the same declarations (`stale.gated`). No check
+sees the second. The
 same predicate decides whether a sweep was taken against a dirty tree
 (`git_head` in `scripts/measure.py`), so the two answers are consistent by
 construction rather than by anyone keeping them in step. Evidence:
