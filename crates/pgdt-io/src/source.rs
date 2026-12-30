@@ -38,6 +38,7 @@ use tokio_util::sync::CancellationToken;
 
 use pgdt_core::Result;
 
+use crate::cores;
 use crate::ledger::RunFloor;
 use crate::parallelism::{Parallelism, RowWork, WorkerMemory};
 use crate::partition::Partitioning;
@@ -107,6 +108,20 @@ pub enum Recommendation {
     /// one ([`ArrangementRequest::planned`](crate::ArrangementRequest::planned);
     /// `docs/design/decisions.md`, "D2", "D201").
     Ceiling(usize),
+}
+
+impl Recommendation {
+    /// **What a run gathering or checking rows is recommended over streams no read
+    /// has indexed**, the longest stored in `stored` bytes, where a run passing its
+    /// rows by takes `count` workers: a ceiling at the workers that stream can feed
+    /// (`cores::sharing`), never under `count`, and `count` itself where it feeds one
+    /// (`docs/design/decisions.md`, "D2").
+    pub(crate) fn sharing(stored: u64, count: usize) -> Self {
+        match cores::sharing(stored) {
+            Some(most) => Self::Ceiling(most.max(count)),
+            None => Self::Workers(count),
+        }
+    }
 }
 
 /// Minimal async byte-range read abstraction.

@@ -41,8 +41,8 @@ and 944 (`runs/51.8.2-review/held.log`, one rep a cell; the table's hold 6 to 10
 at two and at three workers the run that declined was the faster one. By hand, no figure.
 
 **It is a default run's too**, over a zstd or lz4 dump, or a compressed archive one of whose entries not read yet is
-stored in 1 MiB or more, or states no place ("D2", "D336"): billed first are the readers a ceiling affords, those one decode never feeds
-among them. At 1 GiB on 24 CPUs an lz4 dump and a gzip custom archive leave statistics 7 and 10 MiB and lose their one
+stored in several MiB or states no place ("D2", "D336"): billed first are the readers a ceiling affords, up to one a MiB
+stored, those one decode never feeds among them. At 1 GiB on 24 CPUs an lz4 dump and a gzip custom archive leave statistics 7 and 10 MiB and lose their one
 table's, where one worker, and `--jobs 4` at the ceiling's speed, keep them
 (`runs/cid/51.10.2-ceiling/README.txt`, 7); by allowance and source, in
 [2026-12-29](../status/history/2026-12-29.md), "What a ceiling takes from a default parse's statistics".

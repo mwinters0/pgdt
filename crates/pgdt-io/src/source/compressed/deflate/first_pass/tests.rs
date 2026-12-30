@@ -90,16 +90,11 @@ async fn a_first_pass_reads_the_file_and_builds_its_index() {
         )
         .unwrap();
         assert_eq!(pass.extent().await.unwrap(), Extent::Open { at_least: 0 }, "{feed_name}");
-        assert_eq!(
-            pass.default_workers(crate::RowWork::Passed),
-            Recommendation::Workers(1),
-            "{feed_name}"
-        );
-        let shared = match feed_name {
-            "pulled" => Recommendation::Ceiling(crate::cores::given()),
-            _ => Recommendation::Workers(1),
-        };
-        assert_eq!(pass.default_workers(crate::RowWork::Recorded), shared, "{feed_name}");
+        let one = Recommendation::Workers(1);
+        assert_eq!(pass.default_workers(crate::RowWork::Passed), one, "{feed_name}");
+        if feed_name == "fetched" {
+            assert_eq!(pass.default_workers(crate::RowWork::Recorded), one);
+        }
         let half = pass.read_range(0, payload.len() / 2).await.unwrap();
         assert_eq!(&half[..], &payload[..payload.len() / 2], "{feed_name}");
         let Extent::Open { at_least } = pass.extent().await.unwrap() else {

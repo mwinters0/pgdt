@@ -42,8 +42,9 @@ rewrite of the one it changes, written as what is.
   ([`decisions.md`](decisions.md), "D2"), which a mapping pass climbs to from
   one, keeping a wider width only past the probe's margin
   ([`decisions.md`](decisions.md), "D201", "D202"); a query's replay takes one.
-  A compressed one still being indexed recommends one too, where its rows are
-  gathered or checked, and a reader is seated for each parcel its pass has ready.
+  A compressed one still being indexed recommends one too, no wider than its
+  length can feed, where its rows are gathered or checked, and a reader is
+  seated for each parcel its pass has ready.
   A reader parked above the width holds no read and runs nothing
   ([`decisions.md`](decisions.md), "D162", "D163").
 - **Two places keep a thread on purpose**: a local first pass, gzip's, lz4's or zstd's, runs its

@@ -60,3 +60,19 @@ fn a_cpu_list_is_its_cpus_and_ranges() {
     assert_eq!(cpu_list(""), None);
     assert_eq!(cpu_list("3-1"), None);
 }
+
+/// **A stream feeds a reader for each parcel its stored bytes are taken for, and
+/// one of a parcel only the reader it has** (`docs/design/decisions.md`, "D2"),
+/// inside the cores given.
+#[test]
+fn a_stream_feeds_a_reader_a_parcel_beside_its_pass() {
+    for one in [0, 1, PARCEL_STORED] {
+        assert_eq!(sharing(one), None, "{one} bytes");
+    }
+    for parcels in 2..40 {
+        let (least, most) = ((parcels - 1) * PARCEL_STORED + 1, parcels * PARCEL_STORED);
+        let workers = Some(given().min(parcels as usize + 1));
+        assert_eq!([sharing(least), sharing(most)], [workers; 2], "{parcels} parcels");
+    }
+    assert_eq!(sharing(u64::MAX), Some(given()));
+}

@@ -40,6 +40,38 @@ async fn the_indexed_source_is_built_over_the_pass_s_owner() {
     assert_eq!(owned.holdings().seated(), 0, "the run ended once");
 }
 
+/// **A dump is recommended the workers its length can feed** (`docs/design/decisions.md`,
+/// "D2"), whatever its codec: one while it is stored in a parcel's bytes, and from
+/// there a ceiling at one for the pass and one a parcel where its rows are gathered,
+/// never under the count a run passing them by takes. Only its length is asked, so
+/// each is a short dump with holes behind it.
+#[tokio::test]
+async fn a_dump_is_recommended_the_workers_its_length_can_feed() {
+    use crate::RowWork::{Passed, Recorded};
+    let payload = lz4_test_payload();
+    let given = crate::cores::given();
+    for codec in Passes::all(&payload).iter().filter(|codec| codec.resumes()) {
+        for (mib, ceiling) in [(1, None), (2, Some(3)), (9, Some(10)), (4096, Some(4097))] {
+            let what = format!("{}, {mib} MiB", codec.codec);
+            codec.file.as_file().set_len(mib << 20).unwrap();
+            let origin = crate::Origin::local(codec.file.path());
+            let store = WindowStore::default();
+            let opened = crate::open(&origin, crate::KnownCompression::Unknown, &store).await;
+            let crate::Recognized::Source(source) = opened.unwrap() else { panic!("{what}") };
+            assert_eq!(source.dump().in_first_pass(), Some(codec.codec), "{what}");
+            let Recommendation::Workers(passing) = source.default_workers(Passed) else {
+                panic!("{what}: a count")
+            };
+            let (recorded, workers) = match ceiling {
+                None => (Recommendation::Workers(1), 1),
+                Some(most) => (Recommendation::Ceiling(given.min(most)), given.min(most)),
+            };
+            assert_eq!(source.default_workers(Recorded), recorded, "{what}");
+            assert!(passing <= workers, "{what}: {passing}");
+        }
+    }
+}
+
 /// A codec's file of one member or frame, and how a test opens a pass over it:
 /// from its start at [`SPACING`], or resumed over an index. "zlib" is gzip's
 /// other framing, one stream and nothing after it.

@@ -11,27 +11,27 @@ these entries rest on are `measurements.md`'s `scan-throughput-*`, `reserve` and
 `ScanBudget` unless built with an allowance (`ScanBudget::new`). Rejected: a pass reading `default_workers` for a caller
 who resolved no arrangement, so silence means concurrency.
 
-### D2 A local plain file, and a local stream still being indexed, recommend a ceiling at the CPU quota; an indexed one that quota as a count
+### D2 A local plain file, and a local stream still being indexed, recommend a ceiling, of the CPU quota at most; an indexed one that quota as a count
 Under a ceiling a mapping pass reads as its source says (`Under`): a plain file from one, probed (D201), no count
 suiting every device (D10); a stream still being indexed, its rows gathered or checked, a reader seated for each parcel
-its pass has ready, the rest parked (D162). A replay takes one (`KD57`, D25). An indexed file recommends a count capped
-at its pallets; a first pass over rows passed by one, a gzip's its reaches (`RT7`) up to its affinity's physical cores
-(`RT27`); a fetched one, one: more connects to a third party unasked. Rejected: a plain count of one (`KD9`) or of the
-quota; an indexed ceiling, no `.xz` curve being read since a block's waiting piece frees its reader (D340); an open
-stream's width climbed, or a first pass's physical cores where it scans; a fetched pass's cores. Its price: statistics
-(D85), where the quota's carve leaves too little. Reopens: `KD57` closing (D7); a compressed curve a probe settles.
-Evidence: `scan-throughput-*`, `parallel-scan-throughput`, `gzip-first-pass`.
+ready (D162), and no more asked than its length feeds (`cores::sharing`): the pass and a reader a MiB stored, a parcel
+packed 24 times. A replay takes one (`KD57`, D25). An indexed file recommends a count capped at its pallets; a first
+pass over rows passed by, one, a gzip's its reaches (`RT7`) up to its affinity's physical cores (`RT27`); a fetched one,
+one: more connects to a third party unasked. Rejected: a count of one (`KD9`) or the quota; an indexed ceiling, no `.xz`
+curve being read since D340; an open stream's width climbed; its quota whatever its length. Its price: a stream packed
+further has fewer readers than it could feed, one under a MiB; statistics (D85). Reopens: `KD57` closing (D7); a
+compressed curve. Evidence: `parallel-scan-throughput`, `runs/cid/51.10.4-cap/`.
 
 ### D336 An archive with a compressed entry recommends what a dump compressed so does, by the widest of its streams
 Each stream allows what a dump of it does (D2): one indexed its pallets, a gzip file unread its reaches and the physical
 cores, any other unread one. The source recommends the most, asked at each run; where rows are gathered or checked, a
-ceiling at the quota while an entry unread is stored in `SHARED_ENTRY` or more, a parcel's text packed 24 times. Each
+ceiling at the most of those and of what the longest entry unread can feed, while that is more than one worker. Each
 one's bytes are told at the open, all the file has left where no place is stated. An uncompressed file beside them is
 probed under a ceiling, read at a count. Why: one arrangement serves every entry (D299), and a parcel is one reader's.
-Rejected: a count an entry; the quota as a count, readers billed and none seated; that line at 6 times, ordinary tables
-passing it; the length a `.gz` ends with, its last member's alone; one worker where no place is stated, a long entry's
-wall doubled. Reopens: P52; tables packed past 24. Code: `OpenedDump::entry_workers`. Evidence:
-`an_archive_is_recommended_what_its_widest_stream_allows`, `runs/cid/51.10.2-{ceiling,review}/`.
+Rejected: a count an entry; a parcel taken as packed 6 times, ordinary tables passing it; the length a `.gz` ends with,
+its last member's alone; one worker where no place is stated, a long entry's wall doubled. Reopens: P52; as D2. Code:
+`OpenedDump::entry_workers`. Evidence: `an_archive_is_recommended_what_its_widest_stream_allows`,
+`runs/cid/51.10.{2-review,4-cap}/`.
 
 ### D201 A ceiling is probed from one, a wider width kept only past the margin over the width kept
 Under `Jobs::Ceiling` a plain file's climb sets each lap's width (`Climb`), a lap that many pieces folded: a step wider

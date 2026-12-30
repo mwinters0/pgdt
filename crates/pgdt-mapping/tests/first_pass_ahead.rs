@@ -14,7 +14,9 @@ use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::{CacheMode, Held, Opened};
 use pgdt_fixtures::{EntryMethod, WIDE_TABLE, WideRows, WideStored, wide_archive};
 use pgdt_io::internal::{Told, gzip_first_pass_cut, zstd_first_pass_spaced};
-use pgdt_io::{Allowance, Arrangement, ArrangementRequest, Jobs, Origin, RowWork, WaitPolicy};
+use pgdt_io::{
+    Allowance, Arrangement, ArrangementRequest, Jobs, Origin, Recommendation, RowWork, WaitPolicy,
+};
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_mapping::{MapRun, map_file};
 use pgdt_model::{EntryData, PostgresInvalidValues};
@@ -529,10 +531,11 @@ async fn a_back_fill_says_where_it_gathers() {
 }
 
 /// **A parse stating no count shares its first pass as one stating it does**, by a
-/// ceiling at the cores: its map one worker's, over a dump of any codec, one of a
-/// single short stream among them, and over an archive's entry, each reader parked
-/// but while a piece is out for it (`docs/design/decisions.md`, "D2", "D336"). One
-/// passing its rows by parks none, and one stating a count none either.
+/// ceiling at the workers its length can feed: its map one worker's, over a dump of
+/// any codec, one of a single short stream among them, and over an archive's entry,
+/// each reader parked but while a piece is out for it (`docs/design/decisions.md`,
+/// "D2", "D336"). One passing its rows by parks none, and one stating a count none
+/// either.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_parse_stating_no_count_seats_a_reader_a_parcel() {
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
@@ -560,26 +563,44 @@ async fn a_parse_stating_no_count_seats_a_reader_a_parcel() {
                 assert_eq!(ceiling, gathers && stated.is_none(), "{what}: {asked:?}");
                 let count = |of: &AtomicUsize| of.load(Ordering::Relaxed);
                 let told = heard.unseated.lock().unwrap().clone();
-                if !ceiling || cores == 1 {
-                    assert!(told.is_empty(), "{what}: {told:?}");
-                    continue;
-                }
+                let most = match asked {
+                    Jobs::Ceiling(most) if most > 1 => most,
+                    _ => {
+                        assert!(told.is_empty(), "{what}: {told:?}");
+                        continue;
+                    }
+                };
                 // The pass's own thread is one of the count. Every reader is off its
                 // seat as a block opens, one takes it as the first piece is cut, and
                 // none is left off as the block ends.
-                let seats = cores - 1;
+                let seats = most - 1;
                 assert_eq!((told.iter().max(), told.last()), (Some(&seats), Some(&0)), "{what}");
                 let opens = |at: &usize| told[*at] == seats && (*at == 0 || told[*at - 1] == 0);
                 for at in (0..told.len()).filter(opens) {
                     assert_eq!(told[at + 1], seats - 1, "{what}: {told:?}");
                 }
-                if ceiling {
-                    assert_eq!(asked, Jobs::Ceiling(cores), "{what}");
-                    assert_eq!(count(&heard.shared) > 0, cores > 2, "{what}");
-                }
+                // A gzip dump's reaches are cut finer than its parcels here.
+                let source = opened(&path, &CacheMode::DISABLED).await.source;
+                let Recommendation::Workers(passing) = source.default_workers(RowWork::Passed)
+                else {
+                    panic!("{what}: a count")
+                };
+                assert_eq!(most, cores.min(fed(&path)).max(passing), "{what}");
+                assert_eq!(count(&heard.shared) > 0, most > 2, "{what}");
             }
         }
     }
+}
+
+/// How many workers the first read of the dump at `path`, or of the archive's one
+/// wide entry, can feed: one for its pass and one for each MiB it is stored in.
+fn fed(path: &Path) -> usize {
+    let stored = |path: &Path| std::fs::metadata(path).unwrap().len();
+    let longest = match path.is_dir() {
+        true => std::fs::read_dir(path).unwrap().map(|file| stored(&file.unwrap().path())).max(),
+        false => Some(stored(path)),
+    };
+    1 + longest.unwrap().div_ceil(1 << 20) as usize
 }
 
 /// The dump at `path` mapped as `request` asks at the count `stated`, or at the one its

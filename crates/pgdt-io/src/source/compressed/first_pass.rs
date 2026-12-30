@@ -138,8 +138,6 @@ impl<C: PassCodec> FirstPass<C> {
                 Some(Arc::new(Download::new(Arc::clone(raw.source()), sizing.piece, stored_size)))
             }
         };
-        #[cfg(not(any(feature = "http", test)))]
-        let _ = end;
         let holdings = feed.owner();
         let ahead = Ahead::new(pass.parcel_spacing());
         let inner = Arc::new(Mutex::new(pass));
@@ -159,6 +157,7 @@ impl<C: PassCodec> FirstPass<C> {
             done: OnceLock::new(),
             ends: OnceLock::new(),
             sizing,
+            stored: end,
             started: Mutex::new(Some(started)),
             #[cfg(any(feature = "http", test))]
             download,
@@ -388,9 +387,11 @@ impl<C: PassCodec> ByteRangeSource for FirstPass<C> {
     }
 
     /// **Of a local file whose rows are gathered or checked, a ceiling at the
-    /// cores this process was given**, whatever its codec and however short it
-    /// is: a reader is seated as the pass has a parcel ready for it, so one held
-    /// at its decode seats the few it feeds (`docs/design/decisions.md`, "D2").
+    /// workers its length can feed**, whatever its codec, up to the cores this
+    /// process was given ([`Recommendation::sharing`]): a reader is seated as the
+    /// pass has a parcel ready for it, so one held at its decode seats the few it
+    /// feeds (`docs/design/decisions.md`, "D2"). A stream whose length nothing
+    /// states is taken to feed them all.
     ///
     /// Of one whose rows are only passed, those cores as a count, no more of them
     /// than the physical cores its affinity allows, capped at the file's
@@ -403,12 +404,15 @@ impl<C: PassCodec> ByteRangeSource for FirstPass<C> {
             return done.default_workers(work);
         }
         match &self.feed {
-            Feed::Pulled { .. } => match work {
-                RowWork::Recorded => Recommendation::Ceiling(cores::given()),
-                RowWork::Passed | RowWork::Replayed => {
-                    Recommendation::Workers(cores::passing(self.sizing.reaches))
+            Feed::Pulled { .. } => {
+                let count = cores::passing(self.sizing.reaches);
+                match work {
+                    RowWork::Recorded => {
+                        Recommendation::sharing(self.stored.unwrap_or(u64::MAX), count)
+                    }
+                    RowWork::Passed | RowWork::Replayed => Recommendation::Workers(count),
                 }
-            },
+            }
             #[cfg(any(feature = "http", test))]
             Feed::Fetched(_) => Recommendation::Workers(1),
         }

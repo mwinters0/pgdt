@@ -90,7 +90,7 @@ lone reader, as a custom archive's does, and a hand across threads costs about t
 
 **Why P52 cares.** Entries read beside one another give each worker an entry of its own, where a short one gains nothing by
 a pass going ahead: whether it does could be asked of the entry's stored size, as an archive's unstated count is of its
-widest unread one's (`cores::SHARED_ENTRY`, "D336"), which keeps an archive of short entries at one worker and not one of
+widest unread one's (`cores::sharing`, "D336"), which keeps an archive of short entries at one worker and not one of
 them beside a long one.
 
 **Origin.** Gzip's bill, 2026-12-29. *Contingent on* `CompressedEntry::decodes_ahead`.
@@ -117,12 +117,12 @@ short ones gives up tasks nothing else runs.
 **Fact.** The count recommended is the archive's, and one entry of rows being compressed
 makes it what the widest compressed stream allows (`OpenedDump::entry_workers`), so the
 uncompressed files of a directory somebody compressed in part are read under it: probed as a plain
-file is while it is a ceiling, a compressed entry of some length being unread and the run
+file is while it is a ceiling, a compressed entry stored in over a MiB being unread and the run
 gathering or checking rows, and otherwise by that many, unprobed: one while the compressed ones
-are short, and up to every CPU past that, off a hard disk included
-([`decisions.md`](decisions.md), "D311", "D336"). **51.10.4 will lower that ceiling to what the widest unread compressed
-entry can feed**, so a large uncompressed file beside one stored in 2 MiB would be probed up to three workers where it is
-probed up to every CPU: accepted there, the rule across kinds being this phase's.
+are short, and up to every CPU once they are indexed, off a hard disk included
+([`decisions.md`](decisions.md), "D311", "D336"). That ceiling is what the widest unread compressed
+entry can feed ("D2"), so a large uncompressed file beside one stored in 2 MiB is probed up to three workers and no
+further, where alone it is probed up to every CPU: accepted, the rule across kinds being this phase's.
 
 **Why P52 cares.** Its unstated counts are by archive, and readers across entries of both
 kinds are seated by neither's rule.
@@ -169,9 +169,9 @@ renamed in the phase that touches its file ([`roadmap.md`](roadmap.md), "The arc
 **Fact.** P51's spec ([`roadmap-P51-first-parse.md`](roadmap-P51-first-parse.md), "Settled") has one fold for a
 block and a run, pieces in flight up to a width and folded in file order with nothing drained; a first parse's text
 filed in the owner's parcel cache by its pass and claimed by readers seated as parcels are ready; an unstated count
-over an open stream a ceiling at the quota, where an indexed file keeps a count; the dump's owner told how many of a
-fold's workers are scanning, a gzip pass taking the rest as tasks; and a first pass billed what it holds, once, and
-its readers their parcels ("D344").
+over an open stream a ceiling at what its length can feed, up to the quota ("D2"), where an indexed file keeps a
+count; the dump's owner told how many of a fold's workers are scanning, a gzip pass taking the rest as tasks; and a
+first pass billed what it holds, once, and its readers their parcels ("D344").
 
 **Why P52 cares.** Its readers across entries are pieces in that queue. Its sketch's "a compressed archive recommends
 a count" is to be read against the ceiling, and "First passes abreast share one chunk pool and split the tasks ahead

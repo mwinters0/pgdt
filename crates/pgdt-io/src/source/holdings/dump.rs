@@ -272,16 +272,17 @@ impl OpenedDump {
 
     /// **What the widest of its entries' compressed streams allows a run doing
     /// `work` with their rows**, each recommended what a dump compressed so is: an
-    /// indexed one its pallets; one no read has finished a ceiling at the cores
-    /// where rows are gathered or checked, if it is stored in enough to be shared
-    /// (`cores::SHARED_ENTRY`), and elsewhere a gzip file's reaches and any
+    /// indexed one its pallets; one no read has finished a ceiling at the workers its
+    /// stored bytes can feed where rows are gathered or checked
+    /// ([`Recommendation::sharing`]), and elsewhere a gzip file's reaches and any
     /// other's one ([`Self::expect_first_reads`]; `docs/design/decisions.md`, "D336").
     pub(in crate::source) fn entry_workers(&self, work: RowWork) -> Recommendation {
         let (pallets, unread) = self.known.streams.widest();
-        if work == RowWork::Recorded && unread.stored >= cores::SHARED_ENTRY {
-            return Recommendation::Ceiling(cores::given());
+        let count = cores::reading(pallets).max(cores::passing(unread.reaches));
+        match work {
+            RowWork::Recorded => Recommendation::sharing(unread.stored, count),
+            RowWork::Passed | RowWork::Replayed => Recommendation::Workers(count),
         }
-        Recommendation::Workers(cores::reading(pallets).max(cores::passing(unread.reaches)))
     }
 
     /// **Where a first pass over one of its entries keeps its windows**, told

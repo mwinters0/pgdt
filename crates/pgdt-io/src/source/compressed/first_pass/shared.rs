@@ -63,6 +63,8 @@ pub(crate) struct Shared<C: PassCodec> {
     pub(super) ends: OnceLock<u64>,
     /// What the pass holds and how far it runs ahead.
     pub(super) sizing: Sizing,
+    /// How many bytes the stream is stored in, `None` where nothing said.
+    pub(super) stored: Option<u64>,
     /// The started line, said by the first read [`Named::says`] allows, once
     /// the run making it is registered.
     pub(super) started: Mutex<Option<Started>>,

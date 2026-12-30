@@ -162,9 +162,10 @@ fn a_park_gives_back_the_pass_it_is_credited() {
 /// its rows by: one worker where none is indexed and no pass runs tasks, however
 /// long a zstd or lz4 file; the reaches of its longest gzip file until that is
 /// indexed, told again or not; and an indexed one's pallets where they allow more.
-/// One gathering or checking them: a ceiling at the cores while any not indexed is
-/// stored in enough to be shared, whatever its codec, and those counts else. With
-/// nothing compressed it keeps a plain file's ceiling.
+/// One gathering or checking them: a ceiling while any not indexed is stored in more
+/// than a parcel, whatever its codec, at the most of what the longest can feed and
+/// of those counts, and else those counts. With nothing compressed it keeps a plain
+/// file's ceiling.
 #[test]
 fn an_archive_is_recommended_what_its_widest_stream_allows() {
     use crate::RowWork::{Passed, Recorded, Replayed};
@@ -190,7 +191,7 @@ fn an_archive_is_recommended_what_its_widest_stream_allows() {
     let widest = |pallets, stored, reaches| {
         assert_eq!(dump.known.streams.widest(), (pallets, FirstRead { stored, reaches }));
     };
-    let short = cores::SHARED_ENTRY - 1;
+    let short = cores::PARCEL_STORED;
     told(EntryCodec::Zstd, 1, short);
     told(EntryCodec::Lz4, 2, 1);
     told(EntryCodec::Gzip, 3, 1);
@@ -202,7 +203,7 @@ fn an_archive_is_recommended_what_its_widest_stream_allows() {
         widest(0, 1 << 40, 1);
         recommended(1, shared);
         told(EntryCodec::Lz4, place, short + 1);
-        recommended(1, shared);
+        recommended(1, Recommendation::Ceiling(given.min(3)));
         told(EntryCodec::Lz4, place, 1);
     }
     let long = || {
@@ -224,7 +225,13 @@ fn an_archive_is_recommended_what_its_widest_stream_allows() {
     let left = EntryCodec::Gzip.pass_reaches(9 << 20);
     assert!((2..pallets as u64).contains(&left), "{left} reaches, {pallets} pallets");
     widest(pallets, 9 << 20, left);
-    recommended(given.min(pallets), shared);
+    let most = given.min(pallets.max(10));
+    recommended(given.min(pallets), Recommendation::Ceiling(most));
+    // The longest left feeds fewer than the one indexed has pallets.
+    told(EntryCodec::Gzip, 3, short + 1);
+    widest(pallets, short + 1, 1);
+    assert!(pallets > 3, "{pallets} pallets");
+    recommended(given.min(pallets), Recommendation::Ceiling(given.min(pallets)));
     dump.file_index(Some(named(3)), codec);
     widest(pallets, 1, 1);
     recommended(given.min(pallets), Recommendation::Workers(given.min(pallets)));

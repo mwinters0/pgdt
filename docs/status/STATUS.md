@@ -169,18 +169,11 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
   archive of short tables no slower by default, the statistics a small allowance loses to it read and in the manual, and
   the codecs' counts of decodes begun behind the frontier run by hand ("D2", "D336", "D162",
   [notes](roadmap-P51.10.2-open-ceiling-notes.md)).
-- [ ] **51.10.4** Taken before 51.10.3, which words what the counts here give. That ceiling capped: an open stream, a
-  dump's or an archive's entry's, recommended no more workers than its parcels can occupy at a packing of 24, one where
-  that is one parcel. A reader for each MiB it is stored in, rounded up, and one for the pass is the candidate; the
-  outcome binds. "D2" says what the cap costs a stream packed further, "D336" citing it, and the manual says the cap.
-  Tests hold that an archive takes the most of the cap and of what its indexed entries allow, that a gzip stream is
-  never recommended fewer than when its rows are only passed, and that a dump of one short stream takes one worker and a
-  longer one several. *Read*, the source recommending the count, before and after: `one.sql.gz` and one ordinary dump;
-  an archive stating its places, of many short tables and one just past 1 MiB stored, holding more statistics than 1 GiB
-  leaves the ceiling, declining before and keeping all after; `INSERT` entries of one parcel and of two or three; a zstd
-  or lz4 archive beside gzip. No slower than 51.10.2's build where rows pack as tables do, nor than `--jobs 4` where
-  they pack past 24. An `INSERT` entry of one parcel that gains from readers stops it ([why](history/2026-12-30.md),
-  "The ceiling over a short stream reviewed: 51.10.4 admitted").
+- [x] **51.10.4** That ceiling capped: an open stream, a dump's or an archive's entry's, recommended a reader for each MiB
+  it is stored in, rounded up, and one worker for the pass, one worker in all where that is one reader. An archive takes
+  the most of the cap and of what its indexed entries allow, keeps the statistics a whole ceiling's bill took from it,
+  and is no slower; what the cap costs a stream packed past 24 times said ("D2", "D336",
+  [notes](roadmap-P51.10.4-short-stream-notes.md)).
 - [ ] **51.10.3** A run its budget alone keeps from running ahead says `bound_by="budget"`, and seats what it asked for
   when given the `would_hold_bytes` it was told; the manual's account with it, of `bound_by=` and of the count a first
   pass cuts, which name the source for such a run.

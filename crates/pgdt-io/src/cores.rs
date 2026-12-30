@@ -22,14 +22,22 @@ pub(crate) fn reading(pallets: usize) -> usize {
     given().min(pallets.max(1))
 }
 
-/// **How many bytes an archive's entry is stored in at the least for its first
-/// read to be shared among readers**, a ceiling recommended for it
-/// (`docs/design/decisions.md`, "D336"): a parcel's text packed twenty-four times
-/// over, which is no bound on how far rows pack. The rows of a shorter one that
-/// packs less are one parcel, and a parcel is one reader's; sharing it would cost a
-/// hand across threads an entry, and the archive's statistics the memory of readers
-/// nothing feeds.
-pub(crate) const SHARED_ENTRY: u64 = 1 << 20;
+/// **How many stored bytes of a stream no read has indexed are taken for a parcel
+/// of its text**: one packed twenty-four times over, a line no table's rows but
+/// very repetitive ones pass (`docs/design/decisions.md`, "D2"). Those of a stream
+/// packed further are more parcels than it counts, so fewer readers than could
+/// share them.
+pub(crate) const PARCEL_STORED: u64 = 1 << 20;
+
+/// **The most workers that find work in the first read of a stream `stored` bytes
+/// long**, its rows gathered or checked: one for the pass and a reader for each
+/// parcel its text is taken to fill ([`PARCEL_STORED`]), no more than the cores
+/// given. `None` where that is one parcel, which is one reader's: a second worker
+/// would be handed the text and shorten nothing.
+pub(crate) fn sharing(stored: u64) -> Option<usize> {
+    let parcels = usize::try_from(stored.div_ceil(PARCEL_STORED)).unwrap_or(usize::MAX);
+    (parcels > 1).then(|| given().min(parcels.saturating_add(1)))
+}
 
 /// How many workers a first pass cut into `reaches` reaches is recommended: the
 /// cores given, no more of them than are physical, one a reach, and one at the

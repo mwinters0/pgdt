@@ -1,9 +1,9 @@
 # P51.10.2 — An open stream's unstated count a ceiling: notes
 
 With no `--jobs`, the first pass of a local gzip, zstd or lz4 dump whose rows are gathered or checked may run at the CPU
-quota, and so may an archive while an entry not read yet is stored in 1 MiB or more; a reader has a seat while a piece
-is out for it. The rules are "D2", "D336" and "D162" ([`decisions.md`](../design/decisions.md)); the code is
-`ByteRangeSource::default_workers`, asked for a `RowWork`, `OpenedDump::entry_workers`, `cores::SHARED_ENTRY`,
+quota, and so may an archive's, as far as the stream's length feeds readers
+([51.10.4](roadmap-P51.10.4-short-stream-notes.md)); a reader has a seat while a piece is out for it. The rules are "D2", "D336" and "D162" ([`decisions.md`](../design/decisions.md)); the code is
+`ByteRangeSource::default_workers`, asked for a `RowWork`, `OpenedDump::entry_workers`,
 `interior/width.rs`'s `Under`, and `UnseatedReaders`.
 
 ## What it does not say elsewhere
@@ -19,8 +19,6 @@ is out for it. The rules are "D2", "D336" and "D162" ([`decisions.md`](../design
 
 ## What was chosen here
 
-- **An archive of short entries keeps the count it had** ("D336"); 51.10.4 makes that line a cap by the stream's length,
-  a dump's with it ([why](history/2026-12-30.md), "The ceiling over a short stream reviewed: 51.10.4 admitted").
 - **An archive stating no places is told each entry as all of the file past those placed**, `pg_dump`'s own output
   through a pipe among them, so one of short tables takes the ceiling too.
 

@@ -12,7 +12,7 @@ are `docs/process.md`, "The decision register".
 ## I/O, memory and parallelism
 [`decisions/io.md`](decisions/io.md)
 - **D1** The library never spawns threads by surprise
-- **D2** A local plain file, and a local stream still being indexed, recommend a ceiling at the CPU quota; an indexed one that quota as a count
+- **D2** A local plain file, and a local stream still being indexed, recommend a ceiling, of the CPU quota at most; an indexed one that quota as a count
 - **D336** An archive with a compressed entry recommends what a dump compressed so does, by the widest of its streams
 - **D201** A ceiling is probed from one, a wider width kept only past the margin over the width kept
 - **D202** The probe's margin is read once off its lap table, and judged by every sitting after
