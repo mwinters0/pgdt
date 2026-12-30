@@ -12,10 +12,10 @@ use pgdt_core::{BlockHeader, Error, Result};
 use pgdt_dump::cache::{CacheWriter, Opened, SourceWatch};
 use pgdt_dump::internal::{Prepass, announce_read_loop, scan_preamble};
 use pgdt_dump::{ReadOptions, attach_text};
-use pgdt_io::{Arrangement, Ledger, OwnedSource, ReadingRun};
+use pgdt_io::{Arrangement, OwnedSource, ReadingRun};
 use pgdt_mapping::internal::{
-    MapStop, Pass, PassContext, ReadContext, Reread, Target, Width, map_forward, read_unread,
-    reread_rows, splice,
+    Carved, MapStop, Pass, PassContext, ReadContext, Reread, Target, Width, map_forward,
+    read_unread, reread_rows, splice,
 };
 use pgdt_model::timescaledb::TimescaleDb;
 use pgdt_model::{Archive, Block, DumpIndex, DumpMetadata, TableName, UnreadBlock};
@@ -97,7 +97,6 @@ impl Table {
         // Before the first read: a source whose decode the file sizes as it
         // reads checks it against the pass's floor (`docs/design/decisions.md`, "D289").
         source.hint_floor(arrangement.ledger().run_floor());
-        let ledger = arrangement.ledger().clone();
         let width = Width::of(arrangement);
         let pass = ColdPass {
             source: &source,
@@ -105,7 +104,7 @@ impl Table {
             writer: &writer,
             options: read,
             run: ReadingRun::new(arrangement.parallelism()),
-            ledger,
+            arrangement,
             cancel,
             width: &width,
         };
@@ -128,15 +127,15 @@ impl Table {
 }
 
 /// What the pass reads under: the open's source, watch and writer, the
-/// caller's read options and token, the run it is, and the ledger its readers
-/// draw a line held past its chunk from, the caller's arrangement's.
+/// caller's read options and token, the run it is, and the caller's arrangement,
+/// whose ledger its readers draw a line held past its chunk from.
 struct ColdPass<'a> {
     source: &'a OwnedSource,
     watch: &'a SourceWatch,
     writer: &'a CacheWriter,
     options: ReadOptions,
     run: ReadingRun,
-    ledger: Ledger,
+    arrangement: &'a Arrangement,
     cancel: &'a CancellationToken,
     /// The pass's lap width (`docs/design/decisions.md`, "D201").
     width: &'a Width,
@@ -222,10 +221,11 @@ impl ColdPass<'_> {
                 archive: None,
                 options: self.options,
                 run: self.run,
-                ledger: &self.ledger,
+                ledger: self.arrangement.ledger(),
                 cancel: self.cancel,
                 extent: source_extent,
                 width: self.width,
+                carved: Carved::of(self.arrangement, source, source_extent),
             },
             cache: writer,
             watch,

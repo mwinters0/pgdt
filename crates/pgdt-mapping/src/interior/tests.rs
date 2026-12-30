@@ -442,7 +442,8 @@ fn reads<'a>(
     let extent = pgdt_io::Extent::Exact(size);
     let run = ReadingRun::new(options.parallelism);
     let options = options.read;
-    ReadContext { source, archive: None, options, run, ledger, cancel, extent, width: &FIXED }
+    let (width, carved) = (&FIXED, Default::default());
+    ReadContext { source, archive: None, options, run, ledger, cancel, extent, width, carved }
 }
 
 /// Every lap at the arrangement's count, as a stated `--jobs` reads.

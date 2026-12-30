@@ -23,7 +23,7 @@ use pgdt_dump::{
 use pgdt_io::internal::ReaderThread;
 use pgdt_io::{Arrangement, LocalFileSource, OwnedSource, ReadingRun};
 use pgdt_mapping::internal::{
-    OpenBlock, OpenRun, Policy, ReadContext, Width, backfill_one, open, open_run,
+    Carved, OpenBlock, OpenRun, Policy, ReadContext, Width, backfill_one, open, open_run,
 };
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_model::internal::Recorder;
@@ -309,6 +309,7 @@ pub async fn backfill_block(
         cancel: &cancel,
         extent,
         width: &width,
+        carved: Carved::of(arrangement, source, extent),
     };
     let allowance = arrangement.statistics_allowance();
     backfill_one(ctx, allowance, invalid, request, metadata, database, block).await

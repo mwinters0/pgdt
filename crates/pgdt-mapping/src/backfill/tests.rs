@@ -77,6 +77,7 @@ async fn gathered_at(
             cancel: &cancel,
             extent,
             width: &Width::fixed(),
+            carved: Default::default(),
         },
         cache_path: None,
         gathering: Gathering {
@@ -462,6 +463,7 @@ async fn a_back_fill_reads_and_scans_every_chunk_on_one_thread() {
             cancel: &cancel,
             extent,
             width: &width,
+            carved: Default::default(),
         };
         let scanned = || {
             let scanned = ScannedOn {
@@ -571,6 +573,7 @@ async fn a_back_fill_s_job_ends_on_a_draw_that_waits() {
         cancel: &cancel,
         extent,
         width: &width,
+        carved: Default::default(),
     };
     let recorder = Recorder::new(data_of(copy), copy.address.line);
     let listed = copy.unread();
@@ -593,6 +596,7 @@ async fn a_back_fill_s_job_ends_on_a_draw_that_waits() {
         cancel: &cancel,
         extent,
         width: &width,
+        carved: Default::default(),
     };
     let opening = Opener::new(|_: &pgdt_core::BlockHeader, (offset, line)| OpenBlock {
         recorder: Recorder::new(offset, line),

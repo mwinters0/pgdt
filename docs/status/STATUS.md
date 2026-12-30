@@ -177,12 +177,12 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
 - [x] **51.10.3** A run its budget alone keeps from running ahead says `bound_by="budget"`, and its first pass seats what
   was asked when given the `would_hold_bytes` it was told; the manual's account with it, of `bound_by=` and of the count a
   first pass cuts ("D64", [notes](roadmap-P51.10.3-bound-by-notes.md)).
-- [ ] **51.10.5** `scan arrangement` names bytes only where some allowance seats what was asked, by a stated count or
-  under a ceiling, which is still said (`KD267`, its line). A table first read after the run's own first pass has ended
-  goes unsaid, in a dump and in a tar's member inside a compressed one; blocks read again after it name the budget and no
-  bytes; a file or an archive's entry indexed before the run says its line as now, and so does an entry this run indexed
-  and reads again where a larger allowance would seat more. A test for each, what an embedder stating its budget outright
-  is told said, and the manual ([why](history/2026-12-30.md), "What a run says once its pass has ended, reviewed").
+- [x] **51.10.5** `scan arrangement` names bytes only where some allowance seats what was asked, by a stated count or
+  under a ceiling, which is still said (`KD267`). A table first read after the run's own first pass has ended goes unsaid,
+  in a dump and in a tar's member inside a compressed one; blocks read again after it name the budget and no bytes; a file
+  indexed before the run says its line as it did, but for a file of one piece, and so does an entry this run indexed and
+  reads again where a larger allowance would seat more; and what an embedder stating its budget outright is told is said
+  ("D64", [notes](roadmap-P51.10.5-pass-ended-notes.md)).
 - [ ] **51.11** A fetched compressed dump shared under a stated count, its pass billed once (`KD235`); and an `INSERT`
   run's piece over one holding the parcel it is in from one chunk to the next, or why it is left to decode and download
   some again said (`KD270`). What such a run says of tables left as its pass ends is 51.10.5's rule. The decodes begun
@@ -226,4 +226,11 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-Nothing is open.
+- **A file of one piece names no bytes, though it was indexed before the run.** 51.10.5's row left the line of a file
+  indexed before the run as it was, and the spec has `scan arrangement` name bytes "only where an allowance seats what
+  was asked" ([`roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse.md), "Counts and the charge"). They part
+  over one file, a dump of a single pallet or `.xz` block: `bound_by="source"` named what one reader of it holds, as the
+  budget to raise `--memory` past, which buys no second reader. **The spec's sentence was taken**, so
+  that line now ends at `bound_by="source"`, as a first pass one reader scans does. *Reconsidering* puts the bytes back
+  for a file indexed before the run, by dropping one condition in `shortfall` (`interior.rs`), the test
+  `a_dump_of_one_pallet_names_no_bytes` and the manual's words on a file that is one piece ("Status on stderr").

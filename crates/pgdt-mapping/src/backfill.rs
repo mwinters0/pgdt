@@ -440,7 +440,8 @@ pub async fn reread_rows(
 ) -> Result<Option<BlockRecord>> {
     let listed = block.unread();
     let own = ctx.block_source(&listed.start)?;
-    let (ctx, _registered) = &ctx.over(&own).await?;
+    let (ctx, _registered) = ctx.over(&own).await?;
+    let ctx = &ctx.again();
     let moved = || cached_block_changed(cache_path, &listed);
     // A source cut short of the block's recorded end cannot end it there, and
     // every read loop below takes its length from the end less its position.

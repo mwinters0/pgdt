@@ -1775,22 +1775,24 @@ Either prints one line, once per scan:
 
 `jobs=` is what is running, `asked=` is what `scan started` announced,
 `bound_by=` is which of the two cut it — `source` for a container path the
-budget could not afford or a first pass one reader scans whatever the budget, `budget`
+budget could not afford, a file that is one piece or a first pass one reader scans
+whatever the budget, `budget`
 for readers it could not afford, a first pass's among them — and
 `would_hold_bytes=` is what the arrangement that was refused would have held,
 which is the read-buffer budget to raise `--memory` past: under `budget`, what pays for
-every worker asked for. A first pass that no budget would give more readers names no
-bytes. The line comes once the block it is about has been read, so a long table's may
-follow `first pass complete`. One of a zstd or lz4 dump's there may instead be about
-the few tables left to read as the pass ended, or blocks read again for statistics
-after it, which are read in the budget the pass was given: `--memory` buys those no
-more readers, and where raising it leaves `memory_bytes=` on `resolved the arrangement`
-as it was, that is what the line is about. The next run over the cache is not held to
-that budget. **No such line means the
+every worker asked for. **Where the line names no bytes, no `--memory` buys the readers
+back.** It names none of a first pass one reader scans at any budget, of a file that is
+one piece, or of blocks a run reads again, for statistics, after its own first
+pass over a zstd or lz4 dump: those are read in the budget that pass was given, which
+seats fewer readers of the finished index than of the pass. The next
+run over the cache is given one of its own, by the finished index, and seats the readers
+its allowance affords by that. The line comes once the block it is about has been read,
+so a long table's may follow `first pass complete`. **No such line means the
 count was started as announced**, or that the block was left to one reader for
 its own sake: a file's tail shorter than one reader's share, a block the
 source advises reading as one piece, or one ending in the megabyte pgdt read its
-header in.
+header in. Nor is anything said of the few tables a run has left to read as its own first
+pass ends, which may be read by fewer workers than were asked for.
 
 **What no line means is that the count was started — not that every worker
 read at once, nor that it was the right count.** A `query` reads its pieces

@@ -24,7 +24,7 @@ pub use whole_file::{MapRun, StoppedIn, map_file};
 /// past the API names the word.
 pub mod internal {
     pub use crate::backfill::{UnreadRun, backfill_one, read_unread, reread_rows};
-    pub use crate::context::{PassContext, ReadContext};
+    pub use crate::context::{Carved, PassContext, ReadContext};
     pub use crate::forward::{MapStop, Target, map_forward, splice};
     pub use crate::interior::width::Width;
     #[cfg(feature = "test-support")]

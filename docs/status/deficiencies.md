@@ -822,11 +822,9 @@ than reading as a phase nobody has sliced.
 - **KD267** — what a run reads of a zstd or lz4 dump once its own first pass has
   ended, the blocks of its last few parcels and any it back-fills, it reads inside
   the pass's bill, with fewer workers than the next run over the finished index
-  would, by the more the wider the frame's window, and `scan arrangement` then says
-  so of a budget no larger `--memory` raises, which 51.10.5 ends. The readers are
-  **(c) unowned**; promoted by a user resuming such a dump's `parse` at another
-  level. Detail:
-  `crates/pgdt-mapping/src/whole_file.rs`.
+  would, by the more the wider the frame's window, and no larger `--memory` buys
+  them back. **(c) unowned**; promoted by a user resuming such a dump's `parse` at
+  another level. Detail: `crates/pgdt-mapping/src/whole_file.rs`.
 
 - **KD268** — an `INSERT` run already mapped is read again by one reader whatever
   `--jobs` says, over a plain dump as over any other, where a `COPY` block read

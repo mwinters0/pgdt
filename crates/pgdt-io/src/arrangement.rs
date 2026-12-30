@@ -124,6 +124,12 @@ pub struct ArrangementRequest {
     pub jobs: Jobs,
     /// What one of those workers holds, where the source recommends a cost
     /// ([`ByteRangeSource::default_worker_memory`]).
+    ///
+    /// **What it comes to at the count is the most any allowance carves**, so a
+    /// caller stating a cost of its own here, or none, has stated its budget
+    /// outright: a mapping pass short of a reader then says the budget is, and the
+    /// bytes that would seat it only where they are within that
+    /// ([`Arrangement::most_budget`]).
     pub worker_memory: Option<WorkerMemory>,
     /// The read-buffer budget other arrangements drawing on the same
     /// allowance hold now — concurrent scans in one process.
@@ -270,6 +276,7 @@ pub struct Arrangement {
     allowance: Allowance,
     recommended_jobs: Option<usize>,
     ceiling: bool,
+    most_budget: Option<u64>,
     statistics_allowance: Option<u64>,
     ledger: Ledger,
 }
@@ -461,11 +468,13 @@ impl Arrangement {
             }
             _ => Ledger::unlimited(),
         };
+        let (_, most) = Parallelism::fit(asked, worker_memory, u64::MAX / 4, None, 0, span);
         Ok(Self {
             parallelism,
             allowance: allowance.clone(),
             recommended_jobs,
             ceiling: matches!(jobs, Jobs::Ceiling(_)),
+            most_budget: Some(most),
             statistics_allowance,
             ledger,
         })
@@ -493,6 +502,15 @@ impl Arrangement {
     /// (`docs/design/decisions.md`, "D201").
     pub fn is_ceiling(&self) -> bool {
         self.ceiling
+    }
+
+    /// **The largest read-buffer budget any allowance carves its request**: what
+    /// the count asked for, before an allowance lowered it, spends of the cost it
+    /// was stated beside. A pass needing more for its readers names no bytes a
+    /// larger allowance would provide (`docs/design/decisions.md`, "D64"). `None`
+    /// where the budget was carved of no request, so any number may be stated.
+    pub fn most_budget(&self) -> Option<u64> {
+        self.most_budget
     }
 
     /// **What a gathering pass's statistics may hold**: what the margin
@@ -559,6 +577,7 @@ pub fn arrangement_of(parallelism: Parallelism) -> Arrangement {
         allowance: Allowance::NoneFound,
         recommended_jobs: None,
         ceiling: false,
+        most_budget: None,
         statistics_allowance: None,
         ledger: Ledger::unlimited(),
     }

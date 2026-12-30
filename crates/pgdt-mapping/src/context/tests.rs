@@ -81,6 +81,7 @@ async fn a_block_s_own_source_is_announced_to_and_read_to_its_own_end() {
         cancel: &cancel,
         extent: Extent::Exact(1000),
         width: &width,
+        carved: Default::default(),
     };
 
     let (same, registered) = ctx.over(&shared).await.unwrap();

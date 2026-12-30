@@ -165,6 +165,7 @@ async fn map_recorded_on(text: &str, blocking: bool, waiting: Option<Waiting<'_>
             cancel: &cancel,
             extent: Extent::Exact(size),
             width: &width,
+            carved: Default::default(),
         },
         cache: &opened.writer,
         watch: &opened.watch,

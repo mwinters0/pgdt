@@ -8,7 +8,7 @@ use pgdt_core::Result;
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::{CacheWriter, SourceWatch};
 use pgdt_dump::internal::{announce_read_loop, block_source};
-use pgdt_io::{Extent, Ledger, OwnedSource, ReadingRun, RegisteredRun};
+use pgdt_io::{Arrangement, Extent, Ledger, OwnedSource, ReadingRun, RegisteredRun};
 use pgdt_model::{Archive, BlockStart, DumpIndex, PostgresInvalidValues};
 use tokio_util::sync::CancellationToken;
 
@@ -54,6 +54,47 @@ pub struct ReadContext<'a> {
     /// carries between blocks of each shape (`docs/design/decisions.md`,
     /// "D201").
     pub width: &'a Width,
+    /// What a larger allowance would buy the pass.
+    pub carved: Carved<'a>,
+}
+
+/// **What a larger allowance would buy a pass**, a run being carved once, by what
+/// its source recommended then: what `scan arrangement` names of a budget short of
+/// the count asked for, and which reads it says nothing of
+/// (`docs/design/decisions.md`, "D64").
+///
+/// The default is a budget stated outright, over a file whose index was held.
+#[derive(Clone, Copy, Default)]
+pub struct Carved<'a> {
+    /// The largest budget any allowance carves it, `None` where any may be stated
+    /// ([`Arrangement::most_budget`]).
+    most_budget: Option<u64>,
+    /// The file, where no index of it was held as the pass was carved.
+    unindexed: Option<&'a OwnedSource>,
+}
+
+impl<'a> Carved<'a> {
+    /// A pass over `file` under `arrangement`, `extent` where the file ended, as far
+    /// as was known, as it was carved.
+    pub fn of(arrangement: &Arrangement, file: &'a OwnedSource, extent: Extent) -> Self {
+        let unindexed = extent.exact().is_none().then_some(file);
+        Self { most_budget: arrangement.most_budget(), unindexed }
+    }
+
+    /// Whether some allowance carves the pass a budget of `bytes`.
+    pub(crate) fn affords(&self, bytes: u64) -> bool {
+        self.most_budget.is_none_or(|most| bytes <= most)
+    }
+
+    /// **Whether the pass's own first pass over the file has ended**, so that what is
+    /// left to read is arranged in a budget carved for one that is gone. Never of
+    /// blocks read again ([`ReadContext::again`]).
+    pub(crate) async fn pass_ended(&self) -> Result<bool> {
+        match self.unindexed {
+            Some(file) => Ok(file.extent().await?.exact().is_some()),
+            None => Ok(false),
+        }
+    }
 }
 
 impl<'a> ReadContext<'a> {
@@ -61,6 +102,13 @@ impl<'a> ReadContext<'a> {
     /// map has reached the end reads to the end the map found.
     pub(crate) fn ending_at(self, extent: Extent) -> Self {
         Self { extent, ..self }
+    }
+
+    /// This context reading blocks again: whether this run's own first pass has
+    /// ended is then no reason to say nothing of their readers, who may be most of
+    /// what the run has left to do.
+    pub(crate) fn again(self) -> Self {
+        Self { carved: Carved { unindexed: None, ..self.carved }, ..self }
     }
 
     /// What the block starting at `start` is read through: its own source

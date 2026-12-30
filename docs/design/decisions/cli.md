@@ -31,11 +31,11 @@ the map); a `--restart` flag.
 Absence recommends (the source's `default_workers`), a stated count is never lowered at resolution, zero is refused;
 whether a count was typed or found rides the `Arrangement` (`recommended_jobs`), never `Parallelism`, which every pool
 reads. The CLI announces flags and limit before the open, the arrangement after (a fresh `.xz` walks footers first); a
-pass says what it did as it does it. Status goes to one stderr subscriber; its durations are no figures. An index build
-is announced by its source: at `info` where its cost is the scan's (a local walk; a first pass), at `warn` before one
-beyond it (a fetched `.xz` walk). `scan arrangement` corrects the count, a ceiling never as `jobs=`: a first pass its
-budget alone keeps from running ahead (D295) names the budget and the bytes that seat what was asked, one its source
-leaves to one reader the source. A probe's widths are `scan complete`'s (D201). Rejected: a first pass's decode in the
+pass says what it did as it does it. Status goes to one stderr subscriber. An index build is announced by its source: at
+`info` where its cost is the scan's (a local walk; a first pass), at `warn` before one beyond it (a fetched `.xz` walk).
+`scan arrangement` corrects the count, a ceiling never as `jobs=`: it names the budget, or a source leaving one reader
+at any, and bytes only where an allowance seats what was asked (`Arrangement::most_budget`); a table first read past the
+run's own first pass goes unsaid. A probe's widths are `scan complete`'s (D201). Rejected: a first pass's decode in the
 arrangement's lines; `pgdt` saying a pass's lines from what it hands back.
 
 ### D66 Typed output is what `pg_dump` writes under UTC, `hex` and `extra_float_digits = 3`, byte for byte, but for a value its type cannot hold

@@ -183,6 +183,28 @@ fn a_ceiling_is_lowered_as_a_recommendation_and_probed() {
     assert!(!Arrangement::resolve(&Allowance::NoneFound, request).unwrap().is_ceiling());
 }
 
+/// **The most any allowance carves is the request's, whatever allowance it was
+/// carved under**: what the count asked for, before one lowered it, spends of the
+/// cost stated beside it, or the library's default budget where none was
+/// (`docs/design/decisions.md`, "D64").
+#[test]
+fn the_most_budget_is_the_request_s_at_any_allowance() {
+    let memory = WorkerMemory::per_worker(READER).pooling(READER, POOL_DEPTH);
+    let allowances =
+        [Allowance::NoneFound, Allowance::Stated(1 << 30), Allowance::HalfAvailable(64 << 30)];
+    for allowance in &allowances {
+        for jobs in [Jobs::Stated(12), Jobs::Recommended(12), Jobs::Ceiling(12)] {
+            let most = |worker_memory| {
+                let request = ArrangementRequest::recommended(12, worker_memory);
+                let request = ArrangementRequest { jobs, ..request };
+                Arrangement::resolve(allowance, request).unwrap().most_budget()
+            };
+            assert_eq!(most(Some(memory)), Some(memory.at(12)), "{allowance:?} {jobs:?}");
+            assert_eq!(most(None), Some(DEFAULT_MEMORY_BUDGET), "{allowance:?} {jobs:?}");
+        }
+    }
+}
+
 fn lowered_request(memory: Option<WorkerMemory>) -> ArrangementRequest {
     ArrangementRequest::recommended(24, memory)
 }
