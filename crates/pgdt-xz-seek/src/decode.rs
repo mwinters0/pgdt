@@ -342,8 +342,8 @@ impl BlockDecode {
     /// before an error is kept.
     // xz: XZ8 — a corrupt payload need not surface as an error, so the verdict
     // is drawn from progress against the payload's known length
-    // xz: XZ17 — an empty output slice is no error and makes no progress
-    // mid-block, so a call moving nothing is fatal
+    // xz: XZ17 — an empty output slice is no error and takes only the input
+    // that needs no room, so a call moving nothing is fatal
     // xz: XZ18 — a BCJ tail is released only by a later call carrying room, so
     // the trailer push is re-entered with an empty input
     fn produce<S: CompressedSource>(&mut self, source: &S, out: &mut [u8]) -> Result<usize> {

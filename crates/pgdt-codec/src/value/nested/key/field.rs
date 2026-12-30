@@ -2,8 +2,8 @@
 //! walk reads it**: what [`nested_key`] over the field and
 //! [`compare_nested`] against the bound answer, with no key of the field
 //! built — each part keyed, compared against the bound's at its position and
-//! dropped as the walk hands it over, and every part read whatever an
-//! earlier one decided, so a field `nested_key` refuses is refused alike
+//! dropped as the walk hands it over, a range's two bounds held and compared
+//! as one, and every part read whatever an earlier one decided, so a field `nested_key` refuses is refused alike
 //! (`docs/design/decisions.md`, "D151").
 
 use std::cmp::Ordering;

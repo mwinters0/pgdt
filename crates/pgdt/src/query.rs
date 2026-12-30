@@ -588,8 +588,9 @@ fn announce_early_stops(stream: &pgdt_query::TableStream<'_>) {
 /// [`render_field_into`], so output is byte-identical whether `--schema-mode`
 /// is `typed` or `strings`, but for a value its type cannot hold, an
 /// `escape` `bytea` (`docs/design/decisions.md`, "D66"), a `timestamp with time
-/// zone` dumped at another offset than `+00`, a spelling no `*_out` writes, and a
-/// float halfway between its two shortest spellings (`KD255`).
+/// zone` dumped at another offset than `+00`, a float dumped under fewer
+/// `extra_float_digits` than `pg_dump`'s own, a spelling no `*_out` writes, and
+/// a float halfway between its two shortest spellings (`KD255`).
 ///
 /// **One buffer for the whole batch.** The line is assembled in a `String`
 /// that is cleared per row and keeps its capacity across the batch, so a

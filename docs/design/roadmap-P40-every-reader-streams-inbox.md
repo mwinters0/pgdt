@@ -64,8 +64,10 @@ the work was re-targeted on 2026-11-10.
 its column keeps a sum or counts unrepresentable values (D142): a sum needs the
 integer's digits, and a container's tier is read by `decode_*`'s grammar, the
 output grammar's walk testing each leaf as it reads it and staging none (D153).
-No `pg_dump` writes an escape in such a column. The copy is a parse's
-collected scalar text, drawn from the ledger. A mapping pass's census holds a
+No `pg_dump` writes an escape in a summed column or a scalar one; in a record
+holding a `text`, and in an array of ranges or composites holding a timestamp,
+it does, and that copy is as long as the field with no draw covering it
+(`KD273`, `M474`'s to remove). A mapping pass's census holds a
 counted container's field whole for the same reason (`FieldCount::tested`,
 `Kept::Whole`), walked off its bytes with no copy, so a cold query is charged
 for a long `timestamptz[]` field in a table it reads beside it; the `*_in`

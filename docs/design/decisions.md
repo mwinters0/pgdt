@@ -17,7 +17,7 @@ are `docs/process.md`, "The decision register".
 - **D201** A ceiling is probed from one, a wider width kept only past the margin over the width kept
 - **D202** The probe's margin is read once off its lap table, and judged by every sitting after
 - **D203** A provider's replay takes the session's `target_partitions` as stated, on any device
-- **D337** The pgdump scans of one DataFusion session draw from one budget, each at planning and until its plan drops
+- **D337** The pgdump scans of one DataFusion session draw from one budget, each from planning until its plan and streams drop
 - **D3** The memory constants, and what each one is
 - **D83** `--memory` states what the process may hold; one carving serves stated and discovered
 - **D157** A run's held lines draw from one ledger its arrangement carves, waiting in file order
@@ -169,7 +169,7 @@ are `docs/process.md`, "The decision register".
 - **D268** The unsafe-free build is reached by absence, not by features, and its SHA-256 is written here
 - **D269** Every check is this crate's, and every structural CRC32 routes through the same swap
 - **D270** `xz` is the oracle, and it answers at two levels
-- **D271** What the sweep is, and every harness binary names the features it ran under
+- **D271** What the sweep is, and a harness binary the build's features change names those it ran under
 - **D272** The gate's cost is the constructed corpus's, and four cuts are refused
 - **D273** `bulk-blocks.xz` is out of the byte differentials, and in the block-level ones
 - **D274** The walk is gated on a call count, never on a clock
@@ -181,7 +181,7 @@ are `docs/process.md`, "The decision register".
 
 ## The scanner
 [`decisions/scanner.md`](decisions/scanner.md)
-- **D23** The scanner owns no bytes it scans but a run's, and only the whole `COPY` grammar is structural
+- **D23** The scanner owns no row it scans but a run's, and only the whole `COPY` grammar is structural
 - **D138** A row its reader holds no byte of is streamed once a whole chunk passes inside it
 - **D139** A line past its chunk grows in a mapping of its own, by `mremap`, in huge-page steps
 - **D158** A reader draws what its carry will hold before absorbing a chunk, dropping that chunk while it waits
@@ -210,7 +210,7 @@ are `docs/process.md`, "The decision register".
 - **D30** A span is classified by the grammar; the TOC anchors and enriches, never required
 - **D31** `Span::toc` is "belongs to", vetoed after classification; boundary rules that read as bugs
 - **D33** Bulk regions are one span kind; the scanner skips large objects and reads `INSERT` runs
-- **D34** `DumpIndex` stores no fact twice but sortedness, `metadata`, `scanned_through`, roles, tablespaces and a block's row count; whole-file facts need `is_complete`
+- **D34** `DumpIndex` stores no fact twice but sortedness, `metadata`, `scanned_through`, roles, tablespaces, a block's row count, a follow-on's header and an archive's names and places; whole-file facts need `is_complete`
 - **D35** The census is type-blind, records both dimension bounds, and runs at the data level
 - **D96** The unrepresentable count rides the census, typed by the DDL, in two tiers, under a recorded calendar
 - **D36** The preamble grammar dispatches on fixed keywords and never guesses
@@ -337,7 +337,7 @@ are `docs/process.md`, "The decision register".
 - **D62** The save throttle is a ratio, and the map is appended to whatever it says
 - **D63** The interrupt flag is read at both extremes; resume is the default
 - **D64** An omitted `--jobs` asks the source; provenance is the CLI's fact
-- **D66** Output of what `pg_dump` writes is byte-identical whether typing is on or off, but for a value its type cannot hold or an `escape` `bytea`
+- **D66** Typed output is what `pg_dump` writes under UTC, `hex` and `extra_float_digits = 3`, byte for byte, but for a value its type cannot hold
 - **D67** `--json` is the internal struct; a flag's help is its doc comment
 - **D200** `PGDT_LOG` filters the status output by target; the probe's laps are read through it
 
@@ -354,7 +354,7 @@ are `docs/process.md`, "The decision register".
 [`decisions/fixtures.md`](decisions/fixtures.md)
 - **D69** Fixtures are real `pg_dump` output on a pinned glibc image family
 - **D71** Agreement with PostgreSQL and `pg_dump`'s forms are generated checks, read out of their producers and joined by existence
-- **D73** Round trips, asserted shapes, and a hand-verified signal path
+- **D73** Round trips, asserted shapes, and a signal tripped at a chosen point
 - **D102** The unrepresentable category is read off hand-written extremes through DataFusion's own path, never listed
 - **D108** A hot-path change is priced by `--count-pair`, and a rise it resolves is placed by callgrind, then reworked or accepted
 - **D155** A run of landed commits is counted as an account by a flag of its own, never priced

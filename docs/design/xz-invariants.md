@@ -197,8 +197,8 @@ behind it; the framing is the format's. A chunk is at most 2 MiB uncompressed, w
 
 **Verified against:** the header's versions.
 **Relied on by:** `decisions/xz.md`, "D245" — BlockDataError means the block did not decode, not that the coder
-derailed; `BlockDecode::produce`, which concludes from progress against a payload of known length, never from the
-return code; `Liblzma::decode`, which passes the binding's success value through as progress.
+derailed; `BlockDecode::produce`, which concludes from progress against a payload of known length where the return
+code is a success; `Liblzma::decode`, which passes the binding's success value through as progress.
 **Re-verify:** `grep -n 'LZMA_BUF_ERROR' ~/.cargo/registry/src/*/liblzma-0.4.8/src/stream.rs`.
 
 ---
@@ -383,7 +383,7 @@ progress, so a caller treating no progress as fatal never meets it.
 **Proof.** `R/decoder.rs` 3045–3047, and 3011–3032 for the heuristic; confirmed by running it a quarter of the way into
 a real block's payload.
 
-**Scope limit.** `liblzma` answers an empty slice with no progress (XZ5); an empty *output* slice is XZ17.
+**Scope limit.** `liblzma` refuses neither slice empty (`lzma2_decoder.c`); an empty *output* slice is XZ17.
 
 **Verified against:** the header's versions.
 **Relied on by:** `decisions/xz.md`, "D233" — the seam takes either slice empty and the xz4rust arm pays for it;
@@ -394,17 +394,20 @@ backend::seam::tests::xz4rust_refuses_an_empty_input_slice_and_tolerates_an_empt
 
 ---
 
-## XZ17 — an empty output slice is no error to `xz4rust`, and makes no progress mid-block
+## XZ17 — an empty output slice is no error to `xz4rust`, which takes only the input that needs no room
 
 **Claim.** Against `xz4rust` 0.2.3. `XzDecoder::decode(payload, &mut [])` mid-block is
-`Ok(XzNextBlockResult::NeedMoreData(0, 0))`: nothing consumed, nothing produced, not the stream's end. `decode.rs` meets
-it only positionally: it offers an empty output slice once the block's output is complete, where every intact block of
-the corpus, its payload in one input chunk, has already consumed it, so the block's last call is `decode(&[], &mut [])`,
-XZ16's case. A chunk ending before the marker that closes the payload leaves the marker for a call of its own, which
-takes it into an empty output slice.
+`Ok(XzNextBlockResult::NeedMoreData(n, 0))`: nothing produced, not the stream's end. `n` counts what needs no room, a
+chunk's control, size, properties and range-coder bytes and an LZMA chunk's input where the call holds fewer than 21
+bytes, and is 0 otherwise. `decode.rs` meets it only positionally: it offers an empty output slice once the block's
+output is complete, where every intact block of the corpus, its payload in one input chunk, has already consumed it, so
+the block's last call is `decode(&[], &mut [])`, XZ16's case, or carries the room a BCJ tail needs (XZ18). A chunk
+ending before the marker that closes the payload leaves the marker for a call of its own, which takes it into an empty
+output slice.
 
-**Proof.** Observed over `many-blocks.xz` block 0, a quarter of its payload in. The payload being spent first is
-measured over the corpus, not proven.
+**Proof.** `R/decoder.rs`: the states ahead of `LzmaRun` (395–488) read input and look at no room, and 371–382 move the
+short input into `temp_buf`. The 0 is observed over `many-blocks.xz` block 0, a quarter of its payload in. The payload
+being spent first is measured over the corpus, not proven.
 
 **Scope limit.** A block whose LZMA2 framing left bytes after its last output byte would reach the empty-output path
 mid-payload, which the decode loop calls the index understating the block; the format allows one and no `xz`

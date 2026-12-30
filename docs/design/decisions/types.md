@@ -36,24 +36,25 @@ after the DDL, never instead of it, and is a parameter of resolution so no calle
 apart from `NotDeclared`: same output, opposite advice. Rejected: widening `builtin_scalar`'s tuple; `Field` metadata.
 
 ### D45 Strict decoders apart from permissive parsers; decode and render allocate only what they return
-`decode_*` reads what a dump holds and cannot loosen, each the inverse of its `render_*` on what `*_out` writes;
-`parse_*` reads what `*_in` reads — a filter's literal, a strictly checked field — and cannot tighten: two scanners, not
-one flagged, each transcribing the newest major and under-accepting (I35, I44). Wrong depth, `[lb:ub]=` or a field-count
-mismatch is refused, never reshaped; a value no text form spells is never rounded (I40) but refused, `FieldRender`, a
-date or time past the range its `*_in` reads included. A renderer writes into its caller's buffer, an integer, boolean,
-text, date, time, timestamp or array with no `String` between (`tests/render_allocations.rs` pins the count), and a
-decoder allocates only what it returns and an array's dimension list, an element borrowed unless escaped. Rejected: a
-`String` per rendered field. Evidence: `nested-decode-micro`.
+`decode_*` reads what a dump holds, loosened only as `output.rs` lists, each the inverse of its `render_*` on what
+`*_out` writes; `parse_*` reads what `*_in` reads — a filter's literal, a strictly checked field — and cannot tighten:
+two scanners, not one flagged, each transcribing the newest major and under-accepting (I35, I44). Wrong depth, a lower
+bound other than 1 or a field-count mismatch is refused, never reshaped; a value no text form spells is never rounded
+(I40) but refused, `FieldRender`, a date or time past the range its `*_in` reads included. A renderer writes into its
+caller's buffer, an integer, boolean, text, date, time, timestamp or array of them with no `String` between but the one
+its quoted elements share (`tests/render_allocations.rs` pins the count), and a decoder allocates only what it returns
+and an array's dimension list, an element borrowed unless escaped. Rejected: a `String` per rendered field. Evidence:
+`nested-decode-micro`.
 
 ### D143 An input grammar is a walk, read a part at a time
 `array_in`'s, `record_in`'s, `range_in`'s, `multirange_in`'s and `int2vectorin`'s grammars, and `json_in`'s with
-`jsonb_in`'s refusals beside it, are walks, the nested ones handing their caller each part as read (`Parts`) and
-`JsonWalk` saying only whether its bytes are read; `parse_*` collect the nested ones and a strict check reads all,
-holding no copy and no tree of a field, only a scalar part's text and key, a `json` value's open containers, a bit each,
-and a range's bounds and theirs. `parse_jsonb` is `JsonCursor`'s, held to the walk by a differential test. Rejected: a
-value's key tree built and dropped, tens of bytes an element; a check walk beside each nested scanner. Code:
-`nested/input/`, `json/walk.rs` (`JsonWalk`), `grammar/walk.rs` (`FieldWalk`). Evidence: `input/differential.rs`,
-`tests/decoded_copies.rs`.
+`jsonb_in`'s refusals beside it, are walks, the nested ones handing their caller each part as read (`Parts` an array's
+or a record's, an `i16` an `int2vector`'s), a range's two bounds at its end, and `JsonWalk` saying only whether its
+bytes are read; `parse_*` collect the nested ones and a strict check reads all, holding no copy and no tree of a field,
+only a scalar part's text and key, a `json` value's open containers, a bit each, and a range's bounds and theirs.
+`parse_jsonb` is `JsonCursor`'s, held to the walk by a differential test. Rejected: a value's key tree built and
+dropped, tens of bytes an element; a check walk beside each nested scanner. Code: `nested/input/`, `json/walk.rs`
+(`JsonWalk`), `grammar/walk.rs` (`FieldWalk`). Evidence: `input/differential.rs`, `tests/decoded_copies.rs`.
 
 ### D144 A long field's reader is a push machine fed its runs, looking at no byte past its run
 `Unescape`, the input walks (D143), `TextFold`, `ByteaFold` and the strict check's grammars (D146) are hand-written

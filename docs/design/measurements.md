@@ -1428,8 +1428,9 @@ from the same code; the shipped heap's own blocks reach no call stack
 reads off directly is the term the counter is structurally blind to: on a `.xz` scan the decoder's allocation
 arrives attributed through `lzma_lz_decoder_init` ← `lzma_raw_decoder` ←
 `PayloadDecoder::new` ← `BlockDecode::start_chunked` ← the compressed source's parcel decode, at
-**8,388,608 bytes for one decoder** of an 8 MiB-dictionary file — exactly the
-dictionary term `XZ_DECODE_FOOTPRINT` models, and confirmation of the model
+**8.39 MB for one decoder** of an 8 MiB-dictionary file — the dictionary and
+the 608 bytes liblzma asks beside it ([`xz-invariants.md`](xz-invariants.md),
+"XZ24"), the term `XZ_DECODE_FOOTPRINT` models, and confirmation of the model
 rather than a correction to it.
 
 **Six of its details decide whether the report describes what it claims to**,
@@ -3062,7 +3063,7 @@ Apparatus over every run in this table: CPU stall ≤0.39%, I/O stall ≤1.05%, 
 **Neither unstated cell is slower than its `--jobs 1` range**, so neither
 reads against the default. The `COPY` block's every unstated rep lies below
 every serial one: stating no count, its back-fill's re-read is the interior
-split's pieces ([`decisions.md`](decisions.md), "D281"), not a serial
+split's pieces (`crates/pgdt-mapping/src/backfill.rs`, `read_copy`), not a serial
 one. The `INSERT` run's two legs overlap rep for rep, which is what
 its path predicts: `reread_run` reads the run serially whatever the count.
 
@@ -4268,7 +4269,7 @@ carries its reads beside the dump's.
   What separates them is unattributed; the code names the two layouts: a
   replay's sub-streams each a contiguous cut of its block
   (`crates/pgdt-query/src/stream/replay/partition.rs`, `plan_partitions`),
-  a pass's pieces a window's successive cuts
+  a pass's pieces successive cuts of it
   (`crates/pgdt-mapping/src/interior.rs`).
 - **What twenty-four pays over four is unattributed**, the seeks among
   twenty-four read heads being the term the column was taken for. No count
@@ -6761,7 +6762,7 @@ and a regression check rather than a throughput figure. The harness owns the
 *invocation* — `uv run measure.py --koji-recipe`.
 
 **The identity check has been taken on the glibc build, at `f5768e7`.** The
-2026-09-05 run (container `pgdt-koji`, `runs/pgdt-koji-scan.log`, `exit=0`,
+2026-09-05 run (container `pgdq-koji`, `runs/pgdq-koji-scan.log`, `exit=0`,
 00:54:18Z → 01:57:03Z) is the regression check for the whole scan-performance
 campaign: eleven landed changes reworked how bytes reach the parser — the read buffer pool and the
 read-loop carry (`source/pool.rs`, `scan/chunked.rs`), the bulk UTF-8 pass and the
@@ -6821,7 +6822,7 @@ not. So ~208 against ~241 is not a 13% regression until an uncontended glibc
 run supplies the missing half.
 
 **Throughput, re-measured clean.** A 2026-08-25 re-run on an uncontended disk
-(container `pgdt-koji`, `runs/koji-throughput-scan.log`) reproduced the same
+(container `pgdq-koji`, `runs/koji-throughput-scan.log`) reproduced the same
 74 blocks/19,575,829,920 rows/784,019,857,152 bytes, and measured 54m9.97s
 wall-clock — **~241 MB/s**, against the original 2026-08-22 baseline's ~243
 MB/s. The two independent runs agree to within ~1%, which is inside the noise
@@ -6833,13 +6834,13 @@ run's ~110 MB/s figure was the outlier, caused by the concurrent restore
 documented below, not a real regression. Command and container recipe are in
 `CLAUDE.md`.
 
-**Per-block cache persistence costs ~1.5%, and the throttle leaves it
-untouched.** The build timed serialized the whole cache at a `CopyEnd` watermark,
-so a koji scan wrote it 74 times where the build before it wrote it once. The
-self-tuning throttle below never fires on this shape — koji's blocks are ~45 s
-apart and its saves cost well under a second, so the "20x the last save's own
-cost" bar is cleared every time. Container
-`pgdt-koji-9.1`, launched 2026-08-26T04:21:17Z, `runs/koji-9.1-scan.log`,
+**Per-block cache persistence costs ~1.5% with no throttle at all.** The build
+timed serialized the whole cache at a `CopyEnd` watermark, so a koji scan wrote
+it 74 times where the build before it wrote it once. The self-tuning throttle
+below is not in that build: it skips the saves among koji's small blocks, most
+of which close within milliseconds of the last, so 74 bounds what it lets
+through. Container
+`pgdq-koji-9.1`, launched 2026-08-26T04:21:17Z, `runs/koji-9.1-scan.log`,
 `exit=0`:
 
 | | |
@@ -6907,7 +6908,7 @@ produces the same structural record — span for span — as an uninterrupted on
 `a_cancelled_map_file_reports_it_and_banks_what_it_scanned`, which stops
 between blocks and asserts the resumed *index* equals an eager scan's — a stop
 inside a block is its `a_cancelled_parallel_region_banks_nothing_and_stays_resumable`,
-on the parallel path alone; koji is where the same property is
+on the parallel path; koji is where the same property is
 checked on the serialized cache, at a scale no fixture reaches.
 
 The run was driven by `runs/koji-wrap.sh`, which is **gitignored** — it
@@ -6967,7 +6968,7 @@ they were taken back to back with no quiet-machine gate and no repetition:
   and 40 GB off the device against those rows' 784 GB, the difference spent in
   the decoder. `parallel-scan-throughput` is the registered figure for `--jobs`
   against throughput.
-- **Resident set, sampled every 60 s** (`runs/pgdt-koji-xz-<leg>-mem.log`):
+- **Resident set, sampled every 60 s** (`runs/pgdq-koji-xz-<leg>-mem.log`):
   the serial leg held 68–73 MiB anonymous, peak `VmHWM` 78 MiB; the parallel
   leg plateaued at ~330 MiB with 10–12 threads and **one** arena, peak 404 MiB,
   leaving ~108 MiB of the cgroup unused. Without `MALLOC_ARENA_MAX` the same

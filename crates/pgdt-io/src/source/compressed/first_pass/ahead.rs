@@ -4,8 +4,8 @@
 //! handed what it filed (`docs/design/decisions.md`, "D295").
 //!
 //! **Everywhere else the decode stays in its reader's read**: at one worker, and
-//! where a scan costs less than a decode, as a metadata-level parse's or a
-//! query's mapping does, a thread of its own would only hand text over.
+//! where rows are neither gathered nor checked, as in a metadata-level parse or
+//! a query's mapping, a thread of its own would only hand text over.
 //!
 //! **Whoever decodes holds the pass's lock for one parcel, or for one read
 //! decoding for itself**, so the decode's state goes from thread to thread between

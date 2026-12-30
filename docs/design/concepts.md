@@ -299,10 +299,11 @@ reads it; a type name canonicalized.
   the type register; so below the model and the codec, and kept out of the
   model, whose edits ask whether the cache format bumps.
 
-**Not in one place.** A schema-qualified name is read four ways: pgdt-core's
+**Not in one place.** A dump's schema-qualified name is read six ways: pgdt-core's
 `COPY` header splits and unquotes it, its type-name canonical form re-quotes
-it, alone skipping spaces around the dot, pgdt-dump's DDL grammar joins it raw,
-and pgdt-codec's collation lookup splits it.
+it, skipping spaces around the dot, pgdt-dump's DDL grammar joins it raw, its
+`INSERT` grammar splits it token by token, pgdt-model's TimescaleDB catalog
+joins a `regclass` value's raw, and pgdt-codec's collation lookup splits it.
 
 ## The scanner
 
@@ -332,7 +333,7 @@ through ([`decisions.md`](decisions.md), "The scanner").
   chunk read on its reader's thread and its events resumed across jobs
   (D281), and the preamble scan over it; the carry is also a `COPY` piece's
   over its reads; `scan/chunked/options.rs`: the chunk and the bound a read loop
-  reads by, told to its dump's owner; `scan/chunked/streamed.rs`: a row the carry reads through
+  reads by, the chunk told to its dump's owner; `scan/chunked/streamed.rs`: a row the carry reads through
   without holding, its fields handed to its reader's fold (`FieldFold`,
   D138); `scan/chunked/line.rs`: the carried line, in a mapping of its own grown in
   huge-page steps once it outgrows its chunk (D139); `scan/chunked/piece.rs`:
@@ -673,9 +674,9 @@ A dump's databases as DataFusion catalogs, a table as a `TableProvider`
 scanned by the partitioned replay, and the `pgdump.` session settings
 ([`decisions.md`](decisions.md), "D90", "D94").
 
-- **datafusion-pgdump** — `lib.rs`, `catalog.rs`, `factory.rs`, `table.rs`,
+- **datafusion-pgdump** — `catalog.rs`, `factory.rs`, `table.rs`,
   `exec.rs`, `settings.rs`, `session.rs`: an embedder, above every library
-  crate, its root declaring and defining nothing.
+  crate.
 
 ## The DataFusion CLI
 
@@ -695,8 +696,8 @@ The subcommands, their flags and what each prints, `sql` being
   `info.rs`, `info/text.rs`, `info/json.rs`, `info/json/spans.rs`, `info/json/archive.rs`, `info/files.rs`,
   `info/labels.rs`, `info/logical.rs`, `query.rs`: a
   module a subcommand, each owning its flags; the root dispatches, holding
-  only the signal handlers `parse` takes over, and what more than one reads — the shared flag
-  groups, the source opened against its cache — sits beside them. `info`'s
+  only the signal handlers `parse` takes over and the status output with its filter, and what
+  more than one reads — the shared flag groups, the cache a `--cache` names — sits beside them. `info`'s
   logical model counts over the cache's blocks what the model concludes —
   the declared schema's descendants, the TimescaleDB catalog's conclusions —
   never a `Dump` (D61).

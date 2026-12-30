@@ -59,10 +59,10 @@ The image is each archive's files on `debian:<codename>-slim`, pinned by digest 
 copied and never compiled, so one runner builds both platforms unemulated. The tag's workflow pushes it untagged from
 the draft's archives, holds each platform's `pgdt` to its archive, runs it on that architecture, and tags `<version>`,
 `<major>.<minor>` and `latest` before the publication, which waits on it. Only amd64 is attested (D109). Root by
-default; the manual passes `--user`. Rejected: a build from source (other bytes than the release's, and arm64's
-impossible on CI); a push after the publication (a release out with no image); provenance on the index (vouching for
-arm64's binary as CI's); a fixed unprivileged user (no write into a mounted directory it does not own); BuildKit's own
-provenance (an `unknown/unknown` manifest per platform). Reopens: D109 reopening. Code: `release_container.py`.
+default; the manual passes `--user`. Rejected: a build from source (other bytes than the release's); a push after the
+publication (a release out with no image); provenance on the index (vouching for arm64's binary as CI's); a fixed
+unprivileged user (no write into a mounted directory it does not own); BuildKit's own provenance (an `unknown/unknown`
+manifest per platform). Reopens: D109 reopening. Code: `release_container.py`.
 
 ### D294 The round's suite is built and run in two containers, and each check beside it starts once it fits what the host has available
 `check.py` builds the suite under the image's limit and runs it in a second container under `SUITE_MEMORY`. From the

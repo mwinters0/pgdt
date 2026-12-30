@@ -33,24 +33,25 @@ Rejected: the map recognising runs (a second statement tracker, every reader tau
 fed a run's lines too (each line lexed twice, `KD9`); a run its own type. Code: `scan/run.rs`.
 Evidence: `the_scanner_reads_an_insert_run_as_a_block`, `the_scanner_reads_every_fixture_s_runs_as_the_reader_reads_them`.
 
-### D34 `DumpIndex` stores no fact twice but sortedness, `metadata`, `scanned_through`, roles, tablespaces and a block's row count; whole-file facts need `is_complete`
+### D34 `DumpIndex` stores no fact twice but sortedness, `metadata`, `scanned_through`, roles, tablespaces, a block's row count, a follow-on's header and an archive's names and places; whole-file facts need `is_complete`
 Every fact has one owner, `blocks()` and `metadata` views over `spans` (`metadata` computed once) and diagnostics never
 persisted, but these: a catalog block's recorded rows (D133) and a gathered block's groups repeat its `row_count`,
-`roles` and `tablespaces` the TOC names, and an archive's entries their spans' names and places (D303). Whole-file facts
-(roles, tablespaces, a reported schema) are believed only once `is_complete`; a streamed schema commits over the blocks
-it replays, ungated (I2). Statistics sit in their block behind an `Arc` (D168), a row group a byte range, so no piece
-needs a global row index. A back-fill keeps a block's columns, and its size unless a stated size or bound it did not
-record moves it, a maximum it breaks at the size a gather starts from re-reading it at the size its groups predict.
-Rejected: `SparseRowIndex`; padded `character` bounds and entries; a back-fill dropping only re-read blocks' columns.
+`roles` and `tablespaces` what the TOC and statements name, a follow-on's header its entry's (D31), and an archive's
+entries their spans' names and places (D303). Whole-file facts (roles, tablespaces, a reported schema) are believed only
+once `is_complete`; a streamed schema commits over the blocks it replays, ungated (I2). Statistics sit in their block
+behind an `Arc` (D168), a row group a byte range, so no piece needs a global row index. A back-fill keeps a block's
+columns, and its size unless a stated size or bound it did not record moves it, a maximum it breaks at the size a gather
+starts from re-reading it at the size its groups predict. Rejected: `SparseRowIndex`; padded `character` bounds and
+entries; a back-fill dropping only re-read blocks' columns.
 
 ### D35 The census is type-blind, records both dimension bounds, and runs at the data level
 The census (`CensusFold`) reads the leading brace run off still-escaped bytes in the model (I15, I25); min and max
 depth, or `{1,2}` beside `{{1,2}}` resolves to a wrong `List`. A table any column of which is at the data level is
 censused, and so is every block a query's pass maps: gating on a full scan left early blocks uncensused. The metadata
-level records `None` and, but under a strict parse or in a TimescaleDB catalog block (D133), splits no field; a typed
-query re-reads such a table for itself, writing nothing, and a `Dump`'s plan refuses it. Rejected: degrading to the
-DDL's `List`; a census-only level a user can reach; the census as a `Table`'s own step, which a `Dump`'s would offer.
-Evidence: `statistics-gathering`, profiled.
+level records `None` and splits no field but under a strict parse, in a TimescaleDB catalog block (D133) or to check a
+run's tuples (D193); a typed query re-reads such a table for itself, writing nothing, and a `Dump`'s plan refuses it.
+Rejected: degrading to the DDL's `List`; a census-only level a user can reach; the census as a `Table`'s own step, which
+a `Dump`'s would offer. Evidence: `statistics-gathering`, profiled.
 
 ### D96 The unrepresentable count rides the census, typed by the DDL, in two tiers, under a recorded calendar
 Every census-taking read counts, per block and column, the values the declared type's typed pair (no census) cannot
@@ -66,10 +67,10 @@ composite's field list is all-or-nothing, `record_out` being positional (I23); a
 segment is not a database (I9). The model keeps the dump's text (D74): a declared type as its words; a collation clause
 verbatim, `None` meaning no clause it reads (I37); a name in one spelling, both sides of a lookup compared in it (I29);
 `INHERITS` parents, `OF` type and a partition's bound as text (I86). Of what the DDL implies it keeps only `NOT NULL` (a
-column's, whether inherited, and a domain's), whether a column is generated, which `CHECK`s a table or domain declares,
-an enum's label completeness, a collation's `deterministic` (I42), a database's collation and encoding (D301) and a base
-type's `typdelim`, `,` unstated (I22). Rejected: a name's parts dequoted (`"a.b".c` is `a."b.c"`); references flattened
-in at the fold, which a later `ADD COLUMN` misses.
+column's, whether inherited, and a domain's), whether a column is generated, a table's `CHECK`s and whether a domain
+declares one, an enum's label completeness, a collation's `deterministic` (I42), a database's collation and encoding
+(D301) and a base type's `typdelim`, `,` unstated (I22). Rejected: a name's parts dequoted (`"a.b".c` is `a."b.c"`);
+references flattened in at the fold, which a later `ADD COLUMN` misses.
 
 ### D328 A plain file holding a dump that names no database by `\connect` beside another is refused, at its version header
 A mapping pass keeps the segmenting `dump_metadata_from_spans` does as it recognizes each span (`Invocations`), and
@@ -212,10 +213,10 @@ each time. Code: `archive/frontier.rs`, `backfill/places.rs`, `entry_end`. Evide
 
 ### D308 How an entry is compressed is the entry's to state, the header's method decoding nothing
 `ArchiveEntry::method` says it beside where the data is, `None` where none is or its file is missing; `Archive::method`
-is the header's, which `pgdt info` prints but of a directory, whose files' it prints. A read takes both facts from the
-entry (`entry_source`). What a decode takes is one charge, carved before any entry is read: the most any codec among
-the entries holding rows takes, nothing where none does. Why: `pg_restore` decodes a directory's file by the name it
-finds it under, never by the header (I118), so one archive's entries can be under several methods, or one its header
+is the header's, which `pgdt info`'s text prints but of a directory, whose files' it prints. A read takes both facts
+from the entry (`entry_source`). What a decode takes is one charge, carved before any entry is read: the most any codec
+among the entries holding rows takes, nothing where none does. Why: `pg_restore` decodes a directory's file by the name
+it finds it under, never by the header (I118), so one archive's entries can be under several methods, or one its header
 does not name. Rejected: the header's method with exceptions beside it, every reader asking two places; a charge an
 entry, the arrangement being carved once; the header's charge where no entry holds rows, refusing a `--schema-only`
 under a `--memory` its plain twin parses in. Code: `persisted/archive.rs`, `block_source.rs`. Evidence:
@@ -254,14 +255,14 @@ Code: `backfill/places.rs`, `backfill/unread.rs`, `inserts_whole`, `DirectoryFil
 `a_file_not_whole_condemns_its_own_table_alone`, `the_large_objects_are_answered_for_by_their_files`.
 
 ### D313 A directory's compressed file is read as a compressed dump is, its stream the whole file, and ending inside it is a cut
-`CompressedEntry` reads an entry's file, by its suffix's codec, through the first pass and the compressed source a
-compressed dump is read by (D333), a gzip one a gzip file (I116); ending inside the stream, even in its trailer, is
-`EntryCut`, a short file (D312), and bytes past it are damage, a cut if too few for a magic. `toc.dat` and a listing
-found compressed are decoded whole, nothing of them indexed, `toc.dat`'s plaintext being what the map tiles. Why:
-`pg_restore` reads a file by the name found, and `gzip mydb.dir/*` compresses all three (I118); a cut lz4 or zstd file
-loses rows silently before v19 (I121). Rejected: the small files indexed too; a cut stream as damage, as `pg_restore`
-stops under gzip, a `pg_dump` stopped mid-file then refusing the parse; a file whose `\.` decoded taken as whole, its
-codec's checks unmet. Code: `source/entry/compressed.rs`, `source/directory/small_file.rs`, `entry_source`. Evidence:
+`CompressedEntry` reads an entry's file, by its suffix's codec, through the first pass and source a compressed dump is
+read by (D333), a gzip one a gzip file (I116); ending inside the stream, even in its trailer, is `EntryCut`, a short
+file (D312), and bytes past it are damage, a cut if too few for a magic (under gzip, if its start). `toc.dat` and a
+listing found compressed are decoded whole, unindexed, `toc.dat`'s plaintext being what the map tiles. Why: `pg_restore`
+reads a file by the name found, and `gzip mydb.dir/*` compresses all three (I118); a cut lz4 or zstd file loses rows
+silently before v19 (I121). Rejected: the small files indexed too; a cut stream as damage, as `pg_restore` stops under
+gzip, a `pg_dump` stopped mid-file then refusing the parse; a file whose `\.` decoded taken as whole, its codec's checks
+unmet. Code: `source/entry/compressed.rs`, `source/directory/small_file.rs`, `entry_source`. Evidence:
 `a_damaged_file_is_refused_as_the_entry_s`, `a_directory_compressed_by_hand_reads_as_pg_dump_s`.
 
 ### D333 An entry's index is the dump's once a read has finished the entry, and what a reader is charged covers either read
@@ -365,12 +366,13 @@ of; the merge in the back-fill, a rule of the record's, not the pass's. Code: `p
 
 ### D176 The map records the `standard_conforming_strings` stated at its frontier, which a pass resuming there lexes under
 `DumpIndex::standard_strings` is the setting the scanner had reached at `scanned_through`, set with it wherever it moves
-— the prepass's end, a closed block's or run's end, the file's end — and read by `map_forward`'s resume. Why: the
-prepass stops at the first block or run, so every mapping pass resumes there, and a hand-written `off` file's `\'` past
-it, or a run's value, lexes otherwise under `on` (I50); no span records a `SET`, so nothing else persisted holds it.
-Rejected: each database's setting from the `SET` its preamble states (wrong past a later hand-written one); each run's
-own alone, as no forward resume starts in a run but past a block or at the first one. Code: `forward.rs` (`map_forward`,
-`close_block`), `preamble::Preamble`. Evidence: `a_resumed_pass_lexes_under_the_strings_the_file_stated`.
+— the prepass's end, a closed block's or run's end, the file's end — or once, at an archive's open, and read by
+`map_forward`'s resume. Why: the prepass stops at the first block or run, so every mapping pass resumes there, and a
+hand-written `off` file's `\'` past it, or a run's value, lexes otherwise under `on` (I50); no span records a `SET`, so
+nothing else persisted holds it. Rejected: each database's setting from the `SET` its preamble states (wrong past a
+later hand-written one); each run's own alone, as no forward resume starts in a run but past a block or at the first
+one. Code: `forward.rs` (`map_forward`, `close_block`), `preamble::Preamble`. Evidence:
+`a_resumed_pass_lexes_under_the_strings_the_file_stated`.
 
 ### D177 A run's record holds the line of its first statement a read cannot take, and apart, of its first holding a `\v`
 `BlockRecord::unread_statement` is the first statement the reader refuses, or a tuple of which is refused its row, with
@@ -384,15 +386,15 @@ first. Code: `scan/run.rs` (`Findings`). Evidence: `a_run_s_end_names_its_first_
 `a_run_s_unread_and_vertical_tab_statements_stand_on_their_lines`.
 
 ### D179 A run's tag records the `standard_conforming_strings` it opened under, and every resume states its setting
-`RowSyntax::Insert { strings }` is the setting the scanner had reached at the run's `RunStart`, and `Scanner::resume`
-takes one from every caller: the map's frontier (D176), a run's tag for a reader resuming inside it, its own for
-`ChunkedScanner::skip_to`, and `On` for a reader of `COPY` rows alone, which no setting reads. Why: a reader resuming at
-a run's `data_offset` or a checkpoint inside it is past the `SET` its values are written under (I50), and the frontier
-describes no run; the scanner reads a `SET` only outside a run, so one value holds for all its tuples. A default of `on`
-in `resume` is how three of four resumes went on reading a run's values under `on`. Rejected: a `Block` or
-`BlockRecord` field, meaningless for a `COPY` block, the record holding what passes found; a value on each checkpoint,
-constant across the run. Code: `scan/run.rs` (`RunStart::strings`), `Scanner::resume`. Evidence:
-`a_run_s_tag_records_the_strings_it_opened_under`.
+`RowSyntax::Insert { strings }` is the setting reached at the run's `RunStart`, and `Scanner::resume` takes one from
+every caller: the map's frontier (D176), a run's tag for a reader resuming inside it, its entry for a run's piece, the
+entries before for an archive's definition, its own for `ChunkedScanner::skip_to`, and `On` for a reader of `COPY` rows
+alone, which no setting reads. Why: a reader resuming at a run's `data_offset` or a checkpoint inside it is past the
+`SET` its values are written under (I50), and the frontier describes no run; the scanner reads a `SET` only outside a
+run, so one value holds for all its tuples. A default of `on` in `resume` is how three of four resumes went on reading a
+run's values under `on`. Rejected: a `Block` or `BlockRecord` field, meaningless for a `COPY` block, the record holding
+what passes found; a value on each checkpoint, constant across the run. Code: `scan/run.rs` (`RunStart::strings`),
+`Scanner::resume`. Evidence: `a_run_s_tag_records_the_strings_it_opened_under`.
 
 ### D180 The map records the line psql numbers each block's header and its frontier on, which every pass counts from
 `BlockAddress::line` is psql's number for the line a block's header begins (I102), and `DumpIndex::line` the line

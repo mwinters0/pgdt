@@ -56,7 +56,7 @@
 //! [`crate::decode`] hands the seam an empty *output* slice where a block's last
 //! byte is out and its end is not yet reported, and an empty *input* slice
 //! whenever the payload is spent. Short of that end `liblzma` answers either
-//! with `Ok(Progress { 0, 0, false })`;
+//! with no error;
 //! `xz4rust` answers an empty input slice with
 //! `Err(XzError::NeedsLargerInputBuffer)` unconditionally (XZ16). **The arm
 //! absorbs that rather than the seam's contract moving**: it never forwards an
@@ -167,7 +167,7 @@ impl PayloadDecoder {
     /// whatever chunks the caller has read, and `output` may legitimately be
     /// empty when the caller is checking whether the block ends without wanting
     /// bytes. An empty `input` is what the caller offers once the payload is
-    /// spent; offered while payload bytes remain, it makes no progress.
+    /// spent; offered while payload bytes remain, it is no error.
     pub(crate) fn decode(
         &mut self,
         input: &[u8],
@@ -557,6 +557,18 @@ impl Xz4rust {
     /// `in_used == payload_size && out_written == uncompressed_size` the payload
     /// is spent *and* the block is complete, so nothing that fails afterwards
     /// can be the file's fault — the remaining bytes are ones this crate wrote.
+    ///
+    /// Deficiency register: `deficiency: KD272` — one thing can. A payload
+    /// that fills the block's stated sizes and never ends is past the
+    /// discriminator too: an index stating one byte fewer over a header that
+    /// declares no size, or a stored chunk with no `00` behind it. The
+    /// trailer's first byte, a null, is then read as its end marker, and the
+    /// refusal that follows is classed as ours: under `xz4rust` a debug build
+    /// trips [`our_bug`]'s assertion, where a release build, and `liblzma` in
+    /// any, refuse the block as damaged. By the code and no run. The fix
+    /// offers the trailer's first byte in a call of its own, a failure there
+    /// being the file's.
+    ///
     /// Short of it the block did not finish, and a decoder that refuses the
     /// padding behind a payload which never terminated is refusing the file.
     /// `complete` is therefore recomputed as the drain goes, since the bytes
@@ -575,8 +587,8 @@ impl Xz4rust {
     /// left over is a payload that never terminated.
     // xz: XZ16 — an input-free call is refused, so the trailer takes its place
     // once the payload is spent
-    // xz: XZ17 — an empty output slice makes no progress mid-block, which the
-    // no-progress branch reads
+    // xz: XZ17 — an empty output slice produces nothing mid-block and takes
+    // only the input that needs no room, which the no-progress branch reads
     // xz: XZ18 — a BCJ tail is released only to a call carrying room, so the
     // push is resumable
     fn push_trailer(&mut self, output: &mut [u8]) -> Result<Progress, SeamError> {

@@ -12,14 +12,14 @@ never a `pgdt_query::Dump`, which holds no partial map, container or envelope. R
 `--no-scan`; a `Dump` where the cache is complete, a second path for one cache.
 
 ### D62 The save throttle is a ratio, and the map is appended to whatever it says
-A save is skipped unless `K` times the last save's duration has elapsed since it: a ratio bounds overhead in every
-regime, with no interval to tune. The map is no part of that: each `COPY` block's or `INSERT` run's close appends the
-spans it completed (`forward::splice`), so mapping goes as the block count, cached or not, and an interrupt banks every
-block that closed. A close at the file's end appends and saves nothing: a map reaching it is complete, and the
-end-of-file path alone makes one, its text attached and the watch finished. Rejected: a save every N seconds or
+A save is skipped until `K` times the last one's duration has passed since: a ratio bounds overhead everywhere, with no
+interval to tune. The map is apart: each `COPY` block's or `INSERT` run's close appends the spans it completed
+(`forward::splice`), so mapping goes as the block count, cached or not, and an interrupt banks every block closed, bar
+one where the file ends or may. A close at the file's end appends and saves nothing: a map reaching it is complete, and
+the end-of-file path alone makes one, its text attached and the watch finished. Rejected: a save every N seconds or
 bytes; the map rebuilt whole from the builder's spans where the gate opens, a gate a cheap save, or none under `--cache
-none`, leaves open at nearly every block, so quadratic; rebuilds on a throttle of their own, the quadratic kept and a
-second gate. Evidence: `per-block-quadratic`, `map-only`, `an_interrupt_banks_every_block_that_closed`,
+none`, leaves open at nearly every block, so quadratic; rebuilds on their own throttle, the quadratic kept and a second
+gate. Evidence: `per-block-quadratic`, `map-only`, `an_interrupt_banks_every_block_that_closed`,
 `the_map_tiles_after_every_close`, `a_read_dropped_past_a_close_ending_the_file_leaves_the_map_short_of_it`.
 
 ### D63 The interrupt flag is read at both extremes; resume is the default
@@ -33,16 +33,19 @@ whether a count was typed or found rides the `Arrangement` (`recommended_jobs`),
 reads. The CLI announces flags and limit before the open, the arrangement after (a fresh `.xz` walks footers first), the
 limit read once, so announced as carved; a pass says what it did as it does it. Status goes to one stderr subscriber, no
 terminal detection; its durations are no figures. An index build is announced by its source: at `info` where its cost is
-the scan's (a local walk; a gzip first pass, saying why one reader), at `warn` before one beyond it (a fetched `.xz`
-walk). A probed pass says its ceiling on `scan arrangement`, never as `jobs=`, what was asked, and each shape's settled
-width on `scan complete` (D201). Rejected: the first pass's reason in the arrangement's lines (codec knowledge); `pgdt`
-saying a pass's lines from what it hands back, the ceiling only at its end.
+the scan's (a local walk; a first pass, saying how it decodes), at `warn` before one beyond it (a fetched `.xz` walk). A
+probed pass says its ceiling on `scan arrangement`, never as `jobs=`, what was asked, and each shape's settled width on
+`scan complete` (D201). Rejected: a first pass's decode in the arrangement's lines (codec knowledge); `pgdt` saying a
+pass's lines from what it hands back, the ceiling only at its end.
 
-### D66 Output of what `pg_dump` writes is byte-identical whether typing is on or off, but for a value its type cannot hold or an `escape` `bytea`
-Every value renders back to its `*_out` text, which is what `pg_dump` wrote — a hand-written spelling `*_out` never
-writes rendering as `*_out` would — but one its type cannot hold, NULL in the null mode (D98), and an `escape` `bytea`,
-`hex` (I56), which `byteain` reads alike. One contradicting its type is `FieldDecode` naming the strings schema mode,
-never a null. Rejected: Arrow's display; a `bytea`'s form kept per database or flagged, read by no comparison.
+### D66 Typed output is what `pg_dump` writes under UTC, `hex` and `extra_float_digits = 3`, byte for byte, but for a value its type cannot hold
+Every value renders back to its `*_out` text under those settings, which is what `pg_dump` wrote under them (I4) and
+what strings mode prints — a hand-written spelling `*_out` never writes rendering as `*_out` would — but one its type
+cannot hold, NULL in the null mode (D98), and a float halfway between two spellings (`KD255`). Under others it is the
+same value respelled: a `timestamptz` its instant at `+00`, Arrow's keeping no offset; an `escape` `bytea` `hex` (I56),
+which `byteain` reads alike; a float its shortest spelling. One contradicting its type is `FieldDecode` naming the
+strings schema mode, never a null. Rejected: Arrow's display; a `bytea`'s form or a `timestamptz`'s offset kept per
+database or flagged, read by no comparison.
 
 ### D67 `--json` is the internal struct; a flag's help is its doc comment
 The cache file, keyed by block, no version of its own, compact and streamed: a script sums its own rollup, a table

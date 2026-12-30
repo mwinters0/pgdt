@@ -218,6 +218,17 @@ impl ColumnGatherer {
     /// summing, whose sum reads every digit, or counting the values its type
     /// cannot hold, whose test reads every leaf — what
     /// [`Self::long`] and [`Self::observe_long`] do not read.
+    ///
+    /// Deficiency register: `deficiency: KD273` — a sum's values and a
+    /// scalar's are written by no `pg_dump` with an escape, but a counting
+    /// container's are: a record holding a `text` with a tab or a backslash,
+    /// and a `tstzrange[]` or an array of a composite holding a timestamp,
+    /// whose elements' quotes `array_out` escapes. A long one is unescaped
+    /// whole in [`Self::observe`], a copy as long as the field that no draw
+    /// covers, the pass's draw charging the held bytes alone. By the code and
+    /// no run. The census tests a container's tier off its escaped bytes with
+    /// no copy; the fix does the same here and reads the rest as a long
+    /// field's runs.
     pub(super) fn reads_whole(&self) -> bool {
         self.summand.is_some() || self.tier.is_some()
     }

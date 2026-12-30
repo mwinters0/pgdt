@@ -171,8 +171,10 @@ batches and a restore of it holds each twice.
 **Proof.** Apache source states the links, not the layout:
 `sql/pre_install/tables.sql` (`chunk.compressed_chunk_id`,
 `compression_settings.compress_relid`), `sql/updates/2.13.1--2.14.0.sql` (`NO
-INHERIT` of the compressed relations); at 2.21.4, `tsl/src/process_utility.c`,
-`process_copy`, intercepts a `COPY TO` alone. The rest observed: each pin's
+INHERIT` of the compressed relations); at 2.21.4, `src/guc.c` defines
+`hypercore_copy_to_behavior` as a `COPY TO`'s on a hypercore table, its boot
+value `no_compressed_data`, which it says skips compressed data. The rest
+observed, that nothing but a `COPY TO` skips them included: each pin's
 `default.sql` and `default.answers.tsv` (`_hyper_1_2_chunk`: 14 rows read
 through, 0 `ONLY`; 2.21's `columnar` chunk an empty block, 7 rows read through
 and `ONLY`), and 2.21's `INSERT` sets (`_hyper_6_20_chunk`'s run 7 rows, its
@@ -196,7 +198,7 @@ own count beside its block ([`decisions.md`](decisions.md), "D210"),
 `tests/statistics.rs`).
 **Re-verify:** `grep -n -A3 'CREATE TABLE _timescaledb_internal.*compress'
 fixtures/<major>/timescaledb/default.sql`, and the chunk's two answer lines;
-`git show 2.21.4:tsl/src/process_utility.c | grep -n -B2 -A8 'ts_is_hypercore_am(amoid)'`.
+`git show 2.21.4:src/guc.c | grep -n -A6 '"hypercore_copy_to_behavior"'`.
 
 ---
 

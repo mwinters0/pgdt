@@ -24,10 +24,11 @@ Rejected: the byte successor for text, which can end mid-character. Reopens: P26
 Past `LONG_FIELD_HEAD`, an escaped field of a column keeping no sum and counting no unrepresentable value is read a run
 at a time, held or streamed (D138): a head, its length, where its trailing blanks begin and its characters before them,
 a `bytea`'s forms beside them (`ByteaRuns`); a strict parse holds a text to its typmod the same way. Every statistic of
-it keeps a head (D76), so a parse holds nothing of such a value. Rejected: unescaping the field whole, a copy as long
-as the value; reading every field so, which pays for nothing under the head. A column summing, or counting
-unrepresentable values, still unescapes, its values written by no `pg_dump` with an escape. Code: `gather/clip.rs`
-(`LongRead`), `value/text.rs` (`TextFold`). Evidence: `tests/decoded_copies.rs`, `gather/tests.rs`, `streamed_line.rs`.
+it keeps a head (D76), so a parse holds nothing of such a value. Rejected: unescaping the field whole, a copy as long as
+the value; reading every field so, which pays for nothing under the head. A column summing, or counting unrepresentable
+values, still unescapes: a sum's values and a scalar's are written by no `pg_dump` with an escape, a container's are
+(`KD273`). Code: `gather/clip.rs` (`LongRead`), `value/text.rs` (`TextFold`). Evidence: `tests/decoded_copies.rs`,
+`gather/tests.rs`, `streamed_line.rs`.
 
 ### D77 The statistics request is the mapping pass's argument, and the metadata level is a selection
 `map_file` takes a `&StatisticsRequest` and no query entry point does, so no option a query is handed reads as a request
@@ -56,14 +57,14 @@ plan and semantics, which map onto no set uniformly. Code: `bounds_kinds`, `boun
 
 ### D81 The statistics account sums allocation sizes as they change; an instrument scope checks it
 Each term is the allocator's request — capacity, a table's layout (RT11, RT12) — under one lock: a closed group's vector
-or map charged ahead of its growth, an open group's growth within a step of it (`STATISTICS_ACCOUNT_CHARGE_STEP`), and
-what an observer frees charged until freed. What is in flight, charged ahead or being freed, each update's check counts
-as held where it judges the account short and as gone where over; at return none is. Growth charged ahead equals what
-its own thread allocates. Rejected: a per-group bound, bytes never held; all growth charged after it; a charge dropped
-before its memory, the total then short; judging the account's peak over the heap's, which another thread's free breaks;
-atomic terms, a moving charge read in neither; in-flight growth unmade both ways, faulting a table another worker holds;
-walking every block; proportional slack. Reopens: a leg past its tolerance (`statistics_account.rs`); an unseen term
-growing with the dump; the lock in `statistics-gathering`. Code: `Charge`.
+or map charged ahead of its growth, an open group's growth within a step and a row of it
+(`STATISTICS_ACCOUNT_CHARGE_STEP`), and what an observer frees charged until freed. What is in flight, charged ahead or
+being freed, each update's check counts as held where it judges the account short and as gone where over; at return none
+is. Growth charged ahead is what its own thread allocates. Rejected: a per-group bound, bytes never held; all growth
+charged after it; a charge dropped before its memory, the total short; judging the account's peak over the heap's, which
+another thread's free breaks; atomic terms, a moving charge read in neither; in-flight growth unmade both ways, faulting
+a table another worker holds; walking every block; proportional slack. Reopens: a leg past its tolerance
+(`statistics_account.rs`); an unseen term growing with the dump; the lock in `statistics-gathering`. Code: `Charge`.
 
 ### D82 A block merges pairwise, exactly, between its minimum and its maximum, a piece merged up as it joins
 Pairwise and exact, so serial, split and stated gathering agree: a bytewise group keeps its extremes' heads till

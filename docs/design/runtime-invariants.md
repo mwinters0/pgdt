@@ -738,8 +738,8 @@ allocations open, its Rust heap being mimalloc's (`crates/pgdt/src/introspect.rs
 **Claim.** A `std::collections::HashMap<K, V>` of nonzero `capacity()` holds one
 allocation of `buckets × size_of::<(K, V)>()`, rounded up to
 `max(align_of::<(K, V)>(), W)`, plus `buckets + W` control bytes, where `W` is
-16 on x86 and x86-64 and 8 elsewhere and `buckets` is `capacity + 1` below a
-capacity of 8 and `capacity × 8 / 7` from there. An insert into a map whose
+16 on x86-64 and 8 on arm64, a release's targets (D104), and `buckets` is
+`capacity + 1` below a capacity of 8 and `capacity × 8 / 7` from there. An insert into a map whose
 length equals its capacity allocates the table sized for one more entry before
 it frees the old one, so the two are live together for the rehash. A map made
 `with_capacity(k)`, `k` nonzero, allocates that same table — the one a full map
@@ -886,15 +886,18 @@ raises `UnexpectedRange` on any other difference, or `InvalidRangeRequest`
 where the object ends at or before the first byte asked for. `Content-Length` is
 required unconditionally, and a body that ends before that length is asked for
 again from where it stopped, where the response stated an entity tag, and else
-raises a transport error rather than returning short. **`Content-Length` is
-compared with nothing**, so a server stating one shorter than its
+raises a transport error rather than returning short. The answer to that second
+request may be wider than it asked: what lies ahead of its place is skipped, and
+what lies past its end is delivered. **`Content-Length` is compared with
+nothing**, so a server stating one shorter than its
 `Content-Range` is heard as a short body, and the caller compares the length it
 got against the length it asked for.
 
 **Proof.** `object_store` 0.14.2, `src/client/get.rs`: `get_range_meta` calls
 `GetRange::as_range(meta.size)` — `src/util.rs`, whose `Bounded` arm returns
 `r.start..len` where `r.end > len` — and returns
-`GetResultError::UnexpectedRange` where the actual range differs;
+`GetResultError::UnexpectedRange` where the actual range differs, and
+`retry_stream`, asking again, only where it does not hold the one asked for;
 `src/client/mod.rs` disables response compression and the crate's own
 `HeaderConfig` leaves `Content-Length` required, so a short body surfaces as an
 error from the body stream.
@@ -962,8 +965,9 @@ binary using it declares for itself.
 **Proof.** `object_store` 0.14.2's `Cargo.toml` names `tokio` with no
 `rt-multi-thread`, and its `tokio` feature adds only `dep:tokio` and
 `dep:tracing`; `src/client/retry.rs` and `src/client/get.rs` await
-`tokio::time::sleep` and the response body directly, the one spawn being the
-connection's (`reqwest`'s `TokioExecutor`). Observed:
+`tokio::time::sleep` and the response body directly, the spawns being
+`hyper-util`'s, a connection's among them (`reqwest`'s `TokioExecutor`), and a
+host name's lookup, a `spawn_blocking` (`src/client/dns.rs`). Observed:
 every async assertion in `crates/pgdt/tests/remote.rs` runs under `#[tokio::test]`, whose
 flavour is `current_thread`.
 
@@ -1911,12 +1915,16 @@ the most points: its resident pages, page tables and swap, plus
 the cgroup's. So one at 500 outranks any at 0 but one holding half of it more.
 The adjustment is inherited across `fork` and `exec`; `docker run
 --oom-score-adj` states a container's, and one stating none takes its
-runtime's own: under `containerd`'s unit, -999, a container runs at -998, killed
-after everything a login session holds.
+runtime's: Docker's is 0, level with a login session, podman's its parent's, and
+nerdctl's `containerd`'s, whose unit is at -999 and a container under it at
+-998, killed after everything a login session holds.
 
 **Proof.** Linux v7.1, `mm/oom_kill.c`, `oom_badness`: `points =
 get_mm_rss_sum(p->mm) + …`, then `adj *= totalpages / 1000; points += adj`,
 -1000 alone being exempt. `proc_pid_oom_score_adj(5)`: a child inherits it.
+Unasked, Docker's `daemon/oci_linux.go`, `WithOOMScore`, still states the host
+configuration's, 0, and podman's `pkg/specgen/generate/oci_linux.go` and
+nerdctl's `setOOMScoreAdj` state none.
 Observed here: `containerd`'s `OOMScoreAdjust` is -999, a container's
 `/proc/self/oom_score_adj` -998, and 500 under the flag; in one cgroup at its
 limit, a 40 MiB process at 500 is killed and a 100 MiB one at 0 is not, and with
@@ -1930,7 +1938,8 @@ first. Another service's containers keep their runtime's score, and an image
 build, which no `docker run` starts, is given none.
 
 **Verified against:** Linux 7.3.10-arch1-1 (observed), v7.1 (source read); nerdctl
-2.4.4 / containerd v2.4.3; `debian:stable-slim`.
+2.4.4 / containerd v2.4.3; `debian:stable-slim`; Docker v28.5.2 and podman
+v5.7.0 (source read).
 
 **Relied on by:** [`decisions.md`](decisions.md), "D329" — every container a
 script starts (`scripts/container_runtime.py`, `run_argv`) is killed before the

@@ -38,15 +38,21 @@ public.t_composite (3 rows)
 `pgdt query`'s text output for a dump `pg_dump` wrote is identical whether
 typing is on or off: every
 value is rendered back to the same PostgreSQL text `pg_dump` itself would
-have written, so switching `--schema-mode` never changes what shows up on
+have written, so switching `--schema-mode` does not change what shows up on
 your terminal or in a pipeline downstream — only whether a caller reading
 `RecordBatch` types directly sees a narrower Arrow type (`pgdt info` shows the
 typed resolution either way). The
 exceptions are a value its column's type cannot hold, which typing reads as
 NULL by default (see "A value its column cannot hold reads as NULL" below)
-and `--schema-mode strings` prints as its text, and a `bytea` from a server
-set to `bytea_output = escape`, which typing reads and prints in the default
-`\x` hex form and `--schema-mode strings` prints as the dump wrote it.
+and `--schema-mode strings` prints as its text, and three settings a dump may
+have been taken under, each of which typing prints as the same value in
+PostgreSQL's default spelling and `--schema-mode strings` prints as the dump
+wrote it: a `bytea` from a server set to `bytea_output = escape`, printed in
+the default `\x` hex form; a `timestamp with time zone` from a dump taken
+under a time zone other than UTC, printed as the same instant at `+00` (see
+"Timestamps are exact; the dump's timezone is not recorded" below); and a
+`real` or `double precision` from a dump taken with `--extra-float-digits`
+below `pg_dump`'s default, printed in its shortest exact form.
 
 A partitioned table dumped through its root — with `--load-via-partition-root`,
 or by `pg_dump` on its own for a table hash-partitioned on an enum column — is

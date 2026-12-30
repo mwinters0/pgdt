@@ -40,11 +40,12 @@ overlap and gap policy only the caller can choose.
 A stream boundary's position comes only from the index just read, so it costs a fetch whatever the walk emits. A fixed
 `WINDOW` refilled to *end* where the request ends reaches that floor: walking backward, the read fetching a stream's
 header also carries the previous stream's index and footer, so the walk reads once a stream plus once, beside the magic,
-and the first block header's lookahead grows that read forward. Rejected: the lookahead bought out of the backward
-reach, a second read on any stream with a large index; a cursor forward through the index; a stride affordance or an
-announced lookahead — a parallel `xz` holds the *uncompressed* size constant, met divided by a content-varying ratio;
-sampling one file-wide dictionary size. No throughput target: the walk runs once a file. Reopens: stream padding to a
-compressed boundary. Code: `walk.rs`. Evidence: `harness/src/bin/drivers.rs`'s command, `tests/walk.rs`.
+fewer where streams share a window and once more for an index that read did not carry whole, and the first block
+header's lookahead grows that read forward. Rejected: the lookahead bought out of the backward reach, a second read on
+any stream with a large index; a cursor forward through the index; a stride affordance or an announced lookahead — a
+parallel `xz` holds the *uncompressed* size constant, met divided by a content-varying ratio; sampling one file-wide
+dictionary size. No throughput target: the walk runs once a file. Reopens: stream padding to a compressed boundary.
+Code: `walk.rs`. Evidence: `harness/src/bin/drivers.rs`'s command, `tests/walk.rs`.
 
 ### D217 The walk's failures are three, and the lines between them
 `NotXz` is the magic at offset 0 and nothing else, keeping a random file apart from a clipped one. `Truncated` is the
@@ -56,13 +57,13 @@ index's; one for an unsupported version. Evidence: XZ11.
 
 ### D218 The crate fetches nothing: a sourceless `Layout` and a footer walk the caller drives
 What needs no bytes takes no source (`Layout`, D239); what needs them takes them from the caller, through a
-`CompressedSource` it pulls or by pushing into `Walk`, the footer parse written once as a machine that `Backfill` drives
-for the synchronous path, so every gate on the walk covers the machine. `supply` takes the request back as a value, so
-no request kind is public and "nothing pending" is no state. No executor, no allocator choice, no `unsafe`. Rejected: an
-async API, an executor in the unsafe-free graph and a runtime a library fixes; a sans-IO `read_at`, which a caller
-holding block handles (D248) already spells out; `next_request()`; a public request kind, which no speculating cache
-needs (D216); `supply(request, at, bytes)`, an `at` every exact-fetch caller fills in. Code: `walk.rs`,
-`layout.rs`. Evidence: `tests/drivers.rs`.
+`CompressedSource` it pulls or by pushing into `Walk`, the footer parse written once as a machine that `walk` drives
+through `Backfill`, its read cache, for the synchronous path, so every gate on the walk covers the machine. `supply`
+takes the request back as a value, so no request kind is public and "nothing pending" is no state. No executor, no
+allocator choice, no `unsafe`. Rejected: an async API, an executor in the unsafe-free graph and a runtime a library
+fixes; a sans-IO `read_at`, which a caller holding block handles (D248) already spells out; `next_request()`; a public
+request kind, which no speculating cache needs (D216); `supply(request, at, bytes)`, an `at` every exact-fetch caller
+fills in. Code: `walk.rs`, `layout.rs`. Evidence: `tests/drivers.rs`.
 
 ### D219 The file's end is the walk's, and its panics name only a fault outside the file
 The size is `Walk::begin`'s argument, so the machine alone holds it: no range it emits passes the size, and a supply
@@ -84,9 +85,10 @@ of the table, which has two producers, the walk and a caller's copy, and whose `
 
 ### D221 Every table field is an `xz --list -vv --robot` column, or one derivation from them
 It makes the table oracle a field-for-field diff rather than a spot check, so a field `xz` prints nothing of is a field
-nothing checks. `BlockEntry::unpadded_size` is the derivation, from the header and payload sizes and the check's;
-`first_block_dict_size` reads the first `block` line's `filters` column. Reopens: a field with no column, which owes its
-own evidence. Evidence: `tests/walk.rs`'s `the_walk_is_the_oracle_s_table_for_every_fixture_xz_can_list`.
+nothing checks. `BlockEntry::unpadded_size` is derived from the header and payload sizes and the check's,
+`StreamEntry::check` from the check's name; `first_block_dict_size` reads the first `block` line's `filters` column.
+Reopens: a field with no column, which owes its own evidence. Evidence: `tests/walk.rs`'s
+`the_walk_is_the_oracle_s_table_for_every_fixture_xz_can_list`.
 
 ### D222 The filter chain is not in the table
 A block's header is read at seek time regardless: its CRC32 is what evidences that a `compressed_offset` points at a
@@ -176,7 +178,7 @@ dictionary being unzeroed. Evidence: `xzseek-decoder-reuse`, `runs/dwal-48.5-win
 
 ### D233 The seam takes either slice empty, and the `xz4rust` arm pays for it
 `decode.rs` offers an empty output slice once a block's last byte is out and an empty input slice once the payload is
-spent; `liblzma` answers either, short of the payload's end, with no progress and `xz4rust` refuses an empty input slice
+spent; `liblzma` answers either, short of the payload's end, with no error and `xz4rust` refuses an empty input slice
 (XZ16), so the arm absorbs it. The trailer push is therefore also the block's drain — a BCJ chain holds a bounded tail
 back (XZ18) and the trailer is the only input left to release it — so it produces real block output and resumes against
 a narrow caller buffer. Rejected: a `finish()` entry point, or a `decode.rs` that guarantees room.
@@ -184,10 +186,10 @@ a narrow caller buffer. Rejected: a `finish()` entry point, or a `decode.rs` tha
 ### D234 A fault is classed by phase, and in the trailer by position
 One decoder parses the header this crate wrote and the payload the file supplied, and variants that read as chain faults
 are raised from payload bytes, so the arm records whose bytes it is offering and `fault` says only *whose* a variant can
-be. Past `in_used == payload_size && out_written == uncompressed_size` a failure is ours; short of it the branch returns
-`Data` without consulting the variant, which makes the positional rule total. Rejected: a variant's class read alone,
-without the phase; routing the short-of-boundary branch through the variant map, which fires the assertion on a corrupt
-file. Evidence: `decode.rs`'s tests.
+be. Past `in_used == payload_size && out_written == uncompressed_size` a failure is ours (but `KD272`); short of it the
+branch returns `Data` without consulting the variant, which makes the positional rule total. Rejected: a variant's class
+read alone, without the phase; routing the short-of-boundary branch through the variant map, which fires the assertion
+on a corrupt file. Evidence: `decode.rs`'s tests.
 
 ### D235 `BlockDecode` holds no source, and a loan sits beside the owned buffer
 Source-per-call keeps `Reader` from being self-referential and `BlockDecode` lifetime-free — the shape the pool decodes
@@ -262,17 +264,18 @@ another source type. Rejected: a phantom-typed `Builder<S>`, costing a `Copy`, s
 Every variant about a file carries the compressed offset it was detected at, one space, so no variant must be read to
 learn which it meant; truncation and check failure, which a user acts on, need it most. A variant about the build or the
 caller's own call carries none, and the `Option`'s exhaustive match makes the next variant declare its side, as it made
-`BufferTooSmall` (D250) and `OffsetPastBlockEnd` (D249). `Io` is the caller's source, never corruption; `InvalidTable`
-the index fault found in a persisted table, which a caller drops rather than blaming the file; `UnsupportedCheck` a
-reserved check id under `Full`. Rejected: `From<io::Error>`, fabricating offset 0 and making the sharpest field a lie; a
-fabricated zero; a separate `OpenError`, two enums for every caller that opens and reads. Coverage is asserted per
-configuration. Code: `error.rs`. Evidence: `tests/taxonomy.rs`.
+`BufferTooSmall` (D250) and `OffsetPastBlockEnd` (D249). `Io` is the caller's source or the machine failing, never
+corruption; `InvalidTable` the index fault found in a persisted table, which a caller drops rather than blaming the
+file; `UnsupportedCheck` a reserved check id under `Full`. Rejected: `From<io::Error>`, fabricating offset 0 and making
+the sharpest field a lie; a fabricated zero; a separate `OpenError`, two enums for every caller that opens and reads.
+Coverage is asserted per configuration. Code: `error.rs`. Evidence: `tests/taxonomy.rs`.
 
 ### D245 `BlockDataError` means the block did not decode, not that the coder derailed
 The wide statement survives the backend seam; `uncompressed_range` is the whole block's, past the damage unrecoverable
-and before it unverifiable. An index overstating a block's size under `xz4rust` reads as one (KD211). Rejected:
-`IndexInconsistent`, which sends a caller to discard a table that is right; `BlockCheckFailed`, since a `--check=none`
-stream has none and `Verify::Off` computes none; a variant splitting our own chain bug from a corrupt file.
+and before it unverifiable. Under `xz4rust` an index overstating the size of a block whose header declares none reads as
+one (KD211). Rejected: `IndexInconsistent`, which sends a caller to discard a table that is right; `BlockCheckFailed`,
+since a `--check=none` stream has none and `Verify::Off` computes none; a variant splitting our own chain bug from a
+corrupt file.
 
 ### D246 A panic names no offset in a file and is reachable by no correct caller
 Both halves bind. Bytes supplied beginning past the walk's request's start, or a block handle moved backward (D249), are
@@ -287,16 +290,17 @@ Code: `walk.rs`, `task.rs`.
 thread never wants ordered delivery, and a pool handing back ordered bytes forecloses it. A `Window` cut to the task's
 own `compressed_range()` is a guaranteed shape — no input chunk, header out of memory — trading a capped chunk for a
 whole extent. The check is resolved in the task because it is written on the *stream*: a `BlockEntry` and a `Check`
-handed out apart pair silently wrong. Rejected: a public `BlockDecode`, pairing a block with its check by hand.
+handed out apart can pair wrong, which refuses an intact block as damaged or, for a reserved id of the same size, leaves
+it unverified. Rejected: a public `BlockDecode`, pairing a block with its check by hand.
 
 ### D248 A block handle is rooted on its task, completed by an explicit call, and forward-only
 `BlockTask::begin` opens the incremental decode for a caller whose buffer budget is smaller than a block, while
 `BlockDecode` stays private (D247). `complete` consumes the handle, so an unverified block reads as a value dropped;
 over a window holding the block whole it verifies what a small budget could not. A failed handle answers its failure
-again, since zero says *exhausted and checked*. Rejected: `Drop` completing it, the drain needing the source and able to
-fail; a `debug_assert` or `#[must_use]`, neither reaching the site; a `route()` on the handle; a variant for going
-backward, `position()` being free, so that is a panic (D246); a failed source read tried again in place, what its call
-had decoded being lost. Code: `task.rs`. Evidence: `tests/pieces.rs`'s handle tests.
+again, to any call but a read into no room, since zero says *exhausted and checked*. Rejected: `Drop` completing it, the
+drain needing the source and able to fail; a `debug_assert` or `#[must_use]`, neither reaching the site; a `route()` on
+the handle; a variant for going backward, `position()` being free, so that is a panic (D246); a failed source read tried
+again in place, what its call had decoded being lost. Code: `task.rs`. Evidence: `tests/pieces.rs`'s handle tests.
 
 ### D249 Advancing a handle past its own block is a refusal placed in the uncompressed space
 The bound crossed is an **index claim** — the block's end comes from the table — so a target past it may be right and
@@ -356,11 +360,11 @@ is not. Rejected: charging N + 1 for the head's slot; a window free list. Code: 
 
 ### D257 `Drop` is the only cancellation, and a pool that will not spawn is a serial read
 Workers poll the flag before each decoder call and the fetcher between blocks, so a join waits at most one block's
-decode (KD237) or fetch, and nothing here may panic — a handle is dropped on a blocking thread inside an async
-runtime. A machine that will not start a thread falls back to the one-worker path: less memory than the plan reported,
-and no failure a caller could act on. A decoder's panic is caught and sent as its block's fault, so the blocks before it
-still deliver. Rejected: a `cancel()`, when a repeated fill already stops; a panic hanging up the free list, whose
-sender is the head's, itself waiting. Code: `pool.rs`. Evidence: its tests.
+decode (KD237) or fetch, and nothing here may panic — a handle is dropped on a blocking thread inside an async runtime.
+The pool runs with the decoders a machine will start, and with none, or no fetcher, falls back to the one-worker path:
+less memory than the plan reported, and no failure a caller could act on. A decoder's panic is caught and sent as its
+block's fault, so the blocks before it still deliver. Rejected: a `cancel()`, when a repeated fill already stops; a
+panic hanging up the free list, whose sender is the head's, itself waiting. Code: `pool.rs`. Evidence: its tests.
 
 ### D258 The slot and the copy are the price of ordered, verified delivery
 A block's check is compared as its last byte decodes, so bytes cannot both be handed over as produced and be verified
@@ -422,12 +426,12 @@ the cycle, stranding that test; plain `pub` or a `testing` feature for `Declinin
 speak the library's types on the `src/` side. Code: `harness/src/lib.rs`, `source.rs`.
 
 ### D266 No edge names a backend but the library's dev-dependency on itself
-Which backend is compiled is a build's choice. The library's tests reach `serde` and both backends through a
-dev-dependency on itself, its `default-features = false` what makes the pure build mean it; the harness resolves no
-backend, its command lines naming the features; the binary offers no choice, so its plain edge takes the default. The
-pure build is the library alone, `-p` with `--no-default-features --features xz4rust`, which no other member's edge
-reaches. Rejected: a feature passthrough in the harness; a member asking for a feature, which unifies into every build
-of the workspace. Code: the four manifests.
+Which backend is compiled is a build's choice. The library's tests reach `serde` and `xz4rust` through a dev-dependency
+on itself, its `default-features = false` what makes the pure build mean it, and `liblzma` through the package's own
+defaults; the harness resolves no backend, its command lines naming the features; the binary offers no choice, so its
+plain edge takes the default. The pure build is the library alone, `-p` with `--no-default-features --features xz4rust`,
+which no other member's edge reaches. Rejected: a feature passthrough in the harness; a member asking for a backend,
+which unifies into every build of the workspace. Code: the four manifests.
 
 ### D267 Two check implementations, chosen by `cfg`, and no `safe-checks` feature
 The safe side has no optional dependency to switch on and is compiled under `any(not(feature = "fast-checks"), test)` —
@@ -439,9 +443,9 @@ and unification slowing every consumer. Code: `check.rs`, `check/safe.rs`.
 ### D268 The unsafe-free build is reached by absence, not by features, and its SHA-256 is written here
 No feature closes any row: `crc32fast` and `cpufeatures` have none that does, `crc64fast`'s `fake-simd` still declares
 `unsafe fn`, `sha2` keeps `cpufeatures` whatever `force-soft` says. So four crates leave the graph, `xz4rust` takes
-`no_unsafe` (D230), and `crc` plus a SHA-256 written here fill what `xz4rust`'s private modules cannot. No published
-SHA-256 qualifies, each carrying `unsafe` or a lone maintainer at a first release. A dependency gaining `unsafe` with no
-escape is a deficiency, never a fork. Code: `check/safe.rs`, `scripts/unsafe_free.py`.
+`no_unsafe` (D230), and `crc` plus a SHA-256 written here fill what `xz4rust`'s private modules cannot. The published
+SHA-256 crates read declare no `forbid` of `unsafe`, which the claim asks of every crate. A dependency gaining `unsafe`
+with no escape is a deficiency, never a fork. Code: `check/safe.rs`, `scripts/unsafe_free.py`.
 
 ### D269 Every check is this crate's, and every structural CRC32 routes through the same swap
 `liblzma`'s raw decoder verifies nothing (XZ5), so the block check is ours under either backend. The claim is that the
@@ -457,7 +461,7 @@ table. A change to reading behaviour is done once the sweep has run over it. Rej
 by both agreeing with `xz`, and green while both are wrong. `xz` cannot referee the taxonomy (XZ9): there the expected
 variant comes from the recipe that damaged the file. Code: `harness/src/oracle.rs`. Evidence: XZ6.
 
-### D271 What the sweep is, and every harness binary names the features it ran under
+### D271 What the sweep is, and a harness binary the build's features change names those it ran under
 Structured pairs plus one exhaustively swept fixture; every pair twice (one long-lived reader shuffled, one built for
 the pair) and under every compiled backend; the oracle decoded once per fixture but pinned to the literal pipeline on a
 few pairs. A harness binary whose behaviour depends on the build's features states them in its own output, the sweep its
@@ -481,11 +485,11 @@ prices every differential at the one that is expensive, and a differential names
 `harness/src/sweep.rs`.
 
 ### D274 The walk is gated on a call count, never on a clock
-`reads <= streams + 1` over the listable fixtures, and over concatenated streams at two magnitudes with a byte bound, so
-slope and intercept are both pinned; a count is this crate's own decision and identical on every machine. Rejected: any
-hardware counter or clock in `cargo test`, which decays to red on the next machine or to a band widened until it is
-green; a fixture of those stream counts in the corpus — no oracle is needed, so it is built in memory. Evidence:
-`tests/walk.rs`.
+`reads <= streams + 1`, the magic's aside, over the listable fixtures, and over concatenated streams at two magnitudes
+with a byte bound, so slope and intercept are both pinned; a count is this crate's own decision and identical on every
+machine. Rejected: any hardware counter or clock in `cargo test`, which decays to red on the next machine or to a band
+widened until it is green; a fixture of those stream counts in the corpus — no oracle is needed, so it is built in
+memory. Evidence: `tests/walk.rs`.
 
 ### D275 A decode has two width axes, and the block-level check varies the input one
 Every block is decoded alone at the default `INPUT_CHUNK` and at `SMALL_CHUNK`: no fixture payload approaches
@@ -510,10 +514,11 @@ cost, `pgdt-io` decoding outside the pool. Evidence: `tests/range.rs`, `range.rs
 
 ### D278 The footprint's oracle is the kernel, and the bound is two-sided
 `measured <= published <= 2 x measured` over RSS differenced across groups of held decodes, the smallest delta taken:
-RSS over-reports a partly used page or a sibling's allocation, and under-reports only a page reused while resident, so
-the minimum excludes a contaminated sample rather than averaging it in. A bound checked only from below decays into a
-number nobody can act on; only from above it stops being one. Rejected: a counting global
-allocator, the crate's first `unsafe` beside a shipped unsafe-free claim. Evidence: `tests/footprint.rs`.
+RSS over-reports a partly used page or a sibling's allocation, so the minimum excludes a contaminated sample rather than
+averaging it in, and under-reports a page reused while resident or never touched, so the fixture's blocks fill their
+dictionary. A bound checked only from below decays into a number nobody can act on; only from above it stops being one.
+Rejected: a counting global allocator, the crate's first `unsafe` beside a shipped unsafe-free claim. Evidence:
+`tests/footprint.rs`.
 
 ### D279 The request sequence is gated by five fetch policies and a derivation, not by the machine against itself
 Driving the one parser (D218) and comparing with its synchronous driver, `walk`, compares it with itself, so the axis is

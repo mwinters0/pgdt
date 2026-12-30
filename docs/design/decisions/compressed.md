@@ -19,14 +19,14 @@ sibling checkout, failing `cargo check` without it. Code: `crates/pgdt-xz-seek/`
 addressing layer".
 
 ### D15 A read decodes parcels and retains them; reading one in pieces is the fallback
-A read decodes parcels and retains them, LRU (D322, D323), where the caller's budget affords one reader and the
-retention list beside it, from file-wide inputs (`StreamCharge::affordable`). Rejected: a fixed refusal line; keying on
-block count. Below that line a read goes through one live forward pallet, the local arm's behind a mutex and the fetched
-arm's taken by its read, kept across reads so a forward scan continues, advising one partition (`KD35`) charged its
-chunk and its decode, the fetched arm's window in it, not booked unpooled. Both arms are written once over a `dyn Codec`
-and their own `Positioned` read, never one body branching on the provider. Rejected: a source per codec and transport;
-generic arms or an enum, holders being `dyn` (D6) and the codec chosen at open; one body for both, a reader's thread
-held on the network (D280) or a local read made async (D281). Evidence: `reserve`.
+A read decodes parcels and retains them (D322, D323), dropped in D342's order, where the caller's budget affords one
+reader and the retention list beside it, from file-wide inputs (`StreamCharge::affordable`). Rejected: a fixed refusal
+line; keying on block count. Below that line a read goes through one live forward pallet, the local arm's behind a mutex
+and the fetched arm's taken by its read, kept across reads so a forward scan continues, advising one partition (`KD35`)
+charged its chunk and its decode, the fetched arm's window in it, not booked unpooled. Both arms are written once over a
+`dyn Codec` and their own `Positioned` read, never one body branching on the provider. Rejected: a source per codec and
+transport; generic arms or an enum, holders being `dyn` (D6) and the codec chosen at open; one body for both, a reader's
+thread held on the network (D280) or a local read made async (D281). Evidence: `reserve`.
 
 ### D18 The seek table is persisted and identity is three-state
 A many-stream `.xz` file costs a footer read per stream, so a save persists the compression index and an open hands it
@@ -40,11 +40,11 @@ A budget decline is a `PlanNote`, a property of the file *and this run's budget*
 file alone. A file with few places to start a read at opens and is warned (`NonSeekableCompressedSource`), only its user
 able to judge decoding a pallet from its start, by whose doing it is: its writer's, at one `.xz` block, or past twice the
 shipped spacing by a zstd window (D286) or a run no decode resumes inside (D118, D286, D290), whatever a budget left
-out; else a budget's that left out as many places as it kept (D319). A decline is noted wherever neither is said. A gzip
-first pass is a note, the pass making the file seekable. A statistics skip is noted at zero wherever statistics were
-consulted, a narrowed span (D84) wherever the plan charged less than stated. Rejected: warning of one place left out of
-many, or of the budget where the writer's spacing is the cause; omitting a zero; counting only believed filtered
-columns. Reopens: a puzzling zero. Code: `CompressionIndex::few_places`.
+out; else a budget's that left out as many places as it kept (D319). A decline over several pallets is noted where
+neither is said. A gzip first pass is a note, making the file seekable. A statistics skip is noted at zero where
+statistics were consulted, a narrowed span (D84) where the plan charged less than stated. Rejected: warning of one place
+left out of many, or of the budget where the writer's spacing is the cause; omitting a zero; counting only believed
+filtered columns. Reopens: a puzzling zero. Code: `CompressionIndex::few_places`.
 
 ### D112 `pgdt-gzip-seek` inflates through zlib-rs, by `libz-rs-sys`'s zlib C API
 Of the engines exporting what an index needs through the zlib API, zlib-rs is the fastest at both of `pgdt-gzip-seek`'s
@@ -57,12 +57,12 @@ re-take, at a bump of any engine's pin. Code: `crates/pgdt-gzip-seek/Cargo.toml`
 
 ### D113 gzip's checkpoint spacing is the block `xz -T0` writes by default
 A shipped constant, never derived from the file. Across xz's block sizes a spacing moves only gzip's windows and
-index size (`gzseek-spacing`), so it is chosen by what a pallet shares with xz: a gzip pallet is an ordinary `.xz`
-block to D3's default-budget line and to the resident bounds read at that block, its inflater billed no term above xz's decoder.
-Rejected: finer, more windows and index for nothing; coarser, past the block sizes the bounds were read at, toward the
-one whose legs overran `MEMORY_RESERVE`; a power of two for its own sake, a pallet always running past its multiple to a
-boundary. Reopens: a resume's fixed cost not small at it; a gzip resident reading overrunning `MEMORY_UNPOOLED_BOUND`.
-Code: `CHECKPOINT_SPACING`. Evidence: `gzseek-spacing`, `gzip-resident`, `reserve`.
+index size (`gzseek-spacing`), so it is chosen by what a parcel shares with xz: a gzip parcel is an ordinary `.xz` block
+to D3's default-budget line and to the resident bounds read at that block, its inflater billed no term above xz's
+decoder. Rejected: finer, more windows and index for nothing; coarser, past the block sizes the bounds were read at,
+toward the one whose legs overran `MEMORY_RESERVE`; a power of two for its own sake, a pallet always running past its
+multiple to a boundary. Reopens: a resume's fixed cost not small at it; a gzip resident reading overrunning
+`MEMORY_UNPOOLED_BOUND`. Code: `CHECKPOINT_SPACING`. Evidence: `gzseek-spacing`, `gzip-resident`, `reserve`.
 
 ### D114 The cache's file is the store of its windows, each written once, and its map beside it until a parse finishes
 Each gzip, lz4 or zstd window is one zstd frame at level 1, appended as its pass places it and read back whole before
@@ -90,11 +90,10 @@ as one is placed, costing a save. Code: `Journal`, `Written`, `Found`. Evidence:
 Each window is offered to the run's cache, which takes it where this run holds its lock (D317), asked for at the
 first; with no cache, or one another run writes, it goes to a file with no name (RT24) in the cache's directory, else
 the OS temp directory. None is resident in any cache mode, and no name exists that a check does not cover. `open`'s
-caller hands over the store, so `pgdt-io` names no cache. Rejected: the windows in memory, unbilled, or billed by a
+caller hands over the store, so `pgdt-io` chooses no cache. Rejected: the windows in memory, unbilled, or billed by a
 `WorkerMemory` term that bounds nothing; the temp directory always, a tmpfs charged to the run's cgroup; a disabled
 cache's would-be directory, beside a dump often on a read-only mount. Reopens: a directory for them named apart from the
-cache's. Code: `WindowStore`, `CacheWriter::windows`. Evidence:
-`a_pass_keeps_itself_what_its_store_s_keeper_does_not`,
+cache's. Code: `WindowStore`, `CacheWriter::windows`. Evidence: `a_pass_keeps_itself_what_its_store_s_keeper_does_not`,
 `a_first_pass_s_own_file_is_made_beside_its_cache_or_in_the_temp_directory`.
 
 ### D319 A stream's checkpoints are kept while their windows fit a share of its stored bytes, whatever the codec
@@ -132,13 +131,13 @@ Evidence: `a_parcel_changed_since_its_pass_fails_its_own_crc`,
 ### D322 A local reader decodes a pallet a parcel at a time, a decoder standing between its parcels
 A local reader's slot is the file's largest parcel. A pallet of one is decoded whole; a parcel of one of several by the
 decoder standing furthest into its pallet before it, or one begun at the pallet's start, the parcels between checked and
-dropped (D321), the decoder then standing at the next, found by where it stands. Those standing are trimmed to the
-readers still reading less every decode in hand, a pallet of one's too, the readers those of every run registered
-(D324). A decode's input is charged capped by the file. Why: what a reader holds stays put as a share leaves checkpoints
-out, its decoder already charged. Rejected: a decoder held by each reader's `BlockingRead`, which an async read lacks
-and a neighbour cannot reach; landing the parcels passed, evicting what readers hold; input capped by the widest pallet,
-which a share widens. Reopens: reads behind a wide pallet's retained parcels. Code: `Standing`, `Parcels`. Evidence:
-`a_files_charge_is_the_same_at_any_share`, `standing/tests.rs`.
+dropped (D321), it then standing at the next, found by where it stands. Those standing are trimmed to the readers
+reading less every decode in hand, a pallet of one's too, the readers those of every run registered (D324). A decode's
+input is charged capped by the file, an `.xz`'s by its largest block. Why: what a reader holds stays put as a share
+leaves checkpoints out, its decoder already charged. Rejected: a decoder held by each reader's `BlockingRead`, which an
+async read lacks and a neighbour cannot reach; landing the parcels passed, evicting what readers hold; input capped by
+the widest pallet, which a share widens. Reopens: reads behind a wide pallet's retained parcels. Code: `Standing`,
+`Parcels`. Evidence: `a_files_charge_is_the_same_at_any_share`, `standing/tests.rs`.
 
 ### D323 A fetched reader fetches a parcel's compressed extent, a decoder standing between its parcels
 The fetched arm's parcel path is the local one's (D322) with a fetch between parcels: a decoder, standing or begun at
@@ -170,13 +169,13 @@ slower than serial; per-task fetches. Reopens: the second decode keeping the pas
 `pgdt_gzip_seek::Parallel`.
 
 ### D118 A checkpoint inside a static block is placed by walking its codes beside the engine
-A writer ending no block across a spacing is checkpointed as any other, with no inflater of our own: the engine walks a
-static block's codes on the native decoder's tables, writing nothing, and caps its own output at the symbol (D117).
-Rejected: `Z_TREES`'s header stop for a block's type (RT23); a taken reach's decode walking its static blocks, which
-needs marks only the frontier holds; holding a pallet ending at a symbol to its compressed end, a second walk on every
-read to refuse a pallet sooner than the next pallet's CRC-32 does; a bound on the bytes consumed, catching only a
-misplacement past the lookahead. Reopens: a consumer acting on `IndexMismatch` apart from `PalletCheck`; a profile giving
-the walk more than the engine's inflate of the same symbols. Code: `native/walk.rs`. Evidence:
+A writer whose static block crosses a spacing is checkpointed as any other, with no inflater of our own: the engine
+walks a static block's codes on the native decoder's tables, writing nothing, and caps its own output at the symbol
+(D117). Rejected: `Z_TREES`'s header stop for a block's type (RT23); a taken reach's decode walking its static blocks,
+which needs marks only the frontier holds; holding a pallet ending at a symbol to its compressed end, a second walk on
+every read to refuse a pallet sooner than the next pallet's CRC-32 does; a bound on the bytes consumed, catching only a
+misplacement past the lookahead. Reopens: a consumer acting on `IndexMismatch` apart from `PalletCheck`; a profile
+giving the walk more than the engine's inflate of the same symbols. Code: `native/walk.rs`. Evidence:
 `a_checkpoint_moved_inside_a_static_block_is_refused`.
 
 ### D120 A parallel first pass gives decodes a room of their own, and places its speculations a lead ahead
@@ -190,8 +189,8 @@ running another queued decode while it waits. Reopens: the second decode removed
 
 ### D121 A parallel first pass cuts its file into reaches of rapidgzip's length, four input chunks
 `Reaches::SHIPPED`'s reach is four of the input chunks a local gzip decode pulls, rapidgzip's length: at the default
-count the input chunk beats it on no file and is beaten on two level-6 writers'. Every task is charged it twice, as its
-reach and its feed, which the figure, affording every count its memory, does not price. Rejected: the input chunk
+count the input chunk beats it on no file and is beaten on all three level-6 writers'. Every task is charged it twice,
+as its reach and its feed, which the figure, affording every count its memory, does not price. Rejected: the input chunk
 (`gzip-1mib-reach`), the limit held, which a local task reads in one positioned read. Reopens: a re-take at the default
 count on which the input chunk beats the shipped one on two of the three level-6 writers' files and is beaten on none.
 Code: `ahead.rs` (`REACH_BYTES`). Evidence: `gzip-first-pass`.
@@ -326,11 +325,11 @@ caller's twice. Reopens: a parallel first pass; a caller feeding libzstd a block
 dictionary. Every codec's one decode, a `lending_footprint` or a first pass's frontier decode, is
 `WorkerMemory::decoder`: `Parallelism::fit` never clamps it, it comes off one reader's floor before a line (D161), and
 `Arrangement::resolve` refuses a run whose floor cannot hold it, naming `Holding::Decoder`, before a pass reads a byte.
-Why: a decoder sizes itself from the file, so a clamp breaks `--memory` (D83) by what the file decides; `zstd --long=31`
-declares `WINDOW_MAX` (`FIO_compressZstdFrame`). Rejected: libzstd's default `windowLogMax`; refusing every run below
-one reader; refusing at a reader's first draw; `pgdt`'s retention billed off the decode's floor alone, a second floor
-beside D165's; the decode checked against the cap; its floor the cap's route alone, under what the ledger lends (D161).
-Code: `Arrangement::resolve`. Evidence: `a_decode_one_reader_cannot_hold_refuses_the_run`.
+Why: a decoder sizes itself from the file, so a clamp breaks `--memory` (D83); `zstd --long=31` declares `WINDOW_MAX`
+over a size unknown or no less (`FIO_compressZstdFrame`). Rejected: libzstd's default `windowLogMax`; refusing every run
+below one reader; refusing at a reader's first draw; `pgdt`'s retention billed off the decode's floor alone, a second
+floor beside D165's; the decode checked against the cap; its floor the cap's route alone, under what the ledger lends
+(D161). Code: `Arrangement::resolve`. Evidence: `a_decode_one_reader_cannot_hold_refuses_the_run`.
 
 ### D289 A zstd first pass refuses a later frame whose decode its run's floor cannot hold, at that frame's header
 A source hears its run's floor before the first read (`ByteRangeSource::hint_floor`, a `RunFloor`: `map_file`, a cold
@@ -361,7 +360,7 @@ header the pass would refuse is refused at open, whatever length its entry lists
 (D116). Why: D216's floor of one read a boundary; a table is believed or set aside at open, nothing resting on it yet, a
 decode's contradiction a fault; the pass's certain refusals made before a row. Rejected: a read a head; a chunk read
 from each head; refusing a file whose table fails, its frames readable; a dictionary alone refused; a head ended at its
-entry, a length no pass reads deciding; reading heads past a contradiction, at a refuted table's offsets. Reopens: a
+entry, a length no pass reads deciding; judging heads past a contradiction, at a refuted table's offsets. Reopens: a
 fetched source recommending readers (D2). Code: `pgdt_io`'s `zstd/seekable.rs`. Evidence:
 `a_table_that_does_not_hold_is_left_to_a_first_pass`, `a_frame_header_a_pass_would_refuse_is_refused_at_open`.
 
@@ -377,26 +376,26 @@ several readers, D291's open serving it. Code: `pgdt_zstd_seek::Forward::check_a
 Evidence: `a_remote_seekable_zstd_file_s_pass_is_held_to_the_checksums_its_table_lists`.
 
 ### D295 A first pass decodes ahead of its readers where their rows are gathered or checked, and inside its reader's read elsewhere
-Where rows are gathered or checked (`Holdings::scanning`), the pass has a thread and the run's budget holds its bill
-(D344), the frontier decodes on the kept thread (D126), a parcel at a time into the parcel cache (D332), at most three
-unread. Why: there the scan outweighs the decode. Rejected: one elsewhere, winning no cell of `first-pass-thread`; two
-unread, or one, slower in some cell; a depth the allowance picks, moving where statistics are lost (D85); a queue of the
-pass's own; speculating as gzip's does (D125), failing at a reused table; a read across parcels in a chunk slot, waiting
-on itself (D5). Accepted, against "A default runs as fast as the allocation permits": a default gzip parse in a gibibyte
-seats two workers, one ahead three, in two fifths less wall. Reopens: elsewhere, a cheaper zstd decode (D286) or dearer
-scan; the depth, P22 changing who is carved first. Code: `first_pass/ahead.rs`. Evidence: `first-pass-thread`,
+Where rows are gathered or checked (`Holdings::scanning`), the pass has a thread, the budget its bill (D344), the
+frontier decodes on the kept thread (D126) or in a read there first, parcel by parcel into the parcel cache (D332), at
+most three unread. Why: there a thread shortens the wall of every codec read. Rejected: one elsewhere, winning no cell
+of `first-pass-thread`; one or two unread, slower in a cell; a depth the allowance picks, moving where statistics are
+lost (D85); its own queue; speculating as gzip (D125), failing at a reused table; a read across parcels in a chunk slot,
+waiting on itself (D5). Accepted, against "A default runs as fast as the allocation permits": a default gzip parse in a
+gibibyte seats two workers, one ahead three, in two fifths less wall. Reopens: elsewhere, a cheaper zstd decode (D286)
+or dearer scan; the depth, P22 changing who is carved first. Code: `first_pass/ahead.rs`. Evidence: `first-pass-thread`,
 `frame-first-pass`, `runs/51.8.2-{parcels-ahead,review}/`, `runs/51.10-review/`.
 
 ### D345 A stream still being indexed is cut as its pass files it, a parcel a piece, and the leader waits for the cut
 Where a first pass runs ahead (D295), its advice places a leader's pieces (`Placing`), each ending where the parcel it
-begins in does; an archive's entry's is begun by a first piece, one read alone (D333). The leader waits for the next
-beside the pieces out, on no thread. `N` workers seat `N - 1` readers, the decode the other's (D344), a gzip pass's
-tasks sharing their threads (D346). A block's first piece reads what its leader read in step from a copy the pass keeps,
-the read its bill holds. A failed frontier answers what lies before it, and what stopped it to each read past, a piece
-dropped perhaps the first. Why: a parcel filed is decoded, so a cut inside a pallet costs none. Rejected: a method on
-the source; pieces cut past what is filed, a reader held waiting each; the leader's text decoded again, its pallet with
-it. Code: `partition.rs`, `first_pass/ahead.rs`, `run_region`. Evidence: `tests/first_pass_ahead.rs`,
-`first_pass/tests/ahead.rs`.
+begins in does or, begun in none, where the next begins; with the pass at rest and none out, as an archive's entry
+begins (D333), one is a read alone. The leader waits for the next beside the pieces out, on no thread. `N` workers seat
+`N - 1` readers, the decode the other's (D344), a gzip pass's tasks sharing their threads (D346). A block's first piece
+reads what its leader read in step from a copy the pass keeps, the read its bill holds. A failed frontier answers what
+lies before it, and what stopped it to each read past, a piece dropped perhaps the first. Why: a parcel filed is
+decoded, so a cut inside a pallet costs none. Rejected: a method on the source; pieces cut past what is filed, a reader
+held waiting each; the leader's text decoded again, its pallet with it. Code: `partition.rs`, `first_pass/ahead.rs`,
+`run_region`. Evidence: `tests/first_pass_ahead.rs`, `first_pass/tests/ahead.rs`.
 
 ### D346 A gzip file's tasks and the readers of what they decode divide one count, a thread taken as it is wanted
 The frontier keeps one thread of the count, and the rest are its tasks' and the fold's pieces' (`Division`, the dump
@@ -408,14 +407,14 @@ tar's member being read through another (D327). Code: `holdings/division.rs`, `r
 `a_gzip_file_s_tasks_and_readers_divide_the_count`, `runs/51.9-gzip-fold/`, `runs/51.9.2-gzip-entry/`.
 
 ### D347 A gzip task's text is copied into its parcel, a parcel being one slot whoever fills it
-The frontier copies what tasks decoded into the slot of the parcel it files, on the pass's thread. Why: a slot's length is
-what a parcel holds in memory, so a bill states it. Rejected: the parcel left as stretches of the tasks' buffers, a few
-percent faster over one wide block at many workers, where a buffer lent again keeps the pages its longest text touched
-(D124), so short texts hold long buffers and no bill can say how much; short texts copied and long ones lent, a second
-form of parcel for that gain; the reader copying, slot and buffers held at once; lending where the allowance is ample,
-the bound still missing (D295); a parcel ending where a task's text does, no extent of the index's, so dropped at the
-hand-over; a task decoding into the slot, its end known only once decoded. Reopens: the copy holding back a run by
-clearly more, with a bound a bill can state. Code: `decode_parcel`. Evidence: `runs/51.9.1-stretches/`.
+The frontier copies what tasks decoded into the slot of the parcel it files, on the thread filing it. Why: a slot's
+length is what a parcel holds in memory, so a bill states it. Rejected: the parcel left as stretches of the tasks'
+buffers, a few percent faster over one wide block at many workers, where a buffer lent again keeps the pages its longest
+text touched (D124), so short texts hold long buffers and no bill can say how much; short texts copied and long ones
+lent, a second form of parcel for that gain; the reader copying, slot and buffers held at once; lending where the
+allowance is ample, the bound still missing (D295); a parcel ending where a task's text does, no extent of the index's,
+so dropped at the hand-over; a task decoding into the slot, its end known only once decoded. Reopens: the copy holding
+back a run by clearly more, with a bound a bill can state. Code: `decode_parcel`. Evidence: `runs/51.9.1-stretches/`.
 
 ### D296 Each codec's positioned read is a leaf crate of its own, its adapter the one production module of `pgdt-io` naming it
 `pgdt-zstd-seek` and `pgdt-lz4-seek` sit beside `pgdt-gzip-seek` and `pgdt-xz-seek` beneath `pgdt-io`, by D127's rule,
@@ -471,14 +470,14 @@ acts on that the manual does not say. Reopens: a user needing a file's checks. C
 `pgdt_lz4_seek::Forward`. Evidence: the leaves' `tests/refusals.rs`, zstd's `seekable.rs`.
 
 ### D20 The library never replaces cache data automatically
-A cache not ours, damaged (its CRC-32), another build's or another file's (stored size, or a compression layer the
-source contradicts) is mostly a wrong path or changed file: every open refuses it (`CacheMode::refusal`), before the
-dump is read past its magic wherever the origin's probe answers; a damaged window as a decode reads it (D114), no flag
-named, a re-run accepting the cache unless it resumes there. `--overwrite-unusable-cache` (`with_overwrite_unusable`)
-starts cold over one recognisably ours, for a file replaced under a stable name; bytes not ours, there or at its
-`.head`, never. Rejected: the flag starting cold mid-run (a query may have streamed rows); a cold start (a silent
-re-scan after a typo or upgrade, or a lone map lost); the guard in the save (an embedder cannot override it); keeping a
-damaged one of ours from the flag (nothing readable lost); `load` checking size alone (a claimless open gets another
+A cache not ours, damaged (its CRC-32, no save left whole, D318), another build's or another file's (stored size, or a
+compression layer the source contradicts) is mostly a wrong path or changed file: every open refuses it
+(`CacheMode::refusal`), before the dump is read past its magic, or a fetched zstd's seek table, where the probe answers;
+a damaged window as a decode reads it (D114), no flag named, a re-run accepting the cache unless it resumes there.
+`--overwrite-unusable-cache` starts cold over one recognisably ours, for a file replaced under its name; bytes not ours,
+there or at its `.head`, never. Rejected: the flag starting cold mid-run (rows may have streamed); a cold start (a
+silent re-scan after a typo or upgrade, or a lone map lost); the guard in the save (an embedder cannot override it);
+keeping a damaged one from the flag (nothing readable lost); `load` checking size alone (a claimless open gets another
 file's map); damage as only what fails to decode (a window's resumes a pass into wrong rows).
 
 ### D21 Identity is `stored_size()` plus weak signals, in an opaque enum
@@ -523,11 +522,11 @@ Held by `flock` (RT37) on the cache's file from a writer's claim to its end. A `
 reads the cache, and is refused, as is a scan of the preamble alone, before it reads the dump; any other run asks at
 its first write, so one writing nothing never asks, and goes on unsaved, warned once. It asks on the file it read: a
 map saved there since, told by its count of saves and its end, is the later, kept. A cache not yet written is claimed
-by an empty file, read as no cache and gone with a run that saved nothing. A filesystem refusing locks is written
-without, warned. No row rests on the lock. Rejected: `fcntl`'s POSIX lock, the process's, so a second open passes it
-and either's close drops it; a lock in memory, unseen by another process; a lock file, a second file left; waiting, a
-`parse` hung on another; a query asking before it reads, refusing a `parse` for nothing. Code: `CacheWriter`. Evidence:
-`tests/cache_writer.rs`.
+by an empty file, read as no cache and gone with its lock where the run saved nothing. A filesystem refusing locks is
+written without, warned. No row rests on the lock. Rejected: `fcntl`'s POSIX lock, the process's, so a second open
+passes it and either's close drops it; a lock in memory, unseen by another process; a lock file, a second file left;
+waiting, a `parse` hung on another; a query asking before it reads, refusing a `parse` for nothing. Code: `CacheWriter`.
+Evidence: `tests/cache_writer.rs`.
 
 ### D22 `Held` is its own type and `CACHE_FORMAT_VERSION` is bumped freely
 `Held` is its own type: an incomplete cache is usable, `Disabled` is about the caller and `Replacing` carries its reason

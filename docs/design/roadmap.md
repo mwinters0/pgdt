@@ -196,8 +196,9 @@ Four bounds, and they are what keep this from being "take everything":
   and a narrow one with a great deal — so neither number may be chosen without
   the other. `pgdt_io`'s `BufferPool::slots`' clamp and `worker_count` are the
   two halves in code: resident saturates at `WorkerMemory::at` of the
-  announced count — its readers' own terms plus the parcel pool's retention
-  list, or its one first pass's ("D344") — and what no pool holds, plus what `at` does not bill (`KD24`'s chunk
+  announced count — its readers' own terms, the parcel pool's retention list and
+  the line a piece past the width carries ("D340"), or its one first pass's
+  ("D344") — and what no pool holds, plus what `at` does not bill (`KD24`'s chunk
   free list), so budget above that is taken by nothing.
   Below it the bound is not the budget: where a stated `--jobs` outruns what
   the budget affords, the parcel pool's slot ceiling follows the announced count
@@ -381,7 +382,8 @@ and the manual says so, since it reads as a fault and is not one. **A field is
 refused loudly, at parse**: the parse reading one fails at the first, naming
 its table, column, line — numbered as the restore's `COPY` error context
 numbers it, its byte offset beside — and value, and aborts, as a restore under
-`ON_ERROR_STOP` fails; a query mapping the block itself fails the same way.
+`ON_ERROR_STOP` fails; a query fails at the first it decodes, in its replay,
+naming the line by its byte offset alone.
 A parse refuses what it decodes, and decodes no field for the check alone, so a
 nested leaf, a declined block's rows and a metadata-level column are caught when
 a query decodes them. `--postgres-invalid-values`, on every surface the
@@ -1031,8 +1033,8 @@ What it inherits:
   them under mimalloc on the rebuilt instrument. Its reports carry two heaps,
   mimalloc's for Rust and glibc's for C, and `run_reserve` prints each heap's
   readings but withholds its one-heap account from such a report rather than
-  subtract the Rust heap from C's (`scripts/measure.py`), so the two-heap
-  account is this phase's to draw. So is the fate of `reserve`'s
+  subtract the Rust heap from C's (`scripts/measurement/figures/reserve.py`), so
+  the two-heap account is this phase's to draw. So is the fate of `reserve`'s
   `MALLOC_ARENA_MAX` mechanism leg: it was registered to read glibc's mmap
   threshold retaining block buffers, and those are mimalloc's now, the cap
   reaching only what C allocates. Both sittings taken on the shipped build
@@ -1152,9 +1154,10 @@ the open it moves covers their sources. What is written twice today:
   has no SQL setting. A zero chunk size is refused in two different wordings
   and accepted by `ReadOptions::with_chunk_size`. A library-side name per knob
   is narrower than the `Remedy` D107 rejects, and does not reopen it.
-- **The note channels' adapters.** There are six channels, deliberately
-  (D59). The provider adapts them to a `DiagnosticSink` through the `Finding`s
-  in `report.rs`, and `pgdt` uses the four `announce_*` functions in
+- **The note channels' adapters.** There are four channels, deliberately
+  (D59), and a scan's early stops beside them. The provider adapts the four to
+  a `DiagnosticSink` through the `Finding`s in `report.rs`, counting the stops
+  as a plan metric, and `pgdt` uses the four `announce_*` functions in
   `query.rs`. These adapters
   are what a third embedder would copy.
 
@@ -1307,7 +1310,8 @@ out. An option left only in a phase spec or a slice notes doc does not survive,
 which is what makes the difference worth minding at the moment one is found.
 
 - **A parcel cache whose retention floor tracks the reader count.**
-  `BufferPool::slots` clamps the parcel pool at `POOL_DEPTH` or the readers still reading, whichever is more, so the
+  `BufferPool::slots` clamps the parcel pool at `POOL_DEPTH` or the readers still reading, whichever is more, and
+  deeper while a first pass files ahead of them ("D344"), so the
   cache holds up to four *parcels* however few readers there are — at 128 MiB
   blocks that is roughly 512 MiB a compressed scan must be charged before it
   may decode a block at all, which is most of a small container and is what
@@ -1396,8 +1400,8 @@ which is what makes the difference worth minding at the moment one is found.
   `governing_toc`. The third is why this is a graded slice rather than
   out-of-band work — `decisions.md` states `governing_toc`'s inheritance as
   a decision. The fixture half is there, `edge_cases`' `disable-triggers` (`--data-only
-  --disable-triggers`), which by I31's scope limit is the only combination that
-  emits anything.
+  --disable-triggers`), one of the two combinations that emit anything by I31's
+  scope limit, `--section=data` the other.
 
 - **Collation-aware comparison: the `S`-irrelevant set widened, then the
   remainder deferred to an environment.** Call the server that wrote the dump

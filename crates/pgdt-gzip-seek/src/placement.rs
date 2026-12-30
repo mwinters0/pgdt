@@ -17,7 +17,7 @@
 //! reports every block's end, and the rule checks each against the next
 //! multiple; inside a static block the decode walks to the mark
 //! ([`Placement::mark`]) and stops at the first symbol there, so a writer
-//! that ends no block across a spacing — `deflate_quick` writes one static
+//! whose static block crosses a spacing — `deflate_quick` writes one static
 //! block — is checkpointed as any other. At a plaintext offset holding both, a
 //! block boundary comes first, an end-of-block code being no symbol a
 //! checkpoint precedes, so a symbol's checkpoint never leaves a pallet empty

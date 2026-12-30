@@ -2,10 +2,10 @@
 
 Part of the decision register, [`../decisions.md`](../decisions.md), whose rules are `docs/process.md`, "The decision
 register"; an entry is cited by its `D<k>` against that index. The `COPY` scanner: what it treats as structure, why it
-owns no bytes, why UTF-8 is validated once per chunk, how a scan is cancelled, and the row-path optimizations measured and
+owns no row, why UTF-8 is validated once per chunk, how a scan is cancelled, and the row-path optimizations measured and
 refused. `pgdt-dump`'s `scan` and `pgdt-query`'s batch path.
 
-### D23 The scanner owns no bytes it scans but a run's, and only the whole `COPY` grammar is structural
+### D23 The scanner owns no row it scans but a run's, and only the whole `COPY` grammar is structural
 `Scanner` is a synchronous state machine over a caller-owned buffer, so a chunk is scanned where it lies, only the line
 straddling its edge copied, or a unit held across lines (D173) (rejected: a growing buffer, copying every byte twice),
 and a straddling line frozen for its row, a replay's block, then dropped (rejected: reusing its buffer, holding the
@@ -156,13 +156,13 @@ it (its bytes crossed twice); guessing a `\t(` its statement's first tuple, one 
 (`cut_place`), `scan/piece.rs` (`RunFold`). Evidence: `every_fixture_run_cut_anywhere_reads_as_it_reads_whole`.
 
 ### D198 A run's piece read from a source reads under its entry's state and draws as the serial read, what it holds first
-A piece read a chunk at a time (`ChunkedRunPiece`) reads its run under its entry's spacing and row chunk, not its read
-loop's; an exact entry's bytes behind its line are its carry's unit, drawn for before read back; a guessed one finds its
-cut line by `cut_head` bytes a line, drawing nothing, its last read the piece's first where its line began. It stops at
-a tuple to draw its excess as the serial read does, but at one the piece before owns, and one it owns past its limit is
-read again, not ended. Why: a guess settles only on equal state (`RunExit::settles`); bytes past a chunk are drawn
-before they are held (D158); a draw is its row's writer's. Rejected: the read loop's options (guesses refuted); held
-bytes read at entry (held undrawn). Code: `scan/chunked/piece.rs`, `Closing::stops`, `Run::after_line`. Evidence:
+A piece read by chunks (`ChunkedRunPiece`) reads under its entry's spacing and row chunk, not its read loop's; an exact
+entry's bytes behind its line are its carry's unit, drawn for before read back; a guessed one finds its cut line by
+`cut_head` bytes a line, drawing nothing, its last read the piece's first where its line began unless the file ends in
+those. It stops at a tuple to draw its excess as the serial read does, but at one the piece before owns, and one it owns
+past its limit is read again, not ended. Why: a guess settles only on equal state (`RunExit::settles`); bytes past a
+chunk are drawn before held (D158); a draw is its row's writer's. Rejected: the read loop's options (guesses refuted);
+held bytes read at entry (held undrawn). Code: `scan/chunked/piece.rs`, `Closing::stops`, `Run::after_line`. Evidence:
 `every_fixture_run_cut_anywhere_reads_a_chunk_at_a_time_as_whole`,
 `an_exact_entry_s_held_bytes_are_drawn_for_before_they_are_read_back`,
 `a_run_s_pieces_drawing_on_a_ledger_read_as_ones_drawing_none`.
@@ -192,10 +192,10 @@ Evidence: I99, I101, `tests/descendants.rs`.
 ### D209 A tuple is transcoded to one `COPY`-text row, the one row form inside
 A tuple is written as `COPY TO` writes its row (D175), each field's file offset carried, so everything from `RowSplit`
 down — the decoders, the predicates, the census, the gatherer, the strict check, `\N` — reads a run unchanged, an
-archive entry's too. It costs a copy a row beside the lex, and a run's strings lose D46's views. Rejected: a
-second escape dialect at each leaf and at `RawRow`/`RowSplit`, a second `push_field` site (D28) taught to every leaf; a
+archive entry's too. It costs a copy a row beside the lex, and a run's strings lose D46's views. Rejected: a second
+escape dialect at each leaf and at `RawRow`/`RowSplit`, a second `push_field` site (D28) taught to every leaf; a
 per-field hybrid keeping views by mixing buffers within a row. Reopens: a profile showing the transcode, not the lex,
-dominating a run's read. Code: `insert.rs` (`transcode`). Evidence:
+dominating a run's read. Code: `insert/transcode.rs`. Evidence:
 `every_generated_insert_set_reads_as_its_copy_dump_of_one_load_but_for_a_generated_column`.
 
 ### D25 Parallelize what is CPU-bound

@@ -22,7 +22,7 @@ its major, never by branch coverage. An exemption names what the check resolves,
 byte; a fixture exposing a `KD<k>` is held failing until its fix (`known_failures.rs`). Rejected: a C parser; a cross
 product of session settings; a `DO` block testing the version in place of a sidecar file.
 
-### D73 Round trips, asserted shapes, and a hand-verified signal path
+### D73 Round trips, asserted shapes, and a signal tripped at a chosen point
 `Typed` against `Strings` over a fixture and `encode(decode(raw))` against on-disk bytes hold that render inverts
 decode; that decode is right is the value oracle's (`value_oracle.rs`). Boundary values are unit tests;
 `v_box_domain_array` (I22), where the round trip is blind, is pinned directly. A shape under test is asserted
@@ -33,11 +33,11 @@ real scale.
 ### D102 The unrepresentable category is read off hand-written extremes through DataFusion's own path, never listed
 Which values an Arrow type cannot hold is read, never listed: `types`' `t_extremes` and `t_extremes_nested` hold
 PostgreSQL's least, greatest and special values of each arm mapping to a type other than `Utf8View`, by hand, PostgreSQL
-keeping no catalog of them; each is held to what DataFusion's own `arrow-cast` formats and strictly casts, the rest
-recorded by tier and held to D96's count, so an upgrade moving the calendar fails. `floor_mapping.py` forces a newly
-typed arm's extremes (D38). Rejected: the list kept by review; a bound per type (the list again); a decoder's refusal as
-the test (it took `24:00:00`). Code: `arrow_holds`, `extremes_problems`. Evidence:
-`every_extreme_is_held_by_arrow_or_recorded`.
+keeping no catalog of them; each is held to what DataFusion's own `arrow-cast` formats and, a binary type or one with no
+cast to `Utf8` aside, strictly casts, the rest recorded by tier and held to D96's count, so an upgrade moving the
+calendar fails. `floor_mapping.py` forces a newly typed arm's column in `t_extremes`, not its values (D38). Rejected:
+the list kept by review; a bound per type (the list again); a decoder's refusal as the test (it took `24:00:00`). Code:
+`arrow_holds`, `extremes_problems`. Evidence: `every_extreme_is_held_by_arrow_or_recorded`.
 
 ### D108 A hot-path change is priced by `--count-pair`, and a rise it resolves is placed by callgrind, then reworked or accepted
 A hot-path change is priced in `instructions:u` on the shipped build at parent and change, against its own pair's
@@ -81,10 +81,10 @@ fitting case untested. Code: `generate_fixtures.py`. Evidence: `every_fixture_ru
 `every_fixture_run_records_its_rows_as_its_copy_block_does`.
 
 ### D293 An every-fixture test runs its fixtures on a pool inside the one test, its width declared to nextest
-A test tallying over the corpus runs its fixtures on `per_fixture`'s pool, on the `threads-required`
-`.config/nextest.toml` declares for it, or refuses to run; one drawing at random seeds each fixture by its path. A test
-that can end the suite starts first, by `priority`, a one-thread one beside the leading pools; a pool the suite outlasts
-takes one thread. Why: one test holds every fixture's tally, as long as its longest thread; the width, stated where
+A test tallying over the corpus for longer than seconds runs its fixtures on `per_fixture`'s pool, on the
+`threads-required` `.config/nextest.toml` declares for it, or refuses; a random draw seeds each fixture by its path. A
+test that can end the suite starts first, by `priority`, a one-thread one beside the leading pools; a pool the suite
+outlasts takes one thread. Why: one test holds every tally, as long as its longest thread; the width, stated where
 nextest reserves it, counts its threads. Rejected: a test a fixture (nothing holds the tallies); a thread a major (its
 sum the test's length); widening a test the suite outlasts, or ranking every pool (nextest's queue waits at a wide one);
 a width from the machine (nextest tells none); one width every pool (a wider one's threads idle); a fallback off nextest

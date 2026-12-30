@@ -54,7 +54,8 @@ XZ_DECODE_FOOTPRINT = 9_471_776
 #: the instrument's `live_*` family cannot see it and its `mallinfo_*`/`malloc_*`
 #: family cannot separate it, so a decomposition that subtracted the two would
 #: charge it to retention. Read off a stack rather than modelled —
-#: `heaptrack_print` attributes exactly 8,388,608 bytes for one decoder through
+#: `heaptrack_print` attributes 8.39 MB to one decoder, the dictionary and the
+#: 608 bytes liblzma asks beside it (`xz-invariants.md`, "XZ24"), through
 #: `lzma_lz_decoder_init` ← `lzma_raw_decoder` ← `PayloadDecoder::new`
 #: (`measurements.md`, "What an instrument can see").
 XZ_DICT_BYTES = 8_388_608

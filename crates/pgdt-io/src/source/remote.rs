@@ -401,7 +401,9 @@ impl RemoteSource {
         // before the body is read. What can reach here short is the end of the
         // object, or a body shorter than the range its headers state, which
         // nothing checks; either is heard as the kind a local
-        // `read_exact_at` would answer.
+        // `read_exact_at` would answer. What can reach here long is a range
+        // asked again and answered wider, the bytes past its end delivered
+        // (`docs/design/runtime-invariants.md`, "RT15"), and is refused alike.
         if bytes.len() != len {
             return Err(Error::Io(std::io::Error::new(
                 std::io::ErrorKind::UnexpectedEof,

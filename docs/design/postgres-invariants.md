@@ -1794,7 +1794,8 @@ data-carrying database named `pgdt_tenant` lands between `pgdt_fixture` and
 deterministic file offset for the recurring-metadata-boundary test
 (`crates/pgdt-query/tests/map_file.rs`,
 `an_interrupt_inside_a_later_database_types_the_segments_it_finished`). If the ordering
-changed, that test would cancel in the wrong segment and still pass.
+changed, that test, which finds the database by name, would cross one data-carrying
+segment's boundary, not two, and still pass.
 **Re-verify:**
 ```sh
 grep -n "datname <> 'template1'" -B 6 src/bin/pg_dump/pg_dumpall.c
@@ -3779,8 +3780,9 @@ says it never uses `E''`. psql lexes a plain literal as `xe` under `off` and
 `xq` under `on` (`src/fe_utils/psqlscan.l`, `{xqstart}`), so the setting
 governs every line after the `SET` executes.
 
-**Observed.** Every fixture at all six routine versions carries
-`SET standard_conforming_strings = on;`, and
+**Observed.** Every plain fixture at all six routine versions carries
+`SET standard_conforming_strings = on;`, but
+`emitters/standard-conforming-strings-off.sql`, which carries `= off;`, and
 `crates/pgdt-mapping/tests/scan.rs`,
 `a_dollar_inside_a_literal_identifier_or_comment_opens_no_body`, reads a
 hand-written `off` file whose `'it\'s $$ here'` ends where `off` says.
@@ -3791,8 +3793,9 @@ a scan resumed past it lexes right only under the setting stated there, which
 `Scanner::resume` takes from its caller: the map's frontier for the mapping
 pass's resume (D176), a run's tag for a reader resuming in it (D179), a run
 piece's entry for a piece entered inside a run (`Scanner::enter_run`), the
-scanner's own where a chunked scanner skips bytes read elsewhere, and `on` for
-a reader of `COPY` rows alone.
+entries before for an archive's definition (I107), the scanner's own where a
+chunked scanner skips bytes read elsewhere, and `on` for a reader of `COPY`
+rows alone.
 
 **Verified against:** v13.23, v14.24, v15.19, v16.15, v17.11, v18.6 — all six
 print both lines, call `_doSetFixedOutputState(AH)` at the same three sites and
@@ -5849,8 +5852,9 @@ to a server refusing one whose ending is not the block's, `end-of-copy marker
 does not match previous newline style`. A `\.` at the file's end with no LF
 after it psql does not find, and the server refuses it, `end-of-copy marker
 corrupt` (`… is not alone on its line` at 18), or `\.` CR there as a
-mismatched marker in a block of rows. A block of bare-CR rows is split at
-each CR, and ends at `\.` CR, past which the server discards everything psql
+mismatched marker where rows end in LF and as a corrupt one where they end in
+CR LF. A block of bare-CR rows is split at each CR, and ends at `\.` CR, past
+which the server discards everything psql
 sends — every line up to the next it reads as `\.`, or the file's end.
 
 **Proof.** `src/backend/commands/copyfromparse.c` (`copy.c` at v13),
@@ -5870,8 +5874,8 @@ carriage return at line 2, an LF row in a CR LF block as a literal newline;
 refused as a mismatched marker, and accepted in a block of no rows; `1<CR>2<CR>\.<CR><LF>`
 loads two rows and discards the statement after it; `1\<LF>2` reads `310a32`
 and `1\<TAB>2` as one field; a file ending `\.` with no LF is refused as a
-corrupt marker, with rows or without, and one ending `\.` CR as a mismatched
-one.
+corrupt marker, with rows or without, and one ending `\.` CR, its rows ending
+in LF, as a mismatched one.
 
 **Scope limit.** What psql reads; a restore through another client is not
 covered. pgdt reads every `\.` line psql finds as the block's end, the
@@ -7344,7 +7348,8 @@ done
 ```
 
 The first loop prints 0 at v13 and 1 after it, 1, and `ustar  `, `ustar` and `ustar00`,
-each with its `\0`. In the second, a major's `written`, `ustar`, `gnu`, both `without`
+each with its `\0`, beside the bare `ustar` a written header is given. In the second, a
+major's `written`, `ustar`, `gnu`, both `without`
 lines and the renamed extraction share one status, 0, and one sum; `posix` to `gzipped`
 are not 0, the cut one is 124, `timeout`'s; and `extracted` is as `written` to v16 and 1 from v17 (I117).
 

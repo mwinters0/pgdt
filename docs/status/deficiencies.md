@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD271 -->
+rather than being deleted. <!-- deficiency-watermark: KD273 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -852,3 +852,17 @@ than reading as a phase nobody has sliced.
   By the code and no run. **(c) unowned**; promoted by a run that
   observes it, or a change to what a pass's tasks take their threads of ("D346").
   Detail: `crates/pgdt-io/src/source/holdings/dump/streams.rs`.
+
+- **KD272** — a `.xz` block whose payload fills its stated sizes and never ends
+  has the trailer's first byte read as its end marker and the refusal after it
+  classed as ours, so a debug build under `xz4rust` panics where a release
+  build, and `liblzma` in any, refuse the block as damaged. By the code and no
+  run. **(b) owned by `M473`**. Detail:
+  `crates/pgdt-xz-seek/src/backend/seam.rs`.
+
+- **KD273** — a parse gathering statistics unescapes whole a long escaped field
+  of a container column counting unrepresentable values (a record holding a
+  `text`, a `tstzrange[]`, an array of a composite holding a timestamp), a copy
+  as long as the field that no draw covers. By the code and no run.
+  **(b) owned by `M474`**. Detail:
+  `crates/pgdt-mapping/src/statistics/gather/column.rs`.

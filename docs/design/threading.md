@@ -84,8 +84,8 @@ shapes that takes:
   the chunk taken up again in the next job, and the job they run out in
   reading the next chunk and running on as a piece's does, where the file's
   end is known. The pieces of a run its leader
-  reads alone, until a statement keeps its layout and a tuple has opened its
-  recorder ([`decisions.md`](decisions.md), "D199"), are jobs on its thread.
+  reads alone, until a tuple has opened its recorder
+  ([`decisions.md`](decisions.md), "D199"), are jobs on its thread.
 - **A back-fill's serial re-read**, a `COPY` block's where the interior
   split declines and every `INSERT` run's, takes the piece's shape on the
   thread it keeps. Its scan awaits nowhere mid-chunk.
@@ -95,7 +95,7 @@ shapes that takes:
   comment recount and `attach_text` read no scanner chunk and stay on the
   runtime thread.
 - **A local compressed source** decodes on the thread its read runs on, or
-  hands out a slice of a retained block another thread decoded, copying only
+  hands out a slice of a retained parcel another thread decoded, copying only
   a read straddling two; a fetched one decodes on a blocking thread of its
   own ([`decisions.md`](decisions.md), "D15"). A local first pass's
   frontier runs on the read's thread, and with a gzip one's tasks run ahead
@@ -299,7 +299,7 @@ reader and runtime thread share a domain for nearly every chunk; `sql`'s
 replay crosses and `pgdt query`'s barely does. Under (a) a reader's chunks
 cross only where its thread moves between read and scan, never at a hand-off,
 `sql`'s replay among DataFusion's workers moving most, cache-aware scheduling
-off and on climb alike, and the climb's laps cross nothing through eight
+off and on climb alike, and the climb's laps cross next to nothing through eight
 workers, so the probe reads width, not placement
 ([`decisions.md`](decisions.md), "D201", "D202"). What stays open:
 

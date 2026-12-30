@@ -414,7 +414,8 @@ pub struct StatisticsBackfill {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum StatisticsLevel {
     /// A block's location and row count, and nothing drawn from its rows: no
-    /// census, no statistics, and no field split but a strict parse's. A cold
+    /// census, no statistics, and no field split but under a strict parse, in
+    /// a TimescaleDB catalog block or to check an `INSERT` run's tuples. A cold
     /// query of such a table reads its blocks again for itself
     /// (`pgdt_query::Table::settle`), and a typed plan over a `pgdt_query::Dump`
     /// refuses one.

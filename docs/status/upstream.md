@@ -205,8 +205,8 @@ back. **`UF1`–`UF10` are allocated, and none is reused.**
   (`crates/pgdt-query/src/stream/replay.rs`) with `KD174` and the manual's
   account of it (`../manual/pgdt-sql.md`, "Memory") and D159's `UF5`, and
   re-take that grid's zero-delay legs; a stated pool (`--memory-limit`) is
-  then what bounds it, carved off the scans' allowance (`datafusion-pgdump`'s
-  `pool_limit`).
+  then what bounds it, held off the margin's ceiling (`datafusion-pgdump`'s
+  `pool_limit`; `../design/decisions.md`, "D337").
 
 ## UF6 — `libmimalloc-sys` declares no constant for mimalloc v3's purge delay
 

@@ -25,9 +25,9 @@
 //!
 //! A parse is charged no factor, streaming its line and collecting only a
 //! keyed scalar's text, and each query its own: one factor for every pass
-//! charges a parse for a copy it never makes, and one for every query charges
-//! a query over text for `int8[]`'s. A builder made for the one value and
-//! copied in holds the value twice.
+//! charges a parse for a copy it makes of no field but `KD273`'s, and one for
+//! every query charges a query over text for `int8[]`'s. A builder made for
+//! the one value and copied in holds the value twice.
 
 use arrow::datatypes::DataType;
 

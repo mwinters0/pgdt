@@ -66,7 +66,7 @@ floor of one; the count as a ceiling a probe climbs (D201), changing what a stat
 whether `target_partitions` was set. Code: `datafusion-pgdump`'s `table.rs`, `scan`. Evidence:
 `parallel-scan-throughput`; `KD112`.
 
-### D337 The pgdump scans of one DataFusion session draw from one budget, each at planning and until its plan drops
+### D337 The pgdump scans of one DataFusion session draw from one budget, each from planning until its plan and streams drop
 `ScanBudget` is one object a session, or the process's where a session carries none; a scan draws what the live ones
 leave. What the session holds beside them (the pool's grant, resident statistics, live lines, the allocator's retention)
 comes off the margin's ceiling, not the cap. Why: a join is bounded by one number, and DataFusion offers none to divide
@@ -150,15 +150,15 @@ the unit alone (a decode reserves off the escaped field, D154). Code: `Written`,
 `a_held_tuple_is_charged_with_the_row_it_is_written_as`, `long-line-resident`.
 
 ### D188 A run's largest row excess is recorded, and a query carves it beside its block's longest line
-Every pass mapping a run records the most a row it wrote passes `RUN_ROW_FACTOR` times its tuple by, at that tuple's `(`
-(`BlockRecord::row_excess`), off the row it writes anyway; a query's plan charges it read as its line, beside the
-block's longest line or the chunk's rows where that fits its chunk (`held_line`), so the floor refuses it before a byte
-(D161). Why: a tuple's draw is what its reader holds and its excess (D189), its reader's line bounded only by the
-longest. Rejected: the larger of the two (short where the tuple is held past its chunk); a block's frontier of holds and
-excesses, exact at any chunk: a record of no fixed size, gaining only on forms `pg_dump` never writes; a static factor
-on every unit, charging every real dump's for forms it never holds; the excess left to the live draw, met mid-read;
-sizing a second time to record it. Code: `Excess`, `held_line`. Evidence: `a_run_s_end_states_its_largest_row_excess`,
-`a_run_s_largest_row_excess_is_carved_beside_its_longest_line`.
+Every pass mapping a run records the most a row passes `RUN_ROW_FACTOR` times its tuple by, at that tuple's `(`
+(`BlockRecord::row_excess`), off the row it writes anyway, a checked one sized (D193); a query's plan charges it read as
+its line, beside the block's longest line or the chunk's rows where that fits its chunk (`held_line`), so the floor
+refuses it before a byte (D161). Why: a tuple's draw is what its reader holds and its excess (D189), its reader's line
+bounded only by the longest. Rejected: the larger of the two (short where the tuple is held past its chunk); a block's
+frontier of holds and excesses, exact at any chunk: a record of no fixed size, gaining only on forms `pg_dump` never
+writes; a static factor on every unit, charging real dumps' for forms it never holds; the excess left to the live draw,
+met mid-read; sizing a written row again to record it. Code: `Excess`, `held_line`. Evidence:
+`a_run_s_end_states_its_largest_row_excess`, `a_run_s_largest_row_excess_is_carved_beside_its_longest_line`.
 
 ### D189 A row past twice its tuple is sized at its `)`, its reader stopped at its `(` to draw the excess first
 Where its loop draws, a reader sizes a tuple its lexer met an `X''` string, an exponent or, in a run holding an
@@ -196,14 +196,14 @@ at the run's start, its earliest line all run long. Code: `draw_absorbed`, `Scan
 
 ### D162 A parked reader's pool share is given back as it parks; the budget and the arm stand
 A reader parks holding no read or parcel (`ParkedReader`), and its dump's owner sizes its pools for the readers still
-reading (`Seats`): the parcel pool's depth and a plain source's chunk pool's are theirs (but `KD203`), retained parcels
-drained to one below it at the park, and any pool's free buffers over a lowered limit dropped then. Why: a ledger
-lending a parked reader's term needs its bytes gone now, not at the next decode. Rejected: registering a narrower run
-(D324), which moves the budget `parcel_path` and the cut read mid-run; the decode budget's chunk pool shrinking per
-reader, its depth flat in the count, its readers seated by the parcel pool (`KD24`); a count the pass sets, which
-concurrent parkers overwrite; giving up its carry, a line under its chunk term sitting in a buffer the per-worker term
-bills. Code: `Holdings::park`, `ParcelCache::give_back`. Evidence: `parcels/tests.rs`, `local/tests.rs`,
-`pool/tests.rs`.
+reading (`Seats`): the parcel pool's depth, with a first pass's parcels ahead (D344), and a plain source's chunk
+pool's are theirs (but `KD203`), retained parcels drained to one below it at the park, and any pool's free buffers over
+a lowered limit dropped then. Why: a ledger lending a parked reader's term needs its bytes gone now, not at the next
+decode. Rejected: registering a narrower run (D324), which moves the budget `parcel_path` and the cut read mid-run; the
+decode budget's chunk pool shrinking per reader, its depth flat in the count, its readers seated by the parcel pool
+(`KD24`); a count the pass sets, which concurrent parkers overwrite; giving up its carry, a line under its chunk term
+sitting in a buffer the per-worker term bills. Code: `Holdings::park`, `ParcelCache::give_back`. Evidence:
+`parcels/tests.rs`, `local/tests.rs`, `pool/tests.rs`.
 
 ### D324 A run registers its readers with its dump's owner, which sums the runs reading
 A scan of a table, or a mapping pass, is one `ReadingRun`, its reader count and budget together, which each reader
@@ -239,14 +239,14 @@ a smaller run after a wide stream's short of slots. Code: `Holdings::decoding`, 
 
 ### D343 A piece read by chunks holds the parcel it is in from one to the next, by a read its reader asks for
 An uncompressed custom entry in a file compressed whole is read in chunks copied out of a parcel no view keeps, so its
-advice says `PartitionRead::Holding`, and an `INSERT` run's piece reads by chunks over any source. Its `ReaderThread`
-has the file's read keep that parcel, the one it is billed: one, let go before another is claimed and wherever its chunk
-is dropped to wait or park (D5, D162), no framed byte asked for past the chunk's. No other reader's does. Why: unheld it
-is one gone by, dropped and decoded again (D342). Rejected: the last framed read's view kept, each read claiming still;
-`BlockingRead::holding` a default, a wrapping source holding none in silence; an entry telling no place; a run read a
-parcel at a time, every row of it drawn for (D191). Where a source declines a reader's own read (D280) nothing is held,
-and a run's fold tells no place. Code: `ParcelHold`, `ReaderThread::let_go`, `Pieces::tells`. Evidence:
-`tests/parcels_alive.rs`, `a_reader_waiting_or_parked_holds_no_parcel`.
+advice is `PartitionRead::Holding`, and an `INSERT` run's piece reads by chunks over any source. Its `ReaderThread` has
+the file's read keep that parcel, the one it is billed, let go before another is claimed and where its chunk is dropped
+to wait or park (D5, D162), no framed byte asked for past the chunk's or a block head's. No other's does, nor the
+leader's on a run's piece. Why: unheld it is one gone by, dropped and decoded again (D342). Rejected: the last framed
+read's view kept, each read claiming still; `BlockingRead::holding` a default, a wrapper holding none in silence; an
+entry telling no place; a run read a parcel at a time, every row drawn for (D191). Where a source declines a reader's
+own read (D280) none is held and a run's fold tells no place. Code: `ParcelHold`, `ReaderThread::let_go`,
+`Pieces::tells`. Evidence: `tests/parcels_alive.rs`, `a_reader_waiting_or_parked_holds_no_parcel`.
 
 ### D342 A fold tells its source how far it has come, and a compressed one keeps the parcels still wanted
 `hint_folded` states the byte a fold has come to, at its end ahead of the wait for the rest. The parcel cache drops, by
@@ -286,28 +286,29 @@ the parcel pool's retention list is flat below `POOL_DEPTH` and a parcel per rea
 `BufferPool` is bounded in bytes, floored at one slot; a parcel one reader's budget cannot hold is never decoded whole,
 never shrunk (`StreamCharge::affordable`, D15). A pool each of whose readers holds one buffer while it reads seats them
 (`Seats::depth`): the parcel pool and the owner's chunk pools are `POOL_DEPTH` or the readers still reading deep, the
-decode budget's chunk pool `POOL_DEPTH`, its readers seated by the parcel pool. Rejected: a plain chunk pool held at
-`POOL_DEPTH`, its readers past four waiting on slots the budget affords (`measure.py --slot-recipe`); capping plain
-mapping readers at the slots, which builds that ceiling in. Evidence: `reserve`, `parallel-peak-rss`, `local/tests.rs`.
+parcel pool deeper while a first pass files ahead (D344), the decode budget's chunk pool `POOL_DEPTH`, its readers
+seated by the parcel pool. Rejected: a plain chunk pool held at `POOL_DEPTH`, its readers past four waiting on slots the
+budget affords (`measure.py --slot-recipe`); capping plain mapping readers at the slots, which builds that ceiling in.
+Evidence: `reserve`, `parallel-peak-rss`, `local/tests.rs`.
 
 ### D344 A first pass is billed once, its parcels ahead with it, and each worker beside it a parcel and a read
 A mapping pass runs one first pass at a time, so its bill (`WorkerMemory`) is that pass once: two decodes, scratch, and,
-past one worker, the parcels kept ahead (`PARCELS_AHEAD`) and a read's buffer, past two a line (D340); and each worker
-beside it, a parcel and the buffer a read crossing out of one is joined in. Gzip's tasks are billed apart
-(`TasksAhead`), one for each worker but the pass's and one reader: a thread that scans leaves held what its task
-decoded. By its `RowWork`, a run neither gathering nor checking its rows files nothing ahead, and an archive's replay
-runs a pass a reader. The carve, the advice and `runs_ahead` are one formula. A park lends no parcel ahead and no task.
-Rejected: a pass a worker; one reader billed until several are seated, a back-fill reading in that budget (`KD267`); a
-thread billed the dearer of a task and a parcel. Left: a fetched pass's (`KD235`). Code: `worker_memory.rs`,
-`EntryCharge::memory`. Evidence: `one_pass_is_billed_once_whatever_the_count`, `tests/ahead.rs`.
+past one worker, the parcels ahead (`PARCELS_AHEAD`) and a read's buffer, past two a line (D340); and each worker beside
+it a parcel and the buffer a read crossing out of one is joined in. Gzip's tasks are billed apart (`TasksAhead`), one
+for each worker but the pass's and, filing ahead, one reader: a thread that scans leaves held what its task decoded. By
+its `RowWork`, a run neither gathering nor checking its rows files nothing ahead, and an archive's replay runs a pass a
+reader. The carve, the advice and `runs_ahead` are one formula. A park lends no parcel ahead and no task. Rejected: a
+pass a worker; one reader billed until several are seated, a back-fill reading in that budget (`KD267`); a thread billed
+the dearer of a task and a parcel. Left: a fetched pass's (`KD235`). Code: `worker_memory.rs`, `EntryCharge::memory`.
+Evidence: `one_pass_is_billed_once_whatever_the_count`, `tests/ahead.rs`.
 
 ### D5 A wait is a permission the read loop grants
 `NeverWait` is the default and allocates past the budget. Only the interior split grants `MayWait` (`granting_wait`,
 around a `COPY` region and an `INSERT` run), restoring it on exit, and each top-level loop announces `NeverWait`
 (`announce_read_loop`), a dropped region's included: each leader worker holds one read, so a blocked one waits on a
 sibling that finishes. A loop retaining into a batch holds the buffers it would wait on, and the parcel pool never waits
-whatever the loop said, nor does a fetched read, its buffer taken on the runtime's own task (`obtain_now`). Rejected:
-gating on `Parallelism`.
+whatever the loop said, nor does an indexed fetched source's read, its buffer taken on the runtime's own task
+(`obtain_now`). Rejected: gating on `Parallelism`.
 
 ### D6 `ByteRangeSource` mirrors `object_store` and is dyn-compatible
 `read_range`/`extent`, and `Identity`'s `modified` (D330), mirror `object_store`'s `get_range`/`head`, so a remote
@@ -318,10 +319,10 @@ remember; a counting pre-pass; an `Unscanned` tail to the bound, which each save
 every span consumer.
 
 ### D280 A source's synchronous read is optional, one body with its async read; a fetched source declines
-`blocking_read` hands a reader's own blocking thread a read it makes there: a chunk is read and scanned on one thread. A
-source giving one answers its async reads by running that body on a blocking thread, or inline over a directory's
-decoded `toc.dat`, so the two cannot drift: the plain file; the local compressed file, decoding on the caller's thread
-(D14); a local first pass, its frontier's job on the caller's thread under the pass's lock until it hands over, then the
+`blocking_read` hands a reader's blocking thread a read made there: a chunk is read and scanned on one thread. A source
+giving one answers async reads by that body on a blocking thread, or inline over a directory's decoded `toc.dat`, so the
+two cannot drift: the plain file; the local compressed file, decoding on the caller's thread (D14); a local first pass,
+its frontier on the caller's thread, or its own where it runs ahead, under its lock until it hands over, then the
 indexed source's (D126); an archive's entry. A tar's member has two (D314). Rejected: one on every source, a fetched one
 holding its reader's thread on the network and racing the run's cancellation; a second body beside the async one, free
 to disagree; a first pass declining, a crossing on that source's one reader. Reopens: a reading pricing a fetched
@@ -367,7 +368,7 @@ buffer a parcel long which a reader is billed as a chunk. Rejected: billing that
 copy none needs; chunks past the first read, the parcel viewed by none between two; the cache told which parcels are
 read, a second record of the bill; the parcel's end a method of the source, which each source reading through another
 must pass on and one that does not answers wrong in silence. An `INSERT` run's piece reads by chunks, none crossing its
-limit, its parcel held by its read (D343). Code: `PartitionRead::next_len`, `Reads::end`, `own_reads_to`. Evidence:
+limit, its parcel held by its read (D343). Code: `PartitionRead::next_len`, `Reads::len`, `own_reads_to`. Evidence:
 `own_reads_stay_in_their_parcels`, `tests/parcels_alive.rs`, `zstd-resident`.
 
 ### D10 mmap, `fadvise` and double-buffered readahead are refused
@@ -406,21 +407,21 @@ alone holds. Reopens: a contention figure; a mimalloc-only gate failure no libra
 ### D166 `pgdt` sets mimalloc's purge delay first in `main`, a default the environment overrides
 `alloc::configure` sets `PURGE_DELAY_MS` before a second thread exists, `MIMALLOC_PURGE_DELAY` overriding it; an
 embedder linking mimalloc keeps its own. Why: what a scan frees stays resident until its purge, so the delay bounds it
-for every buffer at once, D165 billing what it keeps; a zero delay pays each purge in system time on every scan, and
-this one buys back most of it. Rejected: mimalloc's default, keeping more; zero; a shorter delay, resolved slower on
-more rows; a longer one, keeping more on the reference run, unless `RETAINED_BOUND`'s grid is re-read; a delay fitted
-under one run's allowance; setting it at compile time (v3's `options.c` has no define, and neither `libmimalloc-sys` nor
-`mimalloc` an option); setting the variable in `main`, read as the process loaded; pricing it in `instructions:u`, blind
-to a purge's `madvise` and faults. Reopens: a figure where another delay's speed outweighs what it keeps. Evidence:
-`purge-delay`, `purge-delay-resident`, `runs/p33.32.1-query-grid-20261118-0341/`.
+for every buffer at once, D165 billing what it keeps; a zero delay pays each purge in system time on scans decoding
+rows, this one buying much of it back. Rejected: mimalloc's default, keeping more; zero; a shorter delay, resolved
+slower on more rows; a longer one, keeping more on the reference run, unless `RETAINED_BOUND`'s grid is re-read; a delay
+fitted under one run's allowance; setting it at compile time (v3's `options.c` has no define, and neither
+`libmimalloc-sys` nor `mimalloc` an option); setting the variable in `main`, read as the process loaded; pricing it in
+`instructions:u`, blind to a purge's `madvise` and faults. Reopens: a figure where another delay's speed outweighs what
+it keeps. Evidence: `purge-delay`, `purge-delay-resident`, `runs/p33.32.1-query-grid-20261118-0341/`.
 
 ### D165 What the allocator keeps of what it frees is one bound the binary states, held beside every arrangement
 What mimalloc keeps under `pgdt`'s purge delay is one bound the binary states (`RETAINED_BOUND`); an embedder states its
 allocator's, or none. It comes off the margin's ceiling, the ledger's room and the floor. It is read off a reader-count
-grid as `MEMORY_UNPOOLED_BOUND` is (D3). Why: the allocator is the binary's (D13); what it keeps moves with the cut,
-not the count. Rejected: a term per reader; the count one run's allowance carves; a library constant; the margin,
-which runs overrun; off the count alone, as a grant, a holding ignored at the floor being an OOM kill (D161); a floor
-term read at a carved floor, a parked one keeping what its readers freed. Reopens: a workload keeping more; a parked
-floor run at the shipped delay, no repartition, two steps under it over a zero delay; P23 re-fitting
-`MEMORY_UNPOOLED_BOUND` and `MEMORY_RESERVE` net of it. Code: `alloc.rs`, `ArrangementRequest::retained`. Evidence:
+grid as `MEMORY_UNPOOLED_BOUND` is (D3). Why: the allocator is the binary's (D13); what it keeps moves with the cut, not
+the count. Rejected: a term per reader; the count one run's allowance carves; a library constant; the margin, which runs
+overrun; off all but the floor, as a grant, a holding ignored there being an OOM kill (D161); a floor term read at a
+carved floor, a parked one keeping what its readers freed. Reopens: a workload keeping more; a parked floor run at the
+shipped delay, no repartition, two steps under it over a zero delay; P23 re-fitting `MEMORY_UNPOOLED_BOUND` and
+`MEMORY_RESERVE` net of it. Code: `alloc.rs`, `ArrangementRequest::retained`. Evidence:
 `runs/p33.34-delay-readers-20261118/`, `runs/p33.7-strict-floor-20261119-0050/`, `arrangement/tests.rs`.
