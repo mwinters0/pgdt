@@ -237,13 +237,16 @@ class Figure:
 #: The paths behind each mechanism a figure can depend on. Declared narrowly
 #: on purpose: a blanket `crates/` would mark every figure stale on
 #: every commit, which is a `--stale` nobody reads. The cost of narrowness is
-#: that a change *outside* these paths that moves a figure goes unannounced —
+#: that a file missing from the mechanism running it moves a figure unannounced —
 #: which is why the doc carries a session stamp as well, so "are these figures
-#: from before or after my change" has a second answer.
+#: from before or after my change" has a second answer. A file in no mechanism at
+#: all is refused: it is in one, or in `UNTIMED` with its reason.
 #: The streams: the mapping pass and the back-fill, `pgdt-mapping`'s, a cold
 #: query's table settled over it and planned, and the replay, a module of one
 #: file a concern, each named, since a declared path is matched by prefix and
 #: `stream.rs` is not a prefix of `stream/`; their tests are not declared.
+#: Beside them, the recorder a mapping pass feeds each row, and the summary a
+#: replay's partitions take their order from.
 STREAM = (
     *(
         f"crates/pgdt-mapping/src/{name}.rs"
@@ -258,8 +261,12 @@ STREAM = (
             "whole_file",
         )
     ),
+    "crates/pgdt-model/src/recorder.rs",
     "crates/pgdt-query/src/dump.rs",
+    "crates/pgdt-query/src/dump/descendants.rs",
+    "crates/pgdt-query/src/dump/hypertables.rs",
     "crates/pgdt-query/src/dump/settle.rs",
+    "crates/pgdt-query/src/summary.rs",
     "crates/pgdt-query/src/stream.rs",
     *(
         f"crates/pgdt-query/src/stream/{name}.rs"
@@ -290,7 +297,10 @@ INTERIOR = (
 SCAN = (
     "crates/pgdt-dump/src/scan.rs",
     "crates/pgdt-dump/src/scan/chunked.rs",
+    "crates/pgdt-dump/src/scan/chunked/line.rs",
     "crates/pgdt-dump/src/scan/chunked/options.rs",
+    "crates/pgdt-dump/src/scan/chunked/streamed.rs",
+    "crates/pgdt-dump/src/scan/measure.rs",
     "crates/pgdt-core/src/copy.rs",
     "crates/pgdt-core/src/identifier.rs",
     "crates/pgdt-dump/src/lex.rs",
@@ -304,46 +314,62 @@ SCAN = (
 #: `cross-file-floor` declare no scanner path but `MAP`'s and are still moved by it.
 #: The read path was undeclared until the buffer pool landed, which made a
 #: change to the largest single term in a warm `parse`'s user time read green
-#: against every table it moved.
+#: against every table it moved. The thread a reader keeps, which every reader
+#: reads and scans a chunk on, and the ledger its draw between them awaits
+#: (`kept`, `ledger`) are here too: a gate takes its figures off these paths one
+#: by one. Their tests are not declared.
 READ = tuple(
     f"crates/pgdt-io/src/{name}.rs"
     for name in (
         "arrangement",
+        "kept",
+        "kept/reader",
+        "ledger",
+        "ledger/floor",
+        "ledger/park",
         "lib",
         "memory",
         "parallelism",
         "parallelism/worker_memory",
         "partition",
         "source",
+        "source/hold",
+        "source/holdings",
+        "source/holdings/division",
+        "source/holdings/dump",
+        "source/holdings/dump/streams",
+        "source/holdings/owned",
+        "source/identity",
         "source/local",
+        "source/local/file",
         "source/origin",
         "source/pool",
+        "source/positioned",
         "source/remote",
+        "source/runs",
         "source/compressed",
         "source/compressed/charge",
         "source/compressed/parcels",
+        "source/compressed/parcels/standing",
+        "source/compressed/parcels/stream",
         "source/compressed/fetched",
         "source/compressed/file",
         "source/compressed/index",
         "source/compressed/xz",
+        "source/compressed/xz/table",
     )
-)
-
-#: The thread a reader keeps, which every reader reads and scans a chunk on,
-#: and the ledger its draw between them awaits on the runtime: `pgdt-io`'s
-#: `kept` and `ledger`. **Outside `READ`**, so a figure declaring `READ`
-#: alone reads green against a change to them; `backfill-reread` declares
-#: them beside it. Their tests are not declared.
-KEPT = tuple(
-    f"crates/pgdt-io/src/{name}.rs"
-    for name in ("kept", "kept/reader", "ledger", "ledger/floor", "ledger/park")
 )
 
 #: An `INSERT` run's read, past the statement end `SCAN` holds: the run's
 #: state in the scanner, and the tuple reader and transcoder writing each
 #: tuple's row, which a figure over a run reads and a `COPY` input never
-#: reaches (`KD9`). Their tests are not declared.
+#: reaches (`KD9`); and the classes each column's bare numbers and bit strings
+#: are assigned by. Their tests are not declared.
 INSERT_RUN = (
+    "crates/pgdt-core/src/bare_number.rs",
+    "crates/pgdt-core/src/bit_string.rs",
+    "crates/pgdt-codec/src/bare_number.rs",
+    "crates/pgdt-codec/src/bit_string.rs",
     "crates/pgdt-dump/src/scan/run.rs",
     *(
         f"crates/pgdt-dump/src/{name}.rs"
@@ -351,13 +377,25 @@ INSERT_RUN = (
     ),
 )
 
+#: The map: its builder, the header and the position each block is held by, the
+#: spans, the file's findings, and TimescaleDB's catalog, which every finished
+#: map is asked for.
 MAP = (
+    "crates/pgdt-core/src/header.rs",
+    "crates/pgdt-core/src/position.rs",
     "crates/pgdt-dump/src/map.rs",
+    "crates/pgdt-dump/src/map/line.rs",
     "crates/pgdt-dump/src/insert/statement.rs",
     "crates/pgdt-dump/src/map/tiling.rs",
     "crates/pgdt-dump/src/map/toc.rs",
+    "crates/pgdt-model/src/diagnostic.rs",
     "crates/pgdt-model/src/span.rs",
     "crates/pgdt-model/src/persisted/span.rs",
+    "crates/pgdt-model/src/timescaledb.rs",
+    *(
+        f"crates/pgdt-model/src/timescaledb/{name}.rs"
+        for name in ("catalog", "findings", "recipe", "recorded", "version")
+    ),
 )
 
 #: The map's own per-block cost is two modules, not one: `map::Builder` hands
@@ -379,13 +417,21 @@ PREDICATE = (
         for name in ("eval", "notes", "resolve", "truths")
     ),
     "crates/pgdt-codec/src/key.rs",
-    "crates/pgdt-codec/src/key/form.rs",
-    "crates/pgdt-codec/src/key/order.rs",
+    *(
+        f"crates/pgdt-codec/src/key/{name}.rs"
+        for name in ("emitted", "equality", "factor", "form", "order", "relate", "runs")
+    ),
     "crates/pgdt-codec/src/value.rs",
     "crates/pgdt-codec/src/value/datetime.rs",
+    "crates/pgdt-codec/src/value/datetime/grammar.rs",
+    "crates/pgdt-codec/src/value/factor.rs",
     "crates/pgdt-codec/src/value/int.rs",
     "crates/pgdt-codec/src/value/json.rs",
+    "crates/pgdt-codec/src/value/json/order.rs",
+    "crates/pgdt-codec/src/value/json/walk.rs",
     "crates/pgdt-codec/src/value/nested/key.rs",
+    "crates/pgdt-codec/src/value/nested/key/field.rs",
+    "crates/pgdt-codec/src/value/nested/key/multirange.rs",
     "crates/pgdt-codec/src/value/network.rs",
     "crates/pgdt-codec/src/value/numeric.rs",
 )
@@ -405,11 +451,14 @@ DECODE = (
     "crates/pgdt-codec/src/value/bool.rs",
     "crates/pgdt-codec/src/value/bytea.rs",
     "crates/pgdt-codec/src/value/datetime.rs",
+    "crates/pgdt-codec/src/value/datetime/grammar.rs",
     "crates/pgdt-codec/src/value/digits.rs",
     "crates/pgdt-codec/src/value/float.rs",
     "crates/pgdt-codec/src/value/geometric.rs",
+    "crates/pgdt-codec/src/value/geometric/walk.rs",
     "crates/pgdt-codec/src/value/int.rs",
     "crates/pgdt-codec/src/value/json.rs",
+    "crates/pgdt-codec/src/value/json/walk.rs",
     "crates/pgdt-codec/src/value/libc.rs",
     "crates/pgdt-codec/src/value/network.rs",
     "crates/pgdt-codec/src/value/numeric.rs",
@@ -424,7 +473,8 @@ CACHE = (
 
 #: The type register, the comparison register its built-in table answers
 #: beside it, the declared type's catalog walk both read, and the input
-#: grammar the comparison register's unordered positions carry.
+#: grammar the comparison register's unordered positions carry, with what a
+#: field is fed to it as.
 PGTYPE = (
     "crates/pgdt-codec/src/pgtype.rs",
     "crates/pgdt-codec/src/declared.rs",
@@ -433,6 +483,8 @@ PGTYPE = (
     "crates/pgdt-codec/src/grammar.rs",
     "crates/pgdt-codec/src/grammar/check.rs",
     "crates/pgdt-codec/src/grammar/input.rs",
+    "crates/pgdt-codec/src/grammar/walk.rs",
+    "crates/pgdt-codec/src/value/source.rs",
 )
 
 #: The unrepresentable count, which every data-level mapping pass takes beside
@@ -480,6 +532,7 @@ PREAMBLE = (
     "crates/pgdt-dump/src/preamble.rs",
     "crates/pgdt-dump/src/ddl.rs",
     "crates/pgdt-dump/src/ddl/column.rs",
+    "crates/pgdt-dump/src/ddl/database.rs",
     "crates/pgdt-dump/src/ddl/metadata.rs",
     "crates/pgdt-dump/src/ddl/refs.rs",
     "crates/pgdt-dump/src/ddl/syntax.rs",
@@ -494,8 +547,9 @@ PREAMBLE = (
 #: `src/` directory rather than `main.rs`: a declared path is matched by
 #: prefix, so naming the one file leaves every other module in that crate as a
 #: staleness edge nobody declared -- and the crate is a module a subcommand,
-#: the rendering in `query.rs`.
-QUERY_CLI = ("crates/pgdt/src/",)
+#: the rendering in `query.rs`. Beside it, the amount `--memory` and
+#: `--chunk-size` are parsed as.
+QUERY_CLI = ("crates/pgdt/src/", "crates/pgdt-core/src/amount.rs")
 
 #: The resident-set instrument every resident figure reads through
 #: (`PEAK_RSS`): a figure running a shape under it declares it, since a change
@@ -582,6 +636,66 @@ STATISTICS = (
 #: the timer, and the census and statistics the untimed builder left in it.
 #: Merged into a figure's own paths with `_declare`, which drops a repeat.
 CACHED_QUERY = (*MAP, *CACHE, *STATISTICS)
+
+#: What a crate's root, or a module like one, holds, which
+#: `test_register.Tree` keeps true of each file given it.
+REEXPORTS = "modules, re-exports, an alias or a constant: nothing a run executes"
+
+#: The production files no figure declares, each path, or directory of them,
+#: with why no figure need declare it. **Every other
+#: production file under `crates/*/src/` is in some figure's `depends`**, which
+#: `test_register.Tree` holds, so a new one is placed in the change that adds
+#: it. That holds a file to *some* figure and never to the right ones, which is
+#: the reviewer's to say.
+UNTIMED: Mapping[str, str] = {
+    **dict.fromkeys(
+        (
+            "crates/pgdt-codec/src/lib.rs",
+            "crates/pgdt-codec/src/nested.rs",
+            "crates/pgdt-core/src/lib.rs",
+            "crates/pgdt-dump/src/lib.rs",
+            "crates/pgdt-mapping/src/lib.rs",
+            "crates/pgdt-model/src/lib.rs",
+            "crates/pgdt-model/src/persisted.rs",
+            "crates/pgdt-query/src/lib.rs",
+        ),
+        REEXPORTS,
+    ),
+    **dict.fromkeys(
+        (
+            "crates/pgdt-core/src/error.rs",
+            "crates/pgdt-core/src/error/archive.rs",
+            "crates/pgdt-core/src/error/memory.rs",
+            "crates/pgdt-core/src/repeated.rs",
+            "crates/pgdt-model/src/insert.rs",
+        ),
+        "what a refused run says, and no figure takes one; an error's size, which every "
+        "`Result` carries, is held by its own test",
+    ),
+    # But for `behind.rs`, `zstd-resident`'s, whose published counts it keeps.
+    # `factor.rs` keeps the factor `long-line-resident` publishes and sizes its
+    # legs' allowance by, and is here all the same.
+    **dict.fromkeys(
+        (
+            "crates/pgdt-core/src/instrument.rs",
+            *(
+                f"crates/pgdt-core/src/instrument/{name}.rs"
+                for name in ("decode", "evaluation", "factor", "lines", "placement", "slots", "statistics")
+            ),
+        ),
+        "what an introspection build says of itself, compiled out of every timed one",
+    ),
+    **dict.fromkeys(
+        (
+            "crates/pgdt-io/src/source/compressed/index/held.rs",
+            "crates/pgdt-io/src/source/pool/census.rs",
+        ),
+        "built for tests alone, under `test-support`",
+    ),
+    "crates/pgdt-fixtures/src/": "the tests' vocabulary, which no binary links",
+    "crates/pgdt-xz-seek-cli/src/": "`xz-seek`'s own command line, which no figure runs",
+    "crates/namespace-init/src/": "what a binary does as a PID namespace's init, once a run and off its work",
+}
 
 
 def _declare(*paths: str) -> tuple[str, ...]:

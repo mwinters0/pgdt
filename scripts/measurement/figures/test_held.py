@@ -13,7 +13,6 @@ from measurement import inputs
 from measurement import parsing
 from measurement import replay
 from measurement import shapes
-from measurement.figures import declaration
 from measurement.figures import held
 from measurement.figures import parallel
 from measurement.figures import register
@@ -48,7 +47,7 @@ class HeldUnitJoin(unittest.TestCase):
     def test_it_declares_the_thread_each_held_line_crosses(self):
         depends = register.SELECTABLE_BY_ID[held.FIGURE].depends
         for path in (
-            *declaration.KEPT,
+            *(f"crates/pgdt-io/src/{name}.rs" for name in ("kept", "kept/reader", "ledger", "ledger/park")),
             "crates/pgdt-dump/src/scan/chunked.rs",
             "crates/pgdt-dump/src/scan/run.rs",
             "crates/pgdt-mapping/src/forward.rs",

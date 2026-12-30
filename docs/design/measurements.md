@@ -844,16 +844,18 @@ changes mark most of the doc stale and the tool still answers correctly. Buying
 per-figure detail by narrowing the declarations trades against the two failures
 that matter: a changed file *no* figure declares is silent here, and one missing
 from a figure that runs it leaves that figure out of a gate over the change,
-which picks figure by figure off the same declarations (`stale.gated`). No check
-sees the second. The
+which picks figure by figure off the same declarations (`stale.gated`). The first
+is refused: every production file is some figure's or is in `UNTIMED` with its
+reason (`declaration.py`, `test_register.Tree`). No check sees the second. The
 same predicate decides whether a sweep was taken against a dirty tree
 (`git_head` in `scripts/measure.py`), so the two answers are consistent by
 construction rather than by anyone keeping them in step. Evidence:
 [`../status/history/2026-08-28.md`](../status/history/2026-08-28.md),
 "`--stale`'s job is binary".
 
-**A declared path is matched by prefix, so moving code out of one silently
-un-declares it.** `QUERY_CLI` is the worked case, and it is now the directory
+**A declared path is matched by prefix, so moving code out of one
+un-declares it**, and the check above asks only that some figure take it back, not
+that the same ones do. `QUERY_CLI` is the worked case, and it is now the directory
 `crates/pgdt/src/` rather than `main.rs`: naming the one file left every other module
 in that crate outside every declaration quoting it, which is a staleness edge
 nobody declared — and the crate is a module a subcommand but `sql`, the rows rendered

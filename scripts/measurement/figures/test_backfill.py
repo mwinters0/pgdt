@@ -9,7 +9,6 @@ from measurement import memory_model
 from measurement import parsing
 from measurement import shapes
 from measurement.figures import backfill
-from measurement.figures import declaration
 from measurement.figures import register
 
 
@@ -36,7 +35,12 @@ class BackfillReread(unittest.TestCase):
 
     def test_it_declares_the_thread_its_re_read_runs_on(self):
         depends = register.SELECTABLE_BY_ID[backfill.FIGURE].depends
-        for path in (*declaration.KEPT, "crates/pgdt-mapping/src/backfill.rs", "crates/pgdt-mapping/src/backfill/run.rs"):
+        for path in (
+            "crates/pgdt-io/src/kept.rs",
+            "crates/pgdt-io/src/kept/reader.rs",
+            "crates/pgdt-mapping/src/backfill.rs",
+            "crates/pgdt-mapping/src/backfill/run.rs",
+        ):
             with self.subTest(path=path):
                 self.assertIn(path, depends)
 

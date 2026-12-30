@@ -7,6 +7,8 @@ import tomllib
 import unittest
 import unittest.mock
 
+import concepts
+
 from measurement import config
 from measurement import count_pair
 from measurement import inputs
@@ -42,8 +44,8 @@ class Register(unittest.TestCase):
             (declaration.STREAM, "crates/pgdt-mapping/src/backfill"),
             (declaration.STREAM, "crates/pgdt-mapping/src/forward"),
             (declaration.STREAM, "crates/pgdt-query/src/stream"),
-            (declaration.KEPT, "crates/pgdt-io/src/kept"),
-            (declaration.KEPT, "crates/pgdt-io/src/ledger"),
+            (declaration.READ, "crates/pgdt-io/src/kept"),
+            (declaration.READ, "crates/pgdt-io/src/ledger"),
             (declaration.NESTED, "crates/pgdt-codec/src/value/nested/input"),
             (declaration.NESTED, "crates/pgdt-codec/src/value/nested/output"),
             (declaration.NESTED, "crates/pgdt-query/src/batch"),
@@ -130,6 +132,55 @@ class Register(unittest.TestCase):
         for spec in inputs.INPUTS.values():
             with self.subTest(input=spec.name):
                 self.assertTrue((config.SCRIPTS / spec.generator).exists())
+
+
+class Tree(unittest.TestCase):
+    """Every production `.rs` under `crates/*/src/`, declared by some figure or in
+    `declaration.UNTIMED` with its reason."""
+
+    files: set[str]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        # Once for the class: it reads every source file.
+        held = concepts.production_files(config.REPO)
+        cls.files = {concepts.located(c, f) for c, files in held.items() if c != concepts.SCRIPTS for f in files}
+
+    def test_every_production_file_is_declared_or_named_untimed(self):
+        # A file in neither is one whose change stales nothing and no gate takes
+        # a figure for.
+        self.assertTrue(self.files)
+        placed = tuple(d for fig in register.EVERY_FIGURE for d in fig.depends) + tuple(declaration.UNTIMED)
+        self.assertEqual(sorted(f for f in self.files if not _within(f, placed)), [])
+
+    def test_no_file_is_both(self):
+        untimed = [f for f in self.files if _within(f, tuple(declaration.UNTIMED))]
+        for fig in register.EVERY_FIGURE:
+            both = [f for f in untimed if _within(f, fig.depends)]
+            with self.subTest(figure=fig.id):
+                self.assertEqual(sorted(both), [])
+
+    def test_every_untimed_path_names_a_production_file(self):
+        for path, why in declaration.UNTIMED.items():
+            with self.subTest(path=path):
+                self.assertTrue(why)
+                if path.endswith("/"):
+                    self.assertTrue(any(f.startswith(path) for f in self.files))
+                else:
+                    self.assertIn(path, self.files)
+
+    def test_a_file_untimed_for_its_re_exports_holds_nothing_else(self):
+        item = re.compile(
+            r"(?:pub(?:\([^)]*\))? )?"
+            r"(?:mod \w+(?:;| \{)|use [^;]+;|type [^;]+;|const [^;({]+;)|\}"
+        )
+        for path, why in declaration.UNTIMED.items():
+            if why != declaration.REEXPORTS:
+                continue
+            text = (config.REPO / path).read_text()
+            text = re.sub(r"^\s*//.*$|^\s*#!?\[.*\]$", "", text, flags=re.M)
+            with self.subTest(path=path):
+                self.assertEqual(item.sub("", text).split(), [])
 
 
 class Untaken(unittest.TestCase):

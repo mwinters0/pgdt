@@ -254,7 +254,9 @@ FRAME_READ = (
 )
 
 #: The read path a `parse` of an archive adds: its contents, the block source
-#: each table's data is reached by, and an entry's stream.
+#: each table's data is reached by, an entry's stream and first pass, and what
+#: its reader is charged. A directory's and a tar's are here with the custom
+#: archive's, the one format a figure reads.
 ARCHIVE_READ = (
     "crates/pgdt-dump/src/archive.rs",
     "crates/pgdt-dump/src/archive/",
@@ -262,7 +264,14 @@ ARCHIVE_READ = (
     "crates/pgdt-dump/src/block_source/",
     "crates/pgdt-io/src/source/entry.rs",
     "crates/pgdt-io/src/source/entry/",
+    "crates/pgdt-io/src/source/directory.rs",
+    "crates/pgdt-io/src/source/directory/",
+    "crates/pgdt-io/src/source/tar.rs",
+    "crates/pgdt-io/src/source/tar/",
+    "crates/pgdt-io/src/source/holdings/dump/charge.rs",
+    "crates/pgdt-io/src/source/compressed/entry.rs",
     "crates/pgdt-io/src/source/compressed/stream.rs",
+    "crates/pgdt-model/src/archive.rs",
     "crates/pgdt-mapping/src/forward.rs",
 )
 
@@ -1430,7 +1439,6 @@ FIGURES: list[declaration.Figure] = [
             *declaration.INSERT_RUN,
             *declaration.MAP,
             *declaration.READ,
-            *declaration.KEPT,
             *declaration.CACHE,
             *declaration.STATISTICS,
             *declaration.UNREPRESENTABLE,
@@ -1463,7 +1471,6 @@ FIGURES: list[declaration.Figure] = [
             *declaration.INSERT_RUN,
             *declaration.MAP,
             *declaration.READ,
-            *declaration.KEPT,
             *declaration.INTERIOR,
             *declaration.QUERY_CLI,
             "crates/pgdt-mapping/src/interior/width.rs",
@@ -1553,7 +1560,6 @@ FIGURES: list[declaration.Figure] = [
             *declaration.SCAN,
             *declaration.MAP,
             *declaration.READ,
-            *declaration.KEPT,
             *GZIP_READ,
             *FRAME_READ,
             "crates/pgdt-dump/src/cache.rs",

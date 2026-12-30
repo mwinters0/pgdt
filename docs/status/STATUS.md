@@ -214,4 +214,11 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-Nothing is open.
+- **`pgdt-core`'s `instrument/factor.rs` is named untimed, though `long-line-resident` reads it.** `M471`'s review put
+  all eight undeclared `instrument` files there, and they are, as compiled out of every timed build. This one keeps the
+  planned factor that figure's untimed leg reports (`scripts/measurement/figures/long_line.py`, `long_line_factors`),
+  which the figure publishes, sizes every leg's allowance by and subtracts its residuals against;
+  `purge-delay-resident` sizes its legs by it too. A change to it alone stales neither. `zstd-resident` declares
+  `instrument/behind.rs` for the same reason. The other seven report nothing a figure reads. *Recommended:* declare it
+  on those two and take it out of `declaration.UNTIMED`. *What it changes:* `--stale` and a gate over a later change;
+  51.13 takes both figures either way.
