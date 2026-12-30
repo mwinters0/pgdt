@@ -214,4 +214,13 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-*(None open.)*
+- **45 modules split from a declared one are in no figure's declaration, and `M466` left them so.** It declared the
+  twelve its row names. The rest, listed in [2026-12-30](history/2026-12-30.md), "`M466` landed: twelve modules declared,
+  and those still in no figure", include the scanner's held line and its loop on a kept thread, the owner every read goes
+  through, and the codec's walks: a change to one alone stales no figure, and no gate takes a figure for it.
+  [`../design/measurements.md`](../design/measurements.md), "The apparatus", says a split widens
+  the declaration in the same change, while `scripts/measurement/figures/declaration.py` keeps declarations narrow on
+  purpose and does not say which of these it means to leave out. *Recommended:* an out-of-band row declaring each under
+  the mechanism its parent is in, but for those a figure's shapes never run, named with that reason, and the test over
+  `backfill`, `ledger` and `batch` widened to every declared module. *What it changes:* `--stale` and a gate over a later
+  change; it can wait for 51.13, whose range already reaches every figure that times `pgdt`.

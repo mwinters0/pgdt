@@ -1244,7 +1244,6 @@ FIGURES: list[declaration.Figure] = [
             *declaration.UNREPRESENTABLE,
             *declaration.QUERY_CLI,
             *declaration.INTERIOR,
-            "crates/pgdt-mapping/src/backfill/run.rs",
             "crates/pgdt-mapping/src/open.rs",
             "scripts/generate_gzip_input.py",
             "scripts/generate_repeated_rows.py",
@@ -1437,7 +1436,6 @@ FIGURES: list[declaration.Figure] = [
             *declaration.UNREPRESENTABLE,
             *declaration.INTERIOR,
             *declaration.QUERY_CLI,
-            "crates/pgdt-mapping/src/backfill/run.rs",
             "crates/pgdt-mapping/src/open.rs",
             "crates/pgdt-mapping/src/interior/width.rs",
             "crates/pgdt-io/src/cores.rs",
@@ -1526,7 +1524,6 @@ FIGURES: list[declaration.Figure] = [
             *declaration.UNREPRESENTABLE,
             *declaration.QUERY_CLI,
             *declaration.INTERIOR,
-            "crates/pgdt-mapping/src/backfill/run.rs",
             "crates/pgdt-mapping/src/open.rs",
             # The cold query's count, on the introspection build.
             "crates/pgdt-core/src/instrument/behind.rs",

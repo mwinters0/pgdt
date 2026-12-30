@@ -240,14 +240,23 @@ class Figure:
 #: that a change *outside* these paths that moves a figure goes unannounced —
 #: which is why the doc carries a session stamp as well, so "are these figures
 #: from before or after my change" has a second answer.
-#: The streams: the mapping pass, `pgdt-mapping`'s, a cold query's table
-#: settled over it and planned, and the replay, a module of one file a
-#: concern, each named, since a declared path is matched by prefix and
+#: The streams: the mapping pass and the back-fill, `pgdt-mapping`'s, a cold
+#: query's table settled over it and planned, and the replay, a module of one
+#: file a concern, each named, since a declared path is matched by prefix and
 #: `stream.rs` is not a prefix of `stream/`; their tests are not declared.
 STREAM = (
     *(
         f"crates/pgdt-mapping/src/{name}.rs"
-        for name in ("backfill", "context", "forward", "forward/save", "whole_file")
+        for name in (
+            "backfill",
+            "backfill/places",
+            "backfill/run",
+            "backfill/unread",
+            "context",
+            "forward",
+            "forward/save",
+            "whole_file",
+        )
     ),
     "crates/pgdt-query/src/dump.rs",
     "crates/pgdt-query/src/dump/settle.rs",
@@ -324,9 +333,10 @@ READ = tuple(
 #: and the ledger its draw between them awaits on the runtime: `pgdt-io`'s
 #: `kept` and `ledger`. **Outside `READ`**, so a figure declaring `READ`
 #: alone reads green against a change to them; `backfill-reread` declares
-#: them beside it. Their tests are not declared, nor yet is `ledger/floor`.
+#: them beside it. Their tests are not declared.
 KEPT = tuple(
-    f"crates/pgdt-io/src/{name}.rs" for name in ("kept", "kept/reader", "ledger", "ledger/park")
+    f"crates/pgdt-io/src/{name}.rs"
+    for name in ("kept", "kept/reader", "ledger", "ledger/floor", "ledger/park")
 )
 
 #: An `INSERT` run's read, past the statement end `SCAN` holds: the run's
@@ -436,15 +446,33 @@ UNREPRESENTABLE = (
 
 #: The nested literal codec, and the batch it is built into and read back
 #: from: what a query asks for, the batcher, its column builders and retained
-#: chunks, and the render back to text; their tests are not declared, nor yet
-#: are `output/walk`, `input/`'s files, `batch/bytea` and `builder/factor`.
+#: chunks, and the render back to text; their tests are not declared.
 NESTED = (
     "crates/pgdt-codec/src/value/nested.rs",
-    "crates/pgdt-codec/src/value/nested/output.rs",
-    "crates/pgdt-codec/src/value/nested/input.rs",
+    *(
+        f"crates/pgdt-codec/src/value/nested/{name}.rs"
+        for name in (
+            "output",
+            "output/walk",
+            "input",
+            "input/array",
+            "input/int2vector",
+            "input/quoted",
+            "input/range",
+            "input/record",
+        )
+    ),
     *(
         f"crates/pgdt-query/src/{name}.rs"
-        for name in ("batch", "batch/builder", "batch/chunks", "options", "render")
+        for name in (
+            "batch",
+            "batch/builder",
+            "batch/builder/factor",
+            "batch/bytea",
+            "batch/chunks",
+            "options",
+            "render",
+        )
     ),
 )
 

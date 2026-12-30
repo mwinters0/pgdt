@@ -34,6 +34,36 @@ class Register(unittest.TestCase):
                 with self.subTest(figure=fig.id, dep=dep):
                     self.assertTrue((config.REPO / dep).exists(), dep)
 
+    def test_a_mechanism_declares_each_module_beneath_one_it_names(self):
+        # A declared path is matched by prefix and `ledger.rs` is not one of
+        # `ledger/`, so a module split out of a declared one is in no figure's
+        # range until it is named, and a change to it stales nothing.
+        beneath = (
+            (declaration.STREAM, "crates/pgdt-mapping/src/backfill"),
+            (declaration.STREAM, "crates/pgdt-mapping/src/forward"),
+            (declaration.STREAM, "crates/pgdt-query/src/stream"),
+            (declaration.KEPT, "crates/pgdt-io/src/kept"),
+            (declaration.KEPT, "crates/pgdt-io/src/ledger"),
+            (declaration.NESTED, "crates/pgdt-codec/src/value/nested/input"),
+            (declaration.NESTED, "crates/pgdt-codec/src/value/nested/output"),
+            (declaration.NESTED, "crates/pgdt-query/src/batch"),
+        )
+        for declared, module in beneath:
+            names = self._modules_beneath(module)
+            self.assertTrue(names, module)
+            for path in (f"{module}.rs", *names):
+                with self.subTest(module=module, path=path):
+                    self.assertIn(path, declared)
+
+    def _modules_beneath(self, module: str) -> list[str]:
+        """Every file `module` declares at any depth, but one under `#[cfg(test)]`."""
+        text = (config.REPO / f"{module}.rs").read_text()
+        found = []
+        for test, name in re.findall(r"^(#\[cfg\(test\)\]\n)?(?:pub(?:\([^)]*\))? )?mod (\w+);", text, re.M):
+            if not test:
+                found += [f"{module}/{name}.rs", *self._modules_beneath(f"{module}/{name}")]
+        return found
+
     def test_every_figure_reading_a_run_declares_the_runs_read(self):
         # An `INSERT` run's input reaches the run's state and the tuple reader,
         # which no `COPY` input does (`KD9`), so a figure reading one is moved
