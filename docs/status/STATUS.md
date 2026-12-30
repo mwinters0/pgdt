@@ -168,13 +168,16 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
   are gathered or checked, a reader seated as a parcel is ready for it. By default a directory of short `.gz` files, and a
   custom archive of short tables, are no slower than before it, past their reps' ranges. What a default parse keeps of
   statistics is read before and after at 1 GiB, over an lz4 dump and a custom archive, and what is lost is said, in the
-  manual too, with the smaller `--jobs` that buys it back.
+  manual too, with the smaller `--jobs` that buys it back. The codecs' counts of decodes begun behind the frontier are
+  run by hand under `introspect`, by the command in `crates/pgdt-core/src/instrument/behind.rs`, unless `M478` has
+  landed.
 - [ ] **51.10.3** A run its budget alone keeps from running ahead says `bound_by="budget"`, and seats what it asked for
   when given the `would_hold_bytes` it was told; the manual's account with it, of `bound_by=` and of the count a first
   pass cuts, which name the source for such a run.
 - [ ] **51.11** A fetched compressed dump shared under a stated count, its pass billed once (`KD235`); and an `INSERT`
   run's piece over one holding the parcel it is in from one chunk to the next, or why it is left to decode and download
-  some again said (`KD270`).
+  some again said (`KD270`). The decodes begun behind the frontier are counted by hand as 51.10.2's are, unless `M478`
+  has landed.
 - [ ] **51.12** `first-parse-readers` re-taken, one build: the archive's trigger read.
 - [ ] **51.13** The phase's sitting, and its reading; `measurements.md`'s prose of a first pass's bill and heaptrack's
   account of it with the tables they stand under ([what is stale](history/2026-12-30.md), "`measurements.md`'s prose").
@@ -214,11 +217,4 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **`pgdt-core`'s `instrument/factor.rs` is named untimed, though `long-line-resident` reads it.** `M471`'s review put
-  all eight undeclared `instrument` files there, and they are, as compiled out of every timed build. This one keeps the
-  planned factor that figure's untimed leg reports (`scripts/measurement/figures/long_line.py`, `long_line_factors`),
-  which the figure publishes, sizes every leg's allowance by and subtracts its residuals against;
-  `purge-delay-resident` sizes its legs by it too. A change to it alone stales neither. `zstd-resident` declares
-  `instrument/behind.rs` for the same reason. The other seven report nothing a figure reads. *Recommended:* declare it
-  on those two and take it out of `declaration.UNTIMED`. *What it changes:* `--stale` and a gate over a later change;
-  51.13 takes both figures either way.
+Nothing is open.
