@@ -413,8 +413,9 @@ async fn a_files_charge_is_the_same_at_any_share() {
     }
 }
 
-/// **A zstd dump of large windows is charged parcels of the shipped
-/// spacing**: its checkpoints twelve windows apart, its parcels at the
+/// **A zstd dump whose window spaces its checkpoints past its parcels is
+/// charged parcels of the shipped spacing**: a window of half that spacing is
+/// stated, its checkpoints twelve of it apart, its parcels at the
 /// spacing between them, the slot a reader decodes into is a parcel, and the
 /// file reads back.
 #[tokio::test]

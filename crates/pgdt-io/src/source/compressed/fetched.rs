@@ -41,8 +41,8 @@ use crate::source::positioned::Positioned;
 ///
 /// **Two arms, and the budget picks between them.**
 ///
-/// - Where the stated budget holds a decoded parcel, a read is served as the
-///   local source's is: decode the parcel into a pooled slot, retain it, slice
+/// - Where the stated budget holds what one reader of whole parcels costs, a read
+///   is served as the local source's is: decode the parcel into a pooled slot, retain it, slice
 ///   the answer out of it.
 /// - Where it does not, the pallet is read **in pieces** through a live handle
 ///   — skipped forward to the first wanted byte, filling the caller's buffer

@@ -135,8 +135,8 @@ pub(crate) struct ParcelCache {
     pub(super) retention: Mutex<Retention>,
     /// The readers of the dump, none where no run is reading it.
     seats: Arc<Seats>,
-    /// Whether a first pass files parcels ahead of its readers, whose parcels
-    /// the pool is then as many slots deeper by ([`ParcelCache::depth`]).
+    /// Whether a first pass files parcels ahead of its readers, which the pool is
+    /// then deep enough to keep ([`ParcelCache::depth`]).
     filing: AtomicBool,
 }
 
@@ -201,9 +201,11 @@ pub(super) struct Held<T> {
     /// line longer than a read claims it twice, and sets it early: a parcel
     /// then dropped too soon is decoded again.
     taken: bool,
-    /// **Whether a first pass filed it and no read has come for it**: decoded
-    /// ahead of whoever will read it, it is wanted wherever in its pallet it lies
-    /// (`docs/design/decisions.md`, "D342").
+    /// **Whether a read is still to come for it**: a first pass filed it ahead of
+    /// whoever will read it and none has, or the fold of a stream cut at every
+    /// parcel ended short of it ([`ParcelCache::folded`]), and none has since. It
+    /// is wanted wherever in its pallet it lies (`docs/design/decisions.md`,
+    /// "D342").
     pub(super) unread: bool,
 }
 
@@ -212,13 +214,13 @@ impl Retention {
     /// (`docs/design/decisions.md`, "D342"):
     ///
     /// 1. by use, one nobody is still to come to — behind the parcel its
-    ///    stream's fold has come to, or of a stream no fold reads, and no parcel
-    ///    a first pass filed that is still unread ([`Held::unread`]);
+    ///    stream's fold has come to, unread or not, or of a stream no fold reads
+    ///    and not unread ([`Held::unread`]);
     /// 2. by use, one ahead that nobody wants: inside a pallet, which a piece has
     ///    gone by, or the first of several in its pallet that its own piece and
     ///    the last line of the piece before have both come for ([`Held::taken`])
     ///    and nobody views;
-    /// 3. any other pallet's first and any parcel filed and unread, the furthest
+    /// 3. any other pallet's first and any other parcel unread, the furthest
     ///    first.
     ///
     /// **A pallet's only parcel is kept though both have come for it**: where
@@ -623,7 +625,8 @@ impl ParcelCache {
     ///
     /// **One ending over a stream cut at every parcel leaves those from where it
     /// ended on unread**, whatever its pieces read of them: what follows the block
-    /// reads them again, and the pass files no more until it has.
+    /// reads them again, and until it has they count against how many the pass
+    /// may file ahead ([`ParcelCache::has_room_for`]).
     pub(super) fn folded(&self, stream: impl Into<Stream>, through: Option<u64>) {
         let stream = stream.into();
         let mut retention = self.retention();
@@ -853,8 +856,8 @@ impl DecodeBudget {
     /// states bound the dump's sources together rather than each of its pools;
     /// the runs' readers less those parked are the parcel pool's depth past
     /// [`POOL_DEPTH`], one retained parcel per concurrent reader. A run ending
-    /// or a reader parking drops at once the least-recently-used retained
-    /// parcels over what the readers still reading keep
+    /// or a reader parking drops at once the retained parcels over what the
+    /// readers still reading keep, in a drain's order
     /// ([`ParcelCache::give_back`]) and the decoders standing past them
     /// ([`Standing::trim`]); a reader resuming puts the depth back, and the
     /// list regrows as decodes land.
@@ -865,7 +868,7 @@ impl DecodeBudget {
     /// — the budget is honoured rather than exceeded by a slot the pool floors
     /// at one.
     ///
-    /// **A park moves only the pools**: the runs' budgets are untouched, so
+    /// **A park moves only the pools and the decoders standing**: the runs' budgets are untouched, so
     /// which arm a read takes
     /// ([`StreamCharge::parcel_path`](super::charge::StreamCharge::parcel_path))
     /// and how a range is cut are what they were, a parked reader resuming into

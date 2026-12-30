@@ -5,7 +5,8 @@
 //! The layout is RFC 8878, §5, read as `ZSTD_loadDEntropy` reads it: the
 //! magic and an ID, the Huffman tree description, the offsets', match
 //! lengths' and literal lengths' FSE descriptions in that order, the three
-//! repeat offsets, and the content the first block's matches may reach into.
+//! repeat offsets, and the content matches may reach into: the window before the
+//! checkpoint.
 
 use crate::entropy::{Entropy, Kind, LITERAL_LENGTHS, MATCH_LENGTHS, OFFSETS, Table};
 use crate::error::{Error, Result};
@@ -48,8 +49,8 @@ pub(crate) fn build(entropy: &Entropy, history: &[u8], window: u64) -> Result<Ve
     // Deficiency register: `deficiency: KD232` — libzstd bounds a match by its
     // buffer and dictionary, not by the frame's declared window (a frame
     // declaring 1 KiB with a match 2000 back decodes whole), and the walker
-    // records the offset it leaves, so a checkpoint after such a match is
-    // placed and its resume refused here, a cache whose last checkpoint it is
+    // records the offset it leaves, so a checkpoint after such a match, its offset
+    // still one of the three, is placed and its resume refused here, a cache whose last checkpoint it is
     // read as another file's. **(c) unowned**; promoted by such a frame from a
     // real writer.
     for offset in entropy.repeat_offsets {

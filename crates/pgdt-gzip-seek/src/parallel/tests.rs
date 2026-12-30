@@ -603,7 +603,7 @@ fn a_continuation_is_handed_out_within_its_bound() {
 /// is handed out, one is handed out at the member's start and at most one
 /// more past each block start the frontier crosses, the frontier decoding
 /// the rest as the serial pass does. A level-6 file run so is speculated on
-/// at nearly every reach.
+/// at far more reaches than that.
 #[test]
 fn a_member_ending_no_block_is_speculated_on_until_one_finds_nothing() {
     let reach = NonZeroU64::new(16 * 1024).unwrap();

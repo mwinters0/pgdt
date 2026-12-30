@@ -34,7 +34,8 @@ pub fn block_source(
         EntryData::At(start) => Ok(entry_source(file, archive, name, start)?.source()),
         // A block a pass has read is the last of these alone, where a later
         // parse found the file to end ahead of it.
-        // deficiency: KD246 — an entry whose chunk lengths are damaged reads as
+        // deficiency: KD246 — an entry whose damaged chunk length carries the
+        // walk past the file's end reads as
         // one the file ends inside, and `mark_cut` marks every later entry cut
         // with it, those a query has read among them, whose rows it then
         // refuses though they read. Only an archive stating its places has a
@@ -217,8 +218,8 @@ pub(crate) async fn announce_entry_charge(file: &OwnedSource, index: &DumpIndex)
 }
 
 /// Each entry of rows under `codec` and how many bytes its file is stored in,
-/// in the directory archive `file` reads: a `stat` each, none that fails among
-/// them.
+/// in the directory archive `file` reads: a `stat` for each name a file could
+/// have, one not found left out, and none answered where any fails otherwise.
 async fn stored(
     file: &OwnedSource,
     archive: &Archive,

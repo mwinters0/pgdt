@@ -59,7 +59,8 @@
 //! named no position at all would leave a caller who has already been handed
 //! bytes with no way to place it. [`Error::BackendUnavailable`] and
 //! [`Error::BufferTooSmall`] satisfy the first clause, the backend resolved in
-//! the constructor and the buffer measured before the block header, and **each
+//! the constructor and the buffer measured before the block header, or an empty
+//! one refused before the call given it reads, and **each
 //! is held to it by a test that drives its entry point over a source answering
 //! nothing**, so a check moved below a read is a failure rather than a silent
 //! demotion: `tests/taxonomy.rs` for the backend, `src/task.rs`'s short-buffer
@@ -70,7 +71,7 @@
 //!
 //! **This partition is the crate's, not `liblzma`'s**, and agreement with the
 //! reference decoder is not what decides it: `liblzma` answers `LZMA_DATA_ERROR`
-//! for a reserved filter id where this crate answers
+//! for a filter id of 2^62 or more where this crate answers
 //! [`Error::UnsupportedFilter`], and [`Error::UnsupportedCheck`] is a case `xz`
 //! cannot produce at all. What the differential harness holds this crate to is
 //! the *bytes* a read returns, not the reference implementation's choice of
@@ -104,7 +105,7 @@ pub enum Error {
     /// The file claims to be `.xz` and ends before its structure does.
     ///
     /// Raised where the bytes ran out — a source read or a walk supply ending
-    /// short of what was asked — and, for a stream with no end where one must
+    /// short of what was asked, or a file size no multiple of four — and, for a stream with no end where one must
     /// be, only at the tail-most stream. The same missing end found below a
     /// boundary the walk already derived is [`Error::IndexInconsistent`] — see
     /// `src/walk.rs`, "Only the tail of a file can be cut".
@@ -177,12 +178,15 @@ pub enum Error {
         limit: u64,
     },
 
-    /// The caller's byte source failed.
+    /// The caller's byte source failed, or the machine did: a decoder of a bulk
+    /// read's pool panicked over a block, or a block's compressed extent does not
+    /// fit in memory.
     ///
     /// A failure of the caller's own byte source is not the file's fault and is
     /// never reported as corruption.
     Io {
-        /// The offset the failing read was addressed at.
+        /// The offset the failing read was addressed at, the block's start where
+        /// none was, and 0 where the source's size was asked.
         compressed_offset: u64,
         /// The source's error, carried losslessly — `io::Error::other` is how an
         /// HTTP or object-store failure reaches here intact.
@@ -215,9 +219,9 @@ pub enum Error {
         check_id: u8,
     },
 
-    /// A block payload did not decode to a complete block: the block's declared
-    /// uncompressed size did not arrive, under either backend
-    /// (`docs/design/decisions.md`, "D245").
+    /// A block payload did not decode to a complete block: the decoder refused
+    /// it, or it was spent with no end reported (`docs/design/decisions.md`,
+    /// "D245").
     ///
     /// `uncompressed_range` is the **whole block's**: everything after the
     /// damage is unrecoverable and everything before it unverifiable.
@@ -228,30 +232,31 @@ pub enum Error {
     /// built, so the bytes the chain came from are known good, and a
     /// mis-mapping fails over the whole fixture corpus rather than at one file.
     BlockDataError {
-        /// `block header offset + header size + input consumed`, always inside
-        /// the payload. Under `liblzma` that is the byte the decoder stopped
-        /// at; `xz4rust` discards a failed call's progress, so under it this
-        /// is the first byte of the chunk the decode failed in.
+        /// `block header offset + header size + input consumed`, inside the
+        /// payload, or its end where it was spent. Under `liblzma` that is the
+        /// byte the decoder stopped at; `xz4rust` discards a failed call's
+        /// progress, so under it this is the failing decoder call's first byte.
         compressed_offset: u64,
         /// The whole block's uncompressed range.
         uncompressed_range: Range<u64>,
     },
 
     /// The buffer handed to [`BlockTask::decode_into`](crate::BlockTask::decode_into)
-    /// is smaller than the block it was asked to hold.
+    /// is smaller than the block it was asked to hold, or one handed to a
+    /// [`BlockRead`](crate::BlockRead) is empty.
     ///
-    /// That path fills the caller's buffer with a whole block's output or
+    /// The first path fills the caller's buffer with a whole block's output or
     /// nothing at all (`docs/design/decisions.md`, "D250"). The seek table
     /// already knows the exact length, and [`BlockTask::uncompressed_len`](crate::BlockTask::uncompressed_len)
     /// hands it over, so this is a caller who did not ask.
     ///
     /// It is about the call rather than about the file — the file is fine, and
-    /// nothing in it has been read — so
+    /// the call read nothing of it — so
     /// [`Error::compressed_offset`] is `None`, the same side of the line
     /// [`Error::BackendUnavailable`] falls on.
     BufferTooSmall {
-        /// The block's uncompressed size, in bytes, which is what the buffer
-        /// must be at least.
+        /// What the buffer must be at least, in bytes: the block's uncompressed
+        /// size, or one for a [`BlockRead`](crate::BlockRead).
         required: u64,
         /// The buffer the caller offered, in bytes.
         given: u64,
@@ -311,7 +316,7 @@ impl Error {
     /// not a match the caller writes. A variant about the build or the caller's
     /// own call returns `None` — [`Error::BackendUnavailable`],
     /// [`Error::BufferTooSmall`] and [`Error::OffsetPastBlockEnd`], the first
-    /// two raised before a byte of the file is read and the third naming its
+    /// two raised before their call reads a byte of the file and the third naming its
     /// position in the uncompressed space instead, which is the rule the module
     /// docs state for admitting a fourth.
     ///

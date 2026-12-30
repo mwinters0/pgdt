@@ -39,7 +39,8 @@ pub(crate) struct Shared<C: PassCodec> {
     /// What the pass calls what it reads.
     pub(super) named: Named,
     /// The codec's decodes and the index as far as they have got, locked for
-    /// a pulled read whole, its hand-over included, a fetched read's decode
+    /// what a pulled read decodes for itself, its hand-over included, each parcel
+    /// filed ahead, a fetched read's decode
     /// steps and hand-over, a floor heard, the decode behind left as a run's reads
     /// complete, or a snapshot, never across an `await`.
     pub(super) inner: Arc<Mutex<Pass<C>>>,
@@ -48,7 +49,8 @@ pub(crate) struct Shared<C: PassCodec> {
     #[cfg(any(feature = "http", test))]
     pub(super) turn: tokio::sync::Mutex<()>,
     /// The decode budget its owner holds, whose chunk pool a read is answered
-    /// in; its parcels and decoders are the indexed source's to use.
+    /// in, and whose parcel cache a pass running ahead files into; its decoders
+    /// are the indexed source's to use.
     pub(super) budget: Arc<DecodeBudget>,
     /// The owner it is built over, which the indexed source is built over too.
     pub(super) holdings: Holdings,

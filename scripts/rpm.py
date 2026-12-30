@@ -14,13 +14,15 @@ both; `build` makes the RPM from that file with no network, as `mock` and a
 build service do, so a crate or a tool the source RPM lacks fails here first.
 
 **A published release is what is built**, the spec's `Version`, never the
-tree: the spec's source is a tag's. The tree gives the spec alone, so an edit
-to it is tried by building again.
+tree: the spec's source is a tag's. The tree gives the spec, and the dump the
+smoke run reads with the answer it expects, so an edit to the spec is tried by
+building again.
 
 **The build is this machine's architecture's**, Fedora's `rpmbuild` crossing to
 none. x86-64's is the one that has been run.
 
-**One physical core is left to the host** where the runtime can leave it
+**One physical core is left to the host** by each step but the smoke run,
+where the runtime can leave it
 (`release.RESERVE_CORES`). Unlike `release.py`'s, a run on a runtime that
 cannot is not refused: whoever builds an RPM has not set this machine up for
 our work.
@@ -79,8 +81,8 @@ VERSION_RE = re.compile(r"^Version:\s+(\S+)$", re.MULTILINE)
 FEDORA_RE = re.compile(r"^\d+$")
 
 #: The source RPM, made of the spec at `/spec` into the state at `/state`.
-#: The vendored archive is one byte string for one `Cargo.lock`: sorted, owned
-#: by root, under one time.
+#: The vendored archive's entries are sorted, owned by root and under one time,
+#: whichever machine makes it.
 SRPM_SCRIPT = r"""
 spectool --get-files --directory /state/SOURCES /spec/pgdt.spec
 work=$(mktemp -d)
@@ -93,7 +95,7 @@ rpmbuild -bs --define '_topdir /state' --define '_sourcedir /state/SOURCES' /spe
 """
 
 #: The RPM installed as a user installs one, then run as an unprivileged user
-#: on a committed dump: by `chroot`, the one tool a bare Fedora has for it.
+#: on a committed dump: by `chroot`, which a bare Fedora has.
 SMOKE_SCRIPT = r"""
 dnf -y install /rpms/pgdt-"$VERSION"-*.rpm >&2
 rpm --verify pgdt >&2

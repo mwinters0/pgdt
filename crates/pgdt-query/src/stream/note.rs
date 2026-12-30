@@ -21,11 +21,11 @@ pub struct PlanNote {
     /// names none that is inert here without re-deriving either
     /// ([`PlanLever`]).
     ///
-    /// **A subset of what the sentence names, never more**: the message
-    /// offers a lever wherever it can apply and says where it cannot, as
-    /// [`PlanNoteKind::ParallelismBudgetLimited`]'s does of the budget on a
-    /// source recommending no per-reader cost, while this lists only the ones
-    /// that apply.
+    /// **A subset of what the sentence names, never more**: the message leaves
+    /// out a read chunk that would change nothing, but names the budget wherever
+    /// a larger one would, as [`PlanNoteKind::ParallelismBudgetLimited`]'s does
+    /// where no allowance raises it, on a source recommending no per-reader cost,
+    /// while this lists only the ones that apply.
     pub levers: Vec<PlanLever>,
 }
 
@@ -104,8 +104,8 @@ pub enum PlanNoteKind {
     /// a mutex, and every **backward** read decodes forward from its pallet's
     /// start (`docs/design/decisions.md`, "D15").
     /// Never a reason to refuse the query, though the forward mapping pass
-    /// pays too: a declined source advises a single partition and so reads
-    /// serially whatever `--jobs` says.
+    /// pays too: a declined source advises a single partition of each block, so
+    /// none is split whatever `--jobs` says.
     ///
     /// `codec` names the container (`pgdt_io::CompressionIndex::codec`), whose
     /// words the sentence speaks for `.xz` and gzip (`container_words`); `largest_parcel` is the file's
@@ -128,7 +128,8 @@ pub enum PlanNoteKind {
     /// a gzip, lz4 or zstd file whose first pass is still under way, building
     /// the index as it reads — so it is read **with one reader**, one forward
     /// pass, whatever `--jobs` says, until a read reaches the file's end,
-    /// however many workers inflate ahead of a gzip pass; from then on the
+    /// however many workers inflate ahead of a gzip pass, but where another run's
+    /// pass over the same dump runs ahead and has filed places to cut at; from then on the
     /// index it built cuts its reads at checkpoints, as does every later run
     /// over the cache a save of it writes.
     ///
@@ -203,8 +204,9 @@ pub enum PlanNoteKind {
     BatchSpanNarrowed { stated_bytes: u64, planned_bytes: u64, workers: usize, memory_bytes: u64 },
     /// The row-group statistics a mapping pass stored proved that
     /// `skipped_groups` of the `groups` listed by the blocks carrying them
-    /// hold no row the filter keeps, so their `skipped_bytes` of rows are
-    /// never parsed — read at most as the tail of a kept run's last chunk —
+    /// hold no row the filter keeps, so none of their `skipped_bytes` of rows is
+    /// answered with — those beside a kept run read in its first or last chunk, an
+    /// `INSERT` run's back to the checkpoint it is entered at —
     /// out of the `bytes` of rows every matched block holds
     /// (`crate::options::QueryOptions::use_statistics`). Stated wherever a
     /// block's statistics were consulted, a skip of nothing included; never
@@ -605,9 +607,9 @@ impl Finding for PlanNote {
 }
 
 /// How a sentence names a compressed source of `codec`
-/// (`pgdt_io::CompressionIndex::codec`), and what it calls the pallet a reader
-/// decodes whole: an `.xz` file's block, the span between two of a gzip
-/// file's checkpoints.
+/// (`pgdt_io::CompressionIndex::codec`), what it calls the pallet a reader seeks
+/// by, and what it calls the parcel one decodes whole: of an `.xz` file, its
+/// block for both.
 fn container_words(codec: &str) -> (&'static str, &'static str, &'static str) {
     match codec {
         "gzip" => ("gzip source", "pallet", "parcel"),

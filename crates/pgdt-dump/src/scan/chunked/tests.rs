@@ -292,8 +292,7 @@ fn skip_to_reads_on_from_a_line_past_the_carry() {
 }
 
 /// **A chunk let go keeps nothing of the read it was cut from alive**, at a
-/// block's header and at a run's first line, where the rest of that read is
-/// kept as the next chunk, and `skip_to` reads on from there.
+/// block's header and at a run's first line, and `skip_to` reads on from there.
 #[test]
 fn a_chunk_let_go_is_viewed_by_nothing() {
     let run = b"SET x = 1;\nINSERT INTO public.t VALUES (1, 'a');\n\nSELECT 1;\n".to_vec();
@@ -445,7 +444,7 @@ fn a_carry_takes_only_the_prefix_that_completes_its_line() {
 
 /// The degenerate case: a chunk with no newline in it joins the carry
 /// whole, which is the growth `ReadOptions::line_bound` bounds, and
-/// neither pass has anything to scan until the file ends.
+/// neither pass has anything to scan until a chunk ends the line or the file ends.
 #[test]
 fn a_chunk_with_no_newline_joins_the_carry_whole() {
     let mut carry = carrying(b"abc");
@@ -2106,7 +2105,8 @@ fn no_room(source: &dyn ByteRangeSource) -> pgdt_io::Ledger {
     ledger
 }
 
-/// A file one line of which runs past [`WAIT_CHUNK`], and is drawn for.
+/// A file whose `COPY` header and one row each run past [`WAIT_CHUNK`], and are
+/// drawn for.
 fn long_line() -> Vec<u8> {
     let mut file = b"SET x = 1;\nCOPY public.t (a) FROM stdin;\n".to_vec();
     file.extend_from_slice("x".repeat(300).as_bytes());

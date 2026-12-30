@@ -7,7 +7,7 @@ use std::path::Path;
 mod common;
 use common::{VERSIONS, gzip_fixture, remove_cache, run, run_ok, stderr_of};
 
-/// `gz` decompressed beside itself as `<name>.sql`, by an encoder not ours.
+/// `gz` decompressed beside itself as `<name>.sql`, by a decoder not ours.
 fn plaintext_beside(gz: &Path) -> std::path::PathBuf {
     let mut plain = Vec::new();
     flate2::read::GzDecoder::new(std::fs::File::open(gz).unwrap()).read_to_end(&mut plain).unwrap();

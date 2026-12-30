@@ -485,10 +485,11 @@ async fn map_file_watched(
     // built the index, that pass's bill is the budget the back-fill reads the
     // finished index in, an arrangement being carved once: the pass and its
     // readers' parcels, where an indexed file's bill is a decode a reader. So a
-    // zstd file of a window of 8 MiB or more seats fewer readers than a run
-    // opening it indexed, and one of a narrower window as many or more. A block
-    // the pass itself mapped lacks nothing, so it is a run finishing a map a
-    // cache holds without statistics that meets it. **(c) unowned**.
+    // zstd file seats fewer readers than a run opening it indexed, by the more the
+    // wider its window. A run
+    // finishing a map a cache holds without statistics meets it, and one whose
+    // own pass left a block to re-read, gathered too coarsely for a stated
+    // maximum or a run a read could contradict (`KD193`). **(c) unowned**.
     let backfill =
         backfill_statistics(&at_end, gathering, &mut index, loaded, Backfill::Lacking).await?;
     let checked = checked_before + backfill.checked;
@@ -583,7 +584,7 @@ fn announce_statistics_held(account: &StatisticsAccount) -> StatisticsHeld {
 /// rest, the field quoted is the one a read would have met first.
 ///
 /// **A strict parse does not read the record**: it keys every column, where
-/// the record holds only what an ignoring parse's gathering keyed, so it
+/// the record holds only what a gathering went past in the columns it keyed, so it
 /// re-reads the block instead, as it re-reads every block no strict parse
 /// checked, and fails at the first field there ([`backfill_statistics`]).
 fn refuse_recorded(

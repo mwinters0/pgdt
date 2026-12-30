@@ -82,7 +82,7 @@ pub enum PieceEntry {
     /// is the one starting just past the first LF at or after the cut.
     ///
     /// A piece inside a long line searches its own range for one, holding
-    /// nothing, in parallel at the device's rate, and so learns it is empty.
+    /// nothing, beside the others, and so learns it is empty.
     /// Handing that piece to the leader, or merging empty pieces into their
     /// predecessor, would save only pieces not yet cut, the leader cutting as
     /// many ahead as its width.
@@ -307,7 +307,7 @@ fn streamed_piece(base: u64, line: StreamedLine) -> PieceScan {
 pub struct ReadScan {
     pub scans: Vec<PieceScan>,
     /// The piece read the line ending at or past its limit, found the
-    /// terminator, or — resyncing — found no row start before its limit.
+    /// terminator, or — resyncing — found no row start at or before its limit.
     pub done: bool,
     pub next: PieceEntry,
 }
@@ -326,8 +326,8 @@ pub fn folding(recorder: &mut Recorder<dyn RowObserver>) -> Option<&mut dyn Fiel
 /// unconsumed carried into the next read (`ChunkCarry`).
 ///
 /// **So a piece reads each of its bytes once**: a line longer than a read
-/// grows read by read in the carry, its bytes searched for a newline only as
-/// each read brings them, and is scanned once a read ends it. `eof` is
+/// goes by read by read, its bytes searched for a newline only as each read
+/// brings them, and is scanned once a read ends it, or streamed (below). `eof` is
 /// whether `chunk` ends the file, which alone hands an unfinished line to
 /// the scanner — never consumed, a `scan_piece` never claiming end of
 /// file, but told where it is the piece's own ([`PieceScan::unended`]).

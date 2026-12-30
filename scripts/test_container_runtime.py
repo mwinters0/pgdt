@@ -1,8 +1,9 @@
 """Tests for container_runtime.py: what a runtime's `--version` says it is,
 which runtimes are rootless, what a run, a user and an `exec` are given on
-each, and that every image the scripts and the Dockerfiles name is named in
-full, and that no script starts a container another way. No test asks a real runtime: each answers through a fake `subprocess.run`
-or by its own name (`by_name`).
+each, that every image the scripts and the Dockerfiles name but
+`EXEMPT_UNTIL_P53`'s is named in full, and that no script starts a container
+another way. No test asks a real runtime: each answers through a fake
+`subprocess.run` or by its own name (`by_name`).
 
 Nor does any read the host's cgroup tree: `honours_cpuset` reads a fake one,
 written under a temporary directory (`cgroup_tree`).
@@ -67,7 +68,7 @@ def by_name(command: tuple[str, ...]) -> cr.Runtime:
 #: What `run_argv` gives every run, on any runtime.
 SCORE = ["--oom-score-adj", str(memory_limits.OOM_SCORE_ADJ)]
 
-#: systemd's own default delegation, which holds no `cpuset`.
+#: A delegation holding no `cpuset`, as systemd's own default holds none.
 SYSTEMD_DEFAULT = "cpu io memory pids"
 #: What the drop-in delegates.
 DELEGATED = "cpuset cpu io memory pids"
@@ -350,7 +351,8 @@ class Score(unittest.TestCase):
 
 
 class Images(unittest.TestCase):
-    """Every image a run pulls is named in full (the module docstring)."""
+    """Every image a run pulls is named in full, but for
+    `EXEMPT_UNTIL_P53`'s (the module docstring)."""
 
     def test_a_name_is_qualified_where_its_first_component_is_a_host(self):
         for image, full in (

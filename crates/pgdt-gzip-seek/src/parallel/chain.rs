@@ -59,7 +59,8 @@ pub(super) struct Chain {
     /// What each speculation guessed, with its reach, by the bit it begins
     /// at, until the frontier passes it.
     guesses: BTreeMap<u64, (u64, Guess)>,
-    /// Where the last reach given a decode stops, and the history there as
+    /// Where the last reach given a decode stops, or the guess the chain anchored
+    /// at where none is, and the history there as
     /// resolved: `None` where no more can be resolved until the frontier
     /// anchors again.
     end: Option<(Point, Vec<u8>)>,

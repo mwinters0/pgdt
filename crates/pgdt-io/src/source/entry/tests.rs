@@ -82,7 +82,7 @@ impl Watched {
         self.heard.lock().unwrap().asked.push(method);
     }
 
-    /// The bytes read of it since last asked.
+    /// The bytes its reads asked for since this was last called.
     fn read(&self) -> usize {
         let reads = std::mem::take(&mut self.heard.lock().unwrap().reads);
         reads.iter().map(|(_, len)| len).sum()

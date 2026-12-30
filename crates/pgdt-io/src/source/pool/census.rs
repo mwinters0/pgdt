@@ -3,8 +3,8 @@
 //! nextest, which runs each test in its own process; a test taking it under
 //! libtest serialises itself against its siblings, or tells its pools apart
 //! by a slot no sibling states. Kept in production files because a pool is
-//! made inside this crate, by an owner or a compressed source, and reached
-//! by no caller: one is read only by being counted where it is made.
+//! made inside this crate, by an owner or the decode budget it makes, and
+//! reached by no caller: one is read only by being counted where it is made.
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -27,8 +27,8 @@ pub enum PoolKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct PoolReading {
     pub kind: PoolKind,
-    /// Its slot: the read length announced to it, or the ceiling on a
-    /// buffer it keeps unannounced.
+    /// Its slot: the read length announced to it, the widest parcel a parcel
+    /// pool has held, or the ceiling on a buffer it keeps unannounced.
     pub slot_bytes: usize,
     /// The slots its free list may take.
     pub free_slots: usize,

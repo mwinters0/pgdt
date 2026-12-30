@@ -74,7 +74,7 @@ pub(crate) enum Backfill {
 /// block this pass mapped holds what its own request asked, except for a
 /// maximum no single read can deliver and a run a read could contradict,
 /// which keeps none (`KD193`). So what a re-read replaces leaves the
-/// term that carried it — `loaded`, the header offsets the cache supplied
+/// term that carried it — `loaded`, the blocks the cache supplied
 /// statistics for, telling the two apart. What a re-read gathers charges
 /// `gathering`'s account, under its allowance.
 ///
@@ -552,8 +552,8 @@ async fn read_copy(
 /// Deficiency register: `deficiency: KD264` — each read asks for a whole chunk,
 /// though the map of a block read again states its end, so one far shorter than
 /// a chunk is read a chunk; a piece of a plain file's split asks as much
-/// (`crate::interior`). A local file answers the rest out of the page cache; over
-/// a fetched one it is asked for again with each block, which is read off the code
+/// (`crate::interior`). The rest is asked for again with each block, of a local
+/// file's page cache or of a fetched one's server, which is read off the code
 /// and measured by nothing. **(c) unowned**; closing it means each read, here and
 /// there, ending at that end.
 async fn record_rows(

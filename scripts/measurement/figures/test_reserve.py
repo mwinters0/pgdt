@@ -78,8 +78,8 @@ class Reserve(unittest.TestCase):
 
     def test_no_leg_caps_at_or_above_the_worker_count(self):
         # A cap at or above the arena count cannot bind, and a leg pricing one
-        # reads as "the cap buys nothing". The arena count is `readers + 2`
-        # from two readers up, and 2 at one, rather than the worker count, so this bound is looser than inertness
+        # reads as "the cap buys nothing". The arena count is `readers + 2` or one
+        # more from two readers up, and 2 at one, rather than the worker count, so this bound is looser than inertness
         # — a `readers + 1` cap is below it and unpriced — but a cap at the
         # worker count or above is a leg no sitting needs.
         for token, value, _ in shapes.RESERVE_ARENAS:

@@ -1,6 +1,6 @@
 //! **A table read out of an archive is its plain twin's**
 //! (`docs/design/decisions.md`, "D304"): every table of every generated
-//! archive but the cut one, as written and its entries uncompressed, under either mode, cold and over a
+//! custom archive but the cut one, as written and its entries uncompressed, under either mode, cold and over a
 //! complete map, answering the plain dump's rows or refusing as it does; its
 //! groups pruned, skipped and resumed into from an entry's first byte, where a
 //! plain block has a header; and a cold query reading its own blocks alone,
@@ -99,7 +99,7 @@ async fn outcome(table: &Table, inheritance: Inheritance) -> Result<RecordBatch,
     })
 }
 
-/// **Each table of each archive but the cut one answers as its plain twin's
+/// **Each table of each custom archive but the cut one answers as its plain twin's
 /// does**, as `pg_dump` wrote it, as a pipe takes it and with its entries
 /// uncompressed.
 #[tokio::test]
@@ -399,8 +399,8 @@ impl ByteRangeSource for Recorded {
 
 /// **A cold query of an archive stating no place walks to its table and no
 /// further, and no later one walks there again**: the map it saves places every
-/// entry as far as the next past its own, one ahead of it is read where it lies,
-/// and one past it walked to from there.
+/// entry through its own, one ahead of it is read where it lies, and one past it
+/// walked to from there.
 #[tokio::test]
 async fn a_cold_query_walks_to_its_table_once() {
     let dir = tempfile::tempdir().unwrap();
@@ -576,7 +576,7 @@ async fn an_entry_read_once_is_read_by_index_after() {
         let piped = tempfile::tempdir().unwrap();
         for path in [path.clone(), to_a_pipe(&path, piped.path()).await] {
             let (at, origin) = (path.display(), Origin::local(&path));
-            // Checkpoints this close take more than the default share.
+            // Room for checkpoints this close, whatever share they take.
             let budget = Some(CheckpointBudget::percent(1000));
             let mode = CacheMode::enabled(colocated_path(&path)).with_checkpoint_budget(budget);
 

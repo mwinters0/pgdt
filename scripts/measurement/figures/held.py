@@ -38,9 +38,9 @@ HELD_INPUT = inputs.INSERT_RUN_INPUTS[1]
 #: (`ChunkedScanner::read_on`); and an `insert_run` unstated leg beside them
 #: to read what held units cost a parallel pass, a difference of walls being
 #: no gate cell. **The unstated cell's verdict is the apparatus's, never
-#: D173's reopening test**: a pass of many pieces beats one worker however
-#: long it waits on a held unit's join, which the probe's laps or a
-#: placement run attribute.
+#: D173's reopening test**: a pass of many pieces beats one worker or loses to
+#: it by the width it settles at and what a held unit's join costs there, which
+#: the probe's laps or a placement run attribute.
 HELD_LEGS: tuple[tuple[str, str], ...] = (
     (f"{shapes.JOBS_AXIS[0]}{shapes.PARALLEL_BASELINE}", "`--jobs 1`"),
     (shapes.PARALLEL_UNSTATED, "unstated"),

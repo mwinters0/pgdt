@@ -188,7 +188,8 @@ pub trait ByteRangeSource: Send + Sync {
     /// **The default declines**, right for a source whose bytes arrive on the
     /// runtime, a fetched one: its reader keeps reading there and handing the
     /// bytes over. A local file's first pass, whatever its codec, gives one
-    /// from its first read, its frontier's job run on the calling thread, so a loop reading to
+    /// from its first read, its frontier's job run on the calling thread or on the
+    /// pass's kept one where it decodes ahead, so a loop reading to
     /// an open end reads by [`BlockingRead::read_at_most`].
     fn blocking_read(&self) -> Option<Arc<dyn BlockingRead>> {
         None
@@ -292,9 +293,10 @@ pub trait ByteRangeSource: Send + Sync {
     /// is not linear in the count (`docs/design/decisions.md`, "D4").
     ///
     /// **It is asked for `work`, what the run does with the rows it reads**,
-    /// which alone decides whether a source still building its index decodes
-    /// ahead of the run's readers, and so what it holds for them; every other
-    /// source answers all three alike (`docs/design/decisions.md`, "D344").
+    /// which alone decides whether a source still building its index, or an
+    /// archive of compressed entries each building one, decodes ahead of the
+    /// run's readers, and so what it holds for them; every other source answers
+    /// all three alike (`docs/design/decisions.md`, "D344").
     ///
     /// **A parked reader's share of it is lent on**, a park's `Terms` crediting
     /// it ("D162"): every source of this crate holds it at its owner, or for

@@ -13,7 +13,7 @@
 //! [`native`](crate::native) decoder writes them — until the first member
 //! start at or past the reach's end, or block boundary there that the next
 //! reach's search would begin at, so that a guess stops where the next one
-//! begins wherever both are right. What it hands back is
+//! begins wherever both are right, but for `KD139`'s. What it hands back is
 //! a [`Guess`]: that start and stop, the plaintext's length between them, and
 //! the 32 KiB of history at the stop, still marked. Its plaintext is never
 //! handed out: the parallel pass resolves the history once the history at the
@@ -33,7 +33,7 @@
 //! **A speculation never fails.** A candidate whose decode is refused was not
 //! a block's start, and the search goes on past it — up to a few refused only
 //! after passing a boundary, past which the bytes are more likely damaged than
-//! the guess wrong; then a refusal ends the reach at the last boundary it
+//! the guess wrong; then one more such refusal ends the reach at the last boundary it
 //! met, the rest left to the pass's own decode, which meets whatever the
 //! file holds there and refuses it as the engine does. A reach in which
 //! nothing is found, or a piece meeting no boundary under the limit, hands
@@ -66,7 +66,8 @@ pub const SPECULATION_LIMIT: usize = 2 * ((1 << (9 + 6)) - 1) * 258;
 /// The most events a guess spans before a bound cuts it: sixteen times the
 /// blocks a writer that never flushes ends under [`SPECULATION_LIMIT`], each
 /// at least `lit_bufsize - 1` symbols at zlib's default `memLevel`, so only a
-/// flushing, many-membered or crafted writer's file is cut by it. A guess's
+/// flushing, many-membered or crafted writer's file is cut by it, or one written
+/// at a `memLevel` of a few. A guess's
 /// count bounds what the engine's decode of its reach records, twice as many
 /// at most, a static block's start beside its end; a chain read counts three
 /// a member, all that decode records of a BGZF member (but `KD154`)
@@ -378,7 +379,7 @@ enum State {
 /// plaintext only what a guess may read, the 32 KiB before the last place it
 /// may stop and all written since (`Decode::push`): a few windows and a
 /// block, in a buffer that doubles as it grows to the room its limit asks,
-/// beside a few kilobytes of code tables; reading a BGZF reach's members, the
+/// beside its code tables, about half a window; reading a BGZF reach's members, the
 /// reach's bytes, the member it stops in and the header after that alone.
 ///
 /// Deficiency register: `deficiency: KD143` — on `pg_dump`'s level-6 text a
@@ -423,8 +424,8 @@ fn input_room(reach_bytes: u64) -> usize {
     usize::try_from(2 * reach_bytes).unwrap_or(usize::MAX)
 }
 
-/// How many candidates may be refused after passing a boundary before the
-/// next refusal ends the reach instead: a bound on what damaged bytes cost.
+/// How many candidates may be refused after passing a boundary before the next
+/// so refused ends the reach instead: a bound on what damaged bytes cost.
 const REFUSALS_PAST_A_BOUNDARY: u32 = 4;
 
 impl Speculation {

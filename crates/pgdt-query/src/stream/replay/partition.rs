@@ -258,7 +258,8 @@ pub(super) fn plan_partitions(
         usize::try_from(span).unwrap_or(usize::MAX)
     });
     // A span is on the chunk floor where it equals the chunk: the derived span
-    // is the stated one where the budget affords it, else
+    // is the stated one where the budget affords it or a lone reader is over
+    // anything but a plain dump, else
     // `min(stated, max(room, chunk))`, which is the chunk only where the room
     // is at most the chunk and the stated span at least it, or where the
     // stated span is the chunk, so a smaller
@@ -280,8 +281,9 @@ pub(super) fn plan_partitions(
         .into_iter()
         .collect();
     // **Below one reader's worth the floors decide**, and say so in this note,
-    // the count note below firing beside it only where `requested` exceeds the
-    // one reader planned.
+    // the count note below firing beside it only where fewer readers are planned
+    // than `requested`: a compressed file read in pieces can still seat several
+    // over several blocks, each block's own advice costing less.
     // Charged against one reader's whole charge as its source recommends it,
     // its decode included ("D288"), or the footprint where it recommends none,
     // rather than the whole charge: the span term puts an ordinary plain

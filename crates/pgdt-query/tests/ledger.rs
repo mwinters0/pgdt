@@ -6,9 +6,9 @@
 //! what a ledger without limit answers however its partitions are driven —
 //! its cold mapping pass's census drawing on its own.
 //!
-//! **These compare answers and count no wait or give-up**: at a four-byte
-//! chunk the `types` fixture both waits and gives up, at sixteen nothing gives
-//! up, so a changed chunk or fixture can stop exercising give-up unseen. A test
+//! **None counts a give-up, and those over the `types` fixture no wait**:
+//! which of the two a run meets turns on its chunk and its longest lines, so a
+//! changed chunk or fixture can stop exercising give-up unseen. A test
 //! wanting a ledger with no room states its floor (`pgdt_fixtures::floored`) or
 //! draws a large one's whole room, never a small allowance, under which the floor
 //! is zero.
@@ -733,8 +733,8 @@ async fn a_row_s_excess_is_drawn_before_it_is_written() {
 }
 
 /// The tables of the `types` fixture whose lines a four-byte chunk holds
-/// past its term, among them each kind of factor: text and `bytea` one, an
-/// array's, a `jsonb`'s, a nested value's and a multirange's, which no dump
+/// past its term, among them each kind of factor a decode is charged: text, a
+/// `jsonb` and a `bytea` one, an array's, a nested value's and a multirange's, which no dump
 /// before 14 holds; and containers of datetimes and `interval`s, which a cold
 /// pass's census holds whole.
 const TABLES: [&str; 7] = [
@@ -851,7 +851,8 @@ fn parking(source: &dyn ByteRangeSource, jobs: usize, span: BatchSpan) -> Arrang
     arrangement
 }
 
-/// The readers the owners it hears park, now and at most at once.
+/// The readers the owners it hears park: now, and at most at once, or one more
+/// where one resumed.
 #[derive(Default)]
 struct ParkCount {
     now: AtomicIsize,
@@ -919,7 +920,7 @@ impl ByteRangeSource for Parks {
 }
 
 /// **A query whose sub-streams park answers what one without limit
-/// answers** (`docs/design/decisions.md`, "D163"): each table of every
+/// answers** (`docs/design/decisions.md`, "D163"): [`TABLES`] of every
 /// major's `types` fixture, settled with no limit and read in four-byte
 /// reads at four workers whose parking gives their terms back to a ledger
 /// with no room — each line held alone past it, the sub-streams after it

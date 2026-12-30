@@ -838,7 +838,7 @@ impl State {
                 // What the parked keep is short of their schedule, which a
                 // reader more parked covers, `Terms` the bound; nothing past
                 // the capacity asks none, and compares no reader's position:
-                // every stand and draw comes here.
+                // every stand, and every draw past what its line holds, comes here.
                 let asked = match short {
                     0 => Vec::new(),
                     short => {

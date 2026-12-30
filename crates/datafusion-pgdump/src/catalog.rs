@@ -33,10 +33,10 @@ pub const UNQUALIFIED_SCHEMA: &str = "public";
 /// that database's name. *Rejected: one registration per database, chosen by
 /// a fragment of the location.*
 ///
-/// The session is given the settings, the
-/// [`ScanBudget`](crate::budget::ScanBudget) and `pgdump_unrepresentable`
-/// [`ready_session`](crate::ready_session) gives a builder, each unless it
-/// carries one, and `dump`'s statistics are billed to that budget.
+/// The session is given what [`ready_session`](crate::ready_session) gives a
+/// builder: the settings and the [`ScanBudget`](crate::budget::ScanBudget), each
+/// unless it carries one, and `pgdump_unrepresentable`. `dump`'s statistics are
+/// billed to that budget.
 /// `sink` hears the dump's findings and then every table's, each table named
 /// `catalog.schema.table`, and is kept to hear each scan's plan notes under
 /// that name; a table whose plan refuses is not listed, and is in one

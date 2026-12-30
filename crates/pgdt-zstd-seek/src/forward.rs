@@ -278,9 +278,9 @@ impl Forward {
         }
     }
 
-    /// Place a checkpoint at `event` where the checkpoint spacing owes one
-    /// and its resume is accepted, or a parcel start alone where only the
-    /// parcel spacing does. Where the tables hold an RLE one
+    /// Place a checkpoint at `event` where the checkpoint spacing owes one, or a
+    /// parcel start alone where only the parcel spacing does, its resume accepted
+    /// but for a repeat offset past the window (`KD232`). Where the tables hold an RLE one
     /// ([`holds_rle`]) neither falls until a block settles its resume, so a
     /// parcel can run past its spacing.
     fn consider(&mut self, event: Event) -> Result<Option<Checkpoint>> {

@@ -286,16 +286,16 @@ decoded whole from its start, by as many readers as
 its pallet. Run `parse` once and nothing after it pays the first pass again.
 
 ```
-$ pgdt parse --source mydump.sql.gz
-2026-10-29T15:00:33.206608217Z  INFO running inside a stated memory allocation limit_bytes=4294967296 limit_read_from=/sys/fs/cgroup/memory.max jobs_flag=(not stated) memory_flag=(not stated)
-2026-10-29T15:00:33.206677112Z  INFO resolved the arrangement jobs=12 (recommended by the source) memory_bytes=1369381944 (discovered: /sys/fs/cgroup/memory.max states a limit of 4294967296 byte(s)) statistics_bytes=1462612040 (discovered)
-2026-10-29T15:00:33.206746062Z  INFO preamble scan started bytes=at least 0 chunk_size=1048576 jobs=12 memory_bytes=1369381944
-2026-10-29T15:00:33.206777962Z  INFO first pass started, inflating in parallel while it builds the index source=mydump.sql.gz codec=gzip workers=12
-2026-10-29T15:00:33.226405076Z  INFO preamble scan complete bytes=1048576 reached_eof=false
-2026-10-29T15:00:33.228959979Z  INFO scan started bytes=at least 0 resumed_from=425 chunk_size=1048576 jobs=12 memory_bytes=1369381944
-2026-10-29T15:00:33.230314801Z  INFO scan arrangement jobs=1 asked=12 bound_by="source"
-2026-10-29T15:00:35.238747133Z  INFO first pass complete, the index built source=mydump.sql.gz codec=gzip pallets=128 members=1
-2026-10-29T15:00:35.28700893Z  INFO scan complete bytes=3221227790 reached_eof=true
+$ pgdt parse --source mydump.sql.gz --statistics-level metadata
+2026-12-30T00:10:21.001665615Z  INFO running inside a stated memory allocation limit_bytes=4294967296 limit_read_from=/sys/fs/cgroup/memory.max jobs_flag=(not stated) memory_flag=(not stated)
+2026-12-30T00:10:21.00248248Z  INFO resolved the arrangement jobs=12 (recommended by the source) memory_bytes=1287421131 (discovered: /sys/fs/cgroup/memory.max states a limit of 4294967296 byte(s)) statistics_bytes=1544572853 (discovered)
+2026-12-30T00:10:21.00253056Z  INFO preamble scan started bytes=at least 0 chunk_size=1048576 jobs=12 memory_bytes=1287421131
+2026-12-30T00:10:21.002563171Z  INFO first pass started, inflating in parallel while it builds the index source=mydump.sql.gz codec=gzip workers=12
+2026-12-30T00:10:21.015199989Z  INFO preamble scan complete bytes=1048576 reached_eof=false
+2026-12-30T00:10:21.025774813Z  INFO scan started bytes=at least 0 resumed_from=425 chunk_size=1048576 jobs=12 memory_bytes=1287421131
+2026-12-30T00:10:21.026476982Z  INFO scan arrangement jobs=1 asked=12 bound_by="source"
+2026-12-30T00:10:21.954953387Z  INFO first pass complete, the index built source=mydump.sql.gz codec=gzip pallets=128 members=1
+2026-12-30T00:10:21.980044598Z  INFO scan complete bytes=3221227790 reached_eof=true
 ```
 
 **The workers share the first pass's decompressing, and its scan where that is
@@ -310,11 +310,13 @@ wherever none is, so the two keep pace with each other at any count. A
 directory archive's `.gz` files are read so too, and in a file of 4 MiB or less,
 which one worker decompresses, the rest scan. With no `--jobs`, a gzip file on disk
 takes one worker for each physical core among the CPUs this process may run
-on — on a machine with two hardware threads to a core, half its CPUs, the
+on, or as many as its CPU quota allows where that is fewer — on a machine with
+two hardware threads to a core, half its CPUs, the
 second thread of a core having bought nothing measured — and never more than
 the file has 4 MiB stretches of compressed bytes. `--jobs` states the count,
 `--jobs 1` reads serially. The read-buffer budget is charged one first pass,
-about 2 MiB, and for each worker past it a read chunk and what it holds
+about 2 MiB, once what the pass holds of text not yet read, about 17 MiB, and
+for each worker past the first a read chunk and what it holds
 decompressing ahead, about 109 MiB, no more of those than the file has such
 stretches; where the `parse` gathers statistics or checks rows, one worker fewer
 decompresses ahead and each is charged 28 MiB of text to scan, with three times
@@ -437,7 +439,7 @@ one nowhere to start decompressing until the pass has been there, and with no
 `--jobs` the one worker scans too. Where `parse` gathers statistics or checks
 rows, `--jobs 2` lets it decompress ahead of the scan, if the memory allowance
 holds the text it keeps ready, and each worker past the second scans beside the
-first, until the parse takes about as long as decompressing alone would. A table's
+first, until the parse takes about as long as decompressing alone would.
 An archive's data is read so too, in a `--format=tar` archive compressed whole
 and, compressed, in a custom archive or a directory one's `.zst` or `.lz4` file;
 its `.gz` file is read as a gzip dump is (above):
@@ -625,7 +627,7 @@ nothing of it. **With no `--jobs`, an archive holding compressed data takes one 
 every table**, from the one that can be split furthest: one worker until a table has been read, then
 the CPUs this process was given, or fewer where no table read has that many places to begin at. A
 directory's long `.gz` file is the exception, read the first time by a
-worker for each physical core, as a gzip dump is. `parse` reads one
+worker for each physical core or as many as a CPU quota allows, as a gzip dump is. `parse` reads one
 table at a time. An interrupted one keeps every table it finished and reads the one it
 was in again. An uncompressed table's data in a
 directory or a tar is read as a plain dump's is, by as many readers, and in a tar
@@ -1153,8 +1155,9 @@ is tuned, so raise `--memory` (or give the container more) until
 **The cache records that it declined, and the number it declined under.** A
 later `parse` whose `statistics_bytes=` is the same or smaller leaves the block alone
 and prints that line again rather than re-reading 300 GB to decline a second time;
-one that has more re-reads it. `--row-group-size` and
-`--row-group-min-rows` do not help here: how fine the groups are is your
+one that has more re-reads it. `--row-group-min-rows` does not help here, and a
+larger `--row-group-size`, making fewer groups to hold, helps only a block no
+`parse` has declined under that number: how fine the groups are is your
 choice and is never quietly changed to fit memory, because a cache must not
 depend on the container that happened to write it.
 
@@ -1259,13 +1262,14 @@ allowance that reads it, rounded up, every other holding as it was: the
 `--memory` to state where you stated one, and otherwise the memory limit, or the
 memory available on the machine, that it would take.
 
-The one place the read-buffer budget bites is compressed input — an `.xz`
-file, or a gzip file once its index is built, whose pallets are its blocks here;
-a gzip file's first pass is charged its own way (above, "gzip files:
+The read-buffer budget holds a plain file's readers to a read chunk each, which
+seldom lowers a count. Where it bites is compressed input — an `.xz`
+file, or a gzip, lz4 or zstd file once its index is built, a parcel of whose text
+is what a block is here; a gzip file's first pass is charged its own way (above, "gzip files:
 the first pass builds the index"). A compressed file is
 normally read a whole block at a
 time, which is what makes reading the same block twice free — but that needs
-room for **four** blocks at one worker: the one that worker is decoding, which
+room for **four** of its largest blocks at one worker: the one that worker is decoding, which
 is the one it then keeps, and three more, because the pool keeps four slots, or
 one per worker where you allow more. The decompressor's own working memory goes beside
 them — mostly the dictionary size the file's own header declares, which is
@@ -1385,8 +1389,8 @@ of these it is reading from by trying, and says what it found (below, at `scan
 arrangement`). An `.xz` dump on disk takes the CPUs this process was
 given — the machine's cores, or fewer where a container quota says so, since
 decompression is the part of the work that more cores finish sooner: two
-workers `parse` such a dump of `COPY` blocks well over one and a half times as
-fast as one, though one taken with `--inserts` no faster — and fewer
+workers `parse` such a dump well over one and a half times as
+fast as one, whether taken with `--inserts` or not — and fewer
 still where the file itself has fewer blocks than that:
 pgdt splits a compressed file at its block boundaries, so a file with six
 blocks reads with at most six workers however wide the machine — and with
@@ -1476,8 +1480,8 @@ file, is read by one reader whatever you set, and a little past its end; that
 little is thrown away. So a dump of small tables gains nothing from `--jobs`
 above 1 and reads up to about twice as much from the disk, or three times where
 most tables are just over the read size, 1 MiB. **Where the small tables were
-written as `INSERT`s it is slower**, reading a megabyte or two for each table
-however little it holds. The answer is identical either way; only the time
+written as `INSERT`s it can be slower**, reading a megabyte or two again for each
+table whose statements run past the end of the read they began in. The answer is identical either way; only the time
 differs. There is no line warning you about this, so if a scan of a small-table
 dump is slower than you expected, try `--jobs 1`.
 
@@ -1533,7 +1537,8 @@ with no room to hold what they decode buys less than either number suggests.
 **One shape will never get parallelism, whatever you set**: an `.xz` file with
 a single block has no seam to split at — the warning above says so when you hit
 it. A table's data in an archive, compressed or in a `--format=custom` one, is split at any
-of its places from its second read on ("Archives:
+of its places from its second read on, and compressed data on its first too where a
+`parse` gathers statistics or checks rows at `--jobs 3` or more ("Archives:
 `--format=custom`, `directory` and `tar`", above).
 
 An `INSERT` run — a dump taken with `pg_dump --inserts` — is split at whatever
@@ -1722,8 +1727,9 @@ at most twice the chunk however short its lines, and says so as
 out of the room its long lines share. A line one reader
 could not hold under `--memory` — the allowance less what `pgdt` keeps back,
 one reader's budget and the statistics the pass starts out holding, whatever `--jobs`
-says — is refused for memory, naming where it starts, the bytes it needs and
-what the statistics took: by `query` before it reads a byte where the map
+says — is refused for memory, naming where it starts, and an `INSERT` run's row
+its table too, the bytes it needs and, in one figure, what the statistics, the
+other reads and the allocator hold: by `query` before it reads a byte where the map
 records it, and by any pass as it meets it. Two
 things can still cut the count: a compressed dump whose largest block the
 budget cannot hold is read through the streaming decoder, **serial whatever `--jobs`
@@ -2229,7 +2235,8 @@ with the dump's data are left out, their keys absent rather than `null`:
 - each block's `checkpoints`, the places in an `INSERT` run a read can start at,
   empty for a `COPY` block;
 - each archive entry's `places`, where in a custom archive a read can enter that
-  entry's data, each its `offset` in the data and `at`, its byte of the file, the
+  entry's data, each its `offset` in the data as the file stores it, compressed
+  where it is, and `at`, the byte of the file its chunk begins at, the
   last being the data's end; empty for an entry with no data or not read to its
   end, and in a directory or a tar.
 
@@ -2310,13 +2317,15 @@ group's `rows` and `bytes`, and one entry per column of the block's header,
 `min`, `max`, `min_exact` and `max_exact`, or `null` — an `_exact` flag is
 `false` where a value too long to store was cut to a prefix below it or a
 successor above it — over the values the column's Arrow type can hold; and
-beside them `every`, the same over every value in PostgreSQL's order, where
+beside them `every`, the same over every value in that order, where
 some group holds one the type cannot, and `displayable`, over the values
 within the calendar end as well, where some group holds one past it, each
 `null` otherwise and, where present, `null` for every group holding no such
 value, whose bounds are `bounds`' own, and for one holding no value it takes), `datafusion_bounds` (the same, in a
-DataFusion query's order, for a column whose PostgreSQL order is another, and
-`null` for every other column), `unrepresentable` (per group, the block's
+DataFusion query's order, for a column pgdt orders as PostgreSQL does and
+DataFusion otherwise, and
+`null` for every other column, a `jsonb` or a collated text one's `bounds` being in
+DataFusion's order), `unrepresentable` (per group, the block's
 `{format, engine}` count above, for a column some group of which holds such
 a value, and `null` for every other), `dictionary` (the block's
 distinct `entries` once each, and per group a list of indices into them, or
@@ -2341,7 +2350,12 @@ than. **`ignored_refusals`** is `null` too, or the values PostgreSQL refuses
 that an ignoring `parse` went past in the block, as `columns`, one per column
 holding one in header order: `first` (its row's `offset` from the block's
 data, its `COPY` `line`, its `column` by position in the header, its
-`declared_type` and `value`) and `count`. **`checked_in_full`** is `true` for a
+`declared_type`, its `value`, `null` for a NULL its column's `NOT NULL`
+refuses, and its `statement`, `null` but in an `--inserts` table's rows, whose
+`line` is the row's place among them and whose `statement` holds where the
+`field` starts from the block's data, its tuple's `place` in the statement and
+`end_lines`, the lines from the block's data to the statement's `;`) and
+`count`. **`checked_in_full`** is `true` for a
 block a strict `parse` checked every value of. **`longest_line`** is the
 block's longest line, its `len` and its `offset` from the block's data, where
 `--detail` states it from the start of the file, or of its entry's data in an archive, or `null` for a block

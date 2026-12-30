@@ -30,7 +30,8 @@ use super::super::{BlockingRead, ByteRangeSource, Extent, Recommendation};
 /// read by as many. **What the archive's readers are, the archive's**: what
 /// one is recommended and charged — a decode, and as many readers as its
 /// compressed files allow, where any of its files of rows is compressed
-/// (`docs/design/decisions.md`, "D336") — and what a run tells it.
+/// (`docs/design/decisions.md`, "D336") — and what a run tells it, but how far
+/// a fold has come, which the file hears.
 /// A test holds it to answering every method of the trait itself.
 pub struct EntryFileSource {
     file: LocalFileSource,

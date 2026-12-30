@@ -5,10 +5,10 @@ use std::sync::Arc;
 
 use crate::error::{Error, Shared};
 
-/// **An error met once and raised to each that comes to where it was met**, of
-/// the variant it was and saying what it said: a decode several readers share
-/// stops once, and what is done of it reads its kind
-/// (`docs/design/decisions.md`, "D333").
+/// **An error met once and raised to each that comes to where it was met**,
+/// saying what it said, and of the variant it was where a decode is stopped by
+/// that one: a decode several readers share stops once, and what is done of it
+/// reads its kind (`docs/design/decisions.md`, "D333").
 ///
 /// **Its cause is shared, never retold**, so a codec's own error is read through
 /// [`Error::codec_cause`] of each. A variant no decode is stopped by is raised as

@@ -36,7 +36,7 @@ pub(super) fn refuses_table(error: &Error) -> bool {
 ///
 /// **The table, the memory limit, the verification state and the backend as
 /// one sourceless `pgdt_xz_seek::Layout`** — everything a decode needs that is not
-/// bytes, and the only thing that hands out an `pgdt_xz_seek::BlockTask`, which is
+/// bytes, and the only thing here that hands out an `pgdt_xz_seek::BlockTask`, which is
 /// `Copy` and owns its block, so naming one takes no lock
 /// (`docs/design/decisions.md`, "D14").
 ///
@@ -250,7 +250,8 @@ impl PalletRead for XzRead {
         }
     }
 
-    /// The block to its end, its check compared on the read finding it.
+    /// The block to its end, its check compared on the call producing its last
+    /// byte.
     fn skip_parcel(&mut self, source: &dyn Positioned) -> Result<()> {
         let mut skip = [0u8; PIECEWISE_SKIP_CHUNK];
         while self.0.read(&Bridge(source), &mut skip).map_err(xz_error)? > 0 {}
@@ -317,9 +318,10 @@ impl PalletRead for XzRead {
 /// `pgdt info`, or a run asking for no cache, walks and writes none.
 /// **(c) unowned**; promoted by a phase that tunes the network,
 /// which is where the fetch policy this source defers belongs, and which is also
-/// what would take the figure. Two copies say "several round trips per
+/// what would take the figure. Three copies say "several round trips per
 /// stream" because of this and are rewritten by its closure: the warning
-/// `announce_remote_walk` in `remote.rs` gives, and
+/// `announce_remote_walk` in `remote.rs` gives, the refusal of an unfit object
+/// in `crates/pgdt/tests/http_conformance.rs`, and
 /// `docs/manual/dump-inspection.md`, "Reading a dump over HTTP".
 #[cfg(any(feature = "http", test))]
 pub(crate) async fn walk_seek_table(

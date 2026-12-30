@@ -20,8 +20,7 @@ class StatisticsFigures(unittest.TestCase):
     exemption: figures whose subject is the gathering.
 
     What these hold is that the exemption is stated rather than inherited, that
-    the two legs of every row differ by the statistics flag alone — and the leg
-    over a cache written without statistics by that cache alone — and that a
+    the two legs of every row differ by the statistics flag alone, and that a
     pruning sitting whose pruned leg skipped nothing refuses rather than
     publishing a table saying pruning buys nothing."""
 

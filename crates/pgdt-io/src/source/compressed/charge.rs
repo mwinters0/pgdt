@@ -128,8 +128,9 @@ impl StreamCharge {
     /// `slots() - 1` parcels shared by every reader, and is [`WorkerMemory`]'s
     /// second term.
     ///
-    /// It is one number with three consumers — [`StreamCharge::affordable`],
-    /// [`partition_advice`] and [`StreamCharge::worker_memory`]. *Rejected:*
+    /// It is one number whoever asks it — [`StreamCharge::worker_memory`], and so
+    /// [`StreamCharge::affordable`], [`partition_advice`] and
+    /// [`StreamCharge::partitions`]. *Rejected:*
     /// two statements of the one cost, which is how a divisor comes to charge
     /// nothing for the decoder.
     pub(super) fn reader_bytes(parcel: usize, chunk_bytes: u64, decode_bytes: u64) -> u64 {
@@ -204,7 +205,8 @@ impl StreamCharge {
     /// is charged nowhere** (`docs/design/decisions.md`, "D4").
     // Deficiency register: `deficiency: KD24` — that free list is a different
     // population from the per-reader buffer this bills, so a stated budget is
-    // short by `⌊budget/chunk⌋.clamp(1, POOL_DEPTH)` chunks: flat in the count,
+    // short by up to `⌊budget/chunk⌋.clamp(1, POOL_DEPTH)` chunks, as many as were
+    // out at once: flat in the count,
     // since the depth is a constant, and linear in whatever chunk the caller
     // announced. It is never *above* the stated budget unless one chunk is.
     // **(c) unowned**; closing it means a term held once whatever the count,
@@ -331,7 +333,7 @@ struct Starts {
 /// into:
 ///
 /// **Parcel-path** — the boundaries are the pallet starts `starts` answers,
-/// so a partition is a whole number of pallets, readers cut apart where a
+/// so every cut is a pallet's start, readers cut apart where a
 /// decode may begin and a pallet's parcels read by one. A partition costs
 /// what one concurrent reader holds — [`StreamCharge::reader_bytes`], the
 /// per-reader term of the [`StreamCharge::worker_memory`] whose `at(1)`

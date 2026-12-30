@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 # -- serial inflate against the plain parse ---------------------------------
 
 #: The regimes `inflate-throughput` is taken in, in its table's column order:
-#: every device the register measures. **A first pass reads the compressed
+#: tmpfs, the SSD and the NVMe. **A first pass reads the compressed
 #: file and the plain parse the plaintext**, several times as many bytes, so
 #: which of the two a device leaves slower is the device's to say, and the
 #: answer on tmpfs is the CPU's alone.

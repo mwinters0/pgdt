@@ -190,9 +190,9 @@ async fn a_read_of_an_entry_read_before_enters_at_its_rows() {
     }
 }
 
-/// **The bytes behind an entry's rows are not decoded for again**: a read past
-/// what the pass answered last is out of what it kept, and nothing of the
-/// stream is read for it.
+/// **The bytes behind an entry's rows are not decoded for again**: a read of the
+/// last the pass answered is out of what it kept, one at the entry's end empty,
+/// and nothing of the stream is read for either.
 #[tokio::test]
 async fn the_end_of_an_entry_just_read_is_kept() {
     let plain = plaintext(300_000);

@@ -4,7 +4,7 @@
 //! order — its map, record and findings, or the refusal
 //! that fails it, the serial pass's at every worker count, under each value
 //! mode and level. `crates/pgdt/tests/determinism.rs` holds every generated
-//! fixture's cache to the serial one byte for byte; this holds the
+//! plain fixture's cache to the serial one byte for byte; this holds the
 //! hand-written runs, a refusal among them. That the split is taken it shows
 //! by the run laps the interior split timed, each a `debug` event
 //! under `pgdt::probe` (`interior/width.rs`, `Probe::lap`): a serial map
@@ -111,8 +111,8 @@ async fn mapped_reading(
     (shown, split)
 }
 
-/// A dump of two runs of `public.t`'s, written as `--rows-per-insert=5` and
-/// as `--inserts` write them, holding a value across lines, a `\v` and, where
+/// A dump of a run of `public.t`'s and one of `public.u`'s, written as
+/// `--rows-per-insert=5` and as `--inserts` write them, holding a value across lines, a `\v` and, where
 /// `refusing`, a field `int4in` refuses, after the DDL declaring it.
 fn runs(refusing: bool) -> String {
     let mut file = String::from(
@@ -200,8 +200,9 @@ async fn a_run_mapped_in_pieces_maps_as_it_maps_serially() {
 }
 
 /// **Every hand-written `INSERT` dump maps in pieces as it maps serially**:
-/// the ceiling's forms, a refusal, a dump with no DDL and one under
-/// `standard_conforming_strings = off`.
+/// the ceiling's forms, generated columns' under `--column-inserts`, a
+/// refusal, a dump with no DDL and one under `standard_conforming_strings =
+/// off`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn every_hand_written_insert_dump_maps_in_pieces_as_it_maps_serially() {
     let paths: Vec<_> =

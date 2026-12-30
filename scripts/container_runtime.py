@@ -43,10 +43,11 @@ and states none.
 **A cpuset is honoured** (`honours_cpuset`) by a rootful runtime, and by a
 rootless one only where systemd delegates the cgroup v2 `cpuset` controller to
 the user's manager: its cgroup's `cgroup.controllers`, under `CGROUP_ROOT`,
-lists `cpuset`. systemd's default delegates `cpu io memory pids` alone, and
+lists `cpuset`. systemd's default delegates `cpu memory pids` alone, and
 there a run given `--cpuset-cpus` fails to start. `cpuset_refusal` says so,
 naming the fix (`CPUSET_FIX`), for each script passing one to refuse with
-before its container starts. The file is read at each ask, never at import.
+before its container starts, but `rpm.py`, which leaves the cpuset off. The
+file is read at each ask, never at import.
 
 **A run as the invoking user** (`user_args`) is `--user uid:gid`, and under a
 rootless podman `--userns=keep-id` beside it, without which the container's
@@ -55,7 +56,8 @@ writable inside. **An `exec` into a container started without that**
 (`exec_user`) is the user's under a rootless runtime as container root, which
 the runtime maps to the user, and as `uid:gid` elsewhere.
 
-**An image a run pulls is named in full** (`qualified`): its registry first,
+**An image a run pulls is named in full** (`qualified`), but for the bases of
+`release/`'s two Dockerfiles of a release's images: its registry first,
 `docker.io/library/<name>` for an official image and `docker.io/<org>/<name>`
 for another. Podman refuses a short name it would have to ask about, and with
 no TTY to ask on it fails the run ("short-name resolution enforced but cannot

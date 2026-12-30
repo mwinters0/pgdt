@@ -2,9 +2,9 @@
 //! fetched a piece at a time, each piece once, and held for the frontier and
 //! the tasks ahead of it until the frontier has passed it.
 //!
-//! **Each piece is fetched once.** A task ahead may read its reach more than
-//! once — gzip's speculation reads it, the engine's decode of the reach reads
-//! it again (`pgdt_gzip_seek::ReachTask::wants`) — and the frontier reads
+//! **Each piece is fetched once.** Tasks ahead may read one reach more than
+//! once — gzip's speculation reads it, the engine's decode of the reach, a task
+//! after it, reads it again (`pgdt_gzip_seek::ReachTask::wants`) — and the frontier reads
 //! every byte no decode it took covers; over a transport each of those reads
 //! would be a ranged GET of its own. Here each is a slice of
 //! the piece the first of them fetched, a second reader of a piece in flight

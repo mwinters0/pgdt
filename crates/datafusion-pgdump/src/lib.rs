@@ -35,8 +35,8 @@
 //! as DataFusion answers `a < b` by [`compare_value_keys`].
 //!
 //! **It reads only the complete cache `pgdt parse` leaves, and never maps**
-//! (`docs/design/decisions.md`, "D90"). **A refusal names its remedy in the
-//! library's terms** ([`Error`]): a front end hands its own words for them,
+//! (`docs/design/decisions.md`, "D90"). **A refusal that has a remedy names it
+//! in the library's terms** ([`Error`]): a front end hands its own words for them,
 //! a [`Spelling`], where it opens a dump ([`PgDumpOptions::spelling`]) or
 //! registers the factory, and every refusal of what those build carries them
 //! in its message ("D107"). A partition's error is the first
@@ -51,9 +51,10 @@
 //! so that a scan pruning under what is left answers a `MIN` or `MAX` wrongly
 //! (`KD56`).
 //!
-//! **Three figures time it, through `pgdt sql`**:
-//! `dynamic-filter-join`, `dynamic-filter-topk` and
-//! `parallel-scan-throughput`'s provider legs, under `pgdt`'s allocator, which
+//! **Its figures time it through `pgdt sql`**: `dynamic-filter-join`,
+//! `dynamic-filter-topk`, `parallel-scan-throughput`'s provider legs,
+//! `archive-entries`' repeated typed query and `purge-delay`'s `pgdt sql`
+//! rows, under `pgdt`'s allocator, which
 //! is the embedder's (`docs/design/decisions.md`, "D13"); `release-profile`
 //! counts it too, on its `pgdt sql` row. Every other `query` figure in `docs/design/measurements.md` times `pgdt`,
 //! its text rendering included and, cold, a mapping pass, neither of which an

@@ -10,8 +10,8 @@ use datafusion::common::DataFusionError;
 use pgdt_model::{PostgresInvalidValues, TableName};
 
 /// **A refusal of a dump, and the front end's words for its remedy where it
-/// handed any** — the one error every path of this crate returns and the top
-/// of what DataFusion carries (`docs/design/decisions.md`, "D74"). An
+/// handed any** — what every path of this crate returns such a refusal as, and
+/// the top of what DataFusion carries of one (`docs/design/decisions.md`, "D74"). An
 /// embedder matches [`Error::refusal`]; a front end that hands the dump its
 /// [`Spelling`] has every refusal carry that spelling, closing its message in
 /// parentheses ("D107").
@@ -43,8 +43,8 @@ impl Error {
 
 /// What opening or registering a dump can refuse.
 ///
-/// **Each sentence states the condition and names its remedy in the
-/// library's terms** — a mapping pass, a mode, a name given or left out —
+/// **Each sentence states the condition and names its remedy, where it has
+/// one, in the library's terms** — a mapping pass, a mode, a name given or left out —
 /// never a front end's flag or command; what a front end needs to spell one
 /// is in the variant's fields (`docs/design/decisions.md`, "D107"). It is
 /// carried as an [`Error`], never alone.

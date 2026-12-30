@@ -133,7 +133,7 @@ def run_archive_entries(session: Session) -> str:
       archive's until `split` plain and gzipped are read beside it**: a scan
       planned once the others drew the allowance holds its batch unbilled
       (`KD38`, `KD220`), any but a plain dump's, so a smaller allowance is
-      passed by the plain compressed file alone (`runs/p50.1-allowance/`). *Rejected:*
+      passed with no archive in it (`runs/p50.1-allowance/`). *Rejected:*
       smaller allowances held to, for that reason; a second leg over the
       gzipped dump, whose reps range too widely to show a small excess.
 

@@ -96,7 +96,7 @@
 //!
 //! **Not a fourth allocator leg**, and **this build never times anything**:
 //! `pgdt --version` names the instrument and `binary_allocator` in
-//! `scripts/measure.py` refuses such a binary.
+//! `scripts/measurement/builds/leg_binaries.py` refuses such a binary.
 //!
 //! The instrument must not move the plan it reports on, so `parallel/tests.rs`'s
 //! `the_instrument_build_resolves_what_the_default_build_resolves` pins the
@@ -378,10 +378,10 @@ mod enabled {
     }
 
     /// The whole report, as text, so the formatting is testable without a
-    /// process to run. Every memory reading carries its scope —
-    /// `planned_factor`, a plan's ratio rather than a heap's bytes, and the
+    /// process to run. Every heap reading carries its scope — `planned_factor`,
+    /// a plan's ratio rather than a heap's bytes, the `slots_*` lines and the
     /// `first_pass_behind_*` counts carry none — and [`SCOPE_NOTE`] follows
-    /// the counter's lines; the note's lines carry no `=`, so
+    /// the counter's lines; the note's lines begin `#` and carry no `=`, so
     /// `measurement.parsing.parse_reported` ignores them as it ignores the XML below.
     pub fn report_text() -> String {
         let mut out = String::from("instrument=counting-allocator\n");
@@ -450,7 +450,7 @@ mod enabled {
         .collect()
     }
 
-    /// What the three scopes mean, in the report itself rather than only in
+    /// What the two heaps' families mean, in the report itself rather than only in
     /// the document that explains it. What it names is
     /// `pgdt_xz_seek::Layout::decoder_bytes`, not `decode_footprint`: pgdt-xz-seek's
     /// input chunk is a Rust allocation, so it passes through `GlobalAlloc`
@@ -632,11 +632,12 @@ mod mimalloc_json {
     /// in mimalloc's statistics; `total` is cumulative and is not read. A
     /// document that does not parse, or lacks a field, yields nothing for it.
     ///
-    /// **No other field is a reading.** `libmimalloc-sys` compiles mimalloc
-    /// with `MI_STAT` 0 (`include/mimalloc/types.h`), so the size bins, the
-    /// page counters and the abandonment and reclaim counts are never updated
-    /// and read zero or nonsense; the OS-level counts, `purged` and the call
-    /// counters are kept, and are in the verbatim document.
+    /// **No other field is read here.** `libmimalloc-sys` compiles mimalloc
+    /// with `MI_STAT` 0 (`include/mimalloc/types.h`), so what it counts of
+    /// allocations by size (`malloc_*`) is never updated and reads zero; the
+    /// OS-level counts, the pages and their abandonment, `purged` and the call
+    /// counters are kept, and are in the verbatim document, some of whose
+    /// `current` counts fall below zero.
     pub fn readings_of(json: &str) -> Vec<(String, i64)> {
         let Ok(doc) = serde_json::from_str::<serde_json::Value>(json) else {
             return Vec::new();
@@ -756,9 +757,10 @@ mod instrumented_tests {
         assert!(text.lines().all(|l| l.starts_with("slots_chunk_")), "{text}");
     }
 
-    /// The note explaining the two scopes must not itself parse as a reading:
-    /// `measurement.parsing.parse_reported` takes every `key=value` line in the file, so a
-    /// note line carrying one would enter the report as a fact.
+    /// The note explaining the two heaps must not itself parse as a reading:
+    /// `measurement.parsing.parse_reported` takes every line that opens with a
+    /// key and `=`, which no line beginning `#` does, and none carries an `=`
+    /// for a looser reader to take.
     #[test]
     fn the_prose_lines_are_invisible_to_the_key_value_parse() {
         for line in report_text().lines().filter(|l| l.starts_with('#')) {

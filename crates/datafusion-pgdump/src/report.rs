@@ -147,7 +147,7 @@ pub struct RefusedTables {
 }
 
 impl Finding for RefusedTables {
-    /// An error: the dump holds rows no query of this session can reach.
+    /// An error: the dump holds tables its registration does not list.
     fn severity(&self) -> Severity {
         Severity::Error
     }

@@ -406,7 +406,7 @@ impl Recognized {
 ///
 /// **`store` is where a gzip, lz4 or zstd file's first pass keeps the windows
 /// it places** ([`WindowStore`]), asked at the first window holding any bytes:
-/// the caller's to choose, since this crate names no cache — `pgdt_dump`'s
+/// the caller's to choose, since this crate finds no cache — `pgdt_dump`'s
 /// open hands over the enabled cache's own file, and a file with no name in
 /// its directory, or else in the OS temp directory, where that takes none
 /// (`docs/design/decisions.md`, "D115"). The dump is told it, for a first pass

@@ -681,11 +681,11 @@ class CompressedAccount(unittest.TestCase):
 
     def test_the_bound_is_re_derived_on_the_grid_it_was_read_off(self):
         # The shipped 256 MiB is the next 64 MiB step above the five-build
-        # grid's 238.6 MiB worst remainder. The re-derivation is that arithmetic
+        # grid's 237.6 MiB worst remainder. The re-derivation is that arithmetic
         # over whatever sitting is in hand, which is what lets a cell above the
         # bound publish with its finding instead of owing a re-take.
         self.assertEqual(
-            memory_model.rederived_unpooled_bound(238.6 * config.MIB),
+            memory_model.rederived_unpooled_bound(237.6 * config.MIB),
             memory_model.LIBRARY_MEMORY_UNPOOLED_BOUND,
         )
         # On a step exactly, the step itself covers it; above it, the next one.

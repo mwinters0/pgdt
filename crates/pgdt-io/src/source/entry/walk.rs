@@ -158,8 +158,8 @@ impl Walk {
         self
     }
 
-    /// This walk, asking for no more than it needs but for a data block's head
-    /// whole, of a file whose decoded parcel its reader holds: each read is then
+    /// This walk, asking for no more than it needs, or a data block's head where
+    /// that is less, of a file whose decoded parcel its reader holds: each read is then
     /// a view of that parcel, and one asking further would run past its end into
     /// the next, let go of the parcel the next read begins in, and have it decoded
     /// again (`docs/design/decisions.md`, "D343").
@@ -325,7 +325,7 @@ pub async fn entry_end(
 /// **Whether an entry's large objects, running to `end` in the archive `file`
 /// reads, end there whole**: with the length of 0 ending the last object's
 /// chunks and the OID of 0 ending the objects (I109). Ones a file is cut inside
-/// pass only where the ten bytes ahead of the cut are zeros of an object's own.
+/// pass only where the ten bytes ahead of the cut are zeros all the same.
 pub async fn large_objects_end(file: &dyn ByteRangeSource, end: u64) -> Result<bool> {
     let Some(from) = end.checked_sub(2 * INTEGER as u64) else { return Ok(false) };
     let last = file.read_at_most(from, 2 * INTEGER).await?;

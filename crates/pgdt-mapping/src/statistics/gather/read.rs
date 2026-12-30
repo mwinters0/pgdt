@@ -108,19 +108,20 @@ pub(super) struct Reader {
     /// and its last.
     run: Option<RunField>,
     /// The first field this observer met that PostgreSQL refuses, by its
-    /// type's `*_in` or its column's `NOT NULL`, and was not told to go past:
+    /// type's `*_in`, its column's `NOT NULL` or its assignment to the column,
+    /// and was not told to go past:
     /// what it gathered is freed and no further field is read — but for an
     /// `INSERT` run's, read on and raised at its statement's end. A piece
     /// carries it into the block it is absorbed into.
     pub(super) refused: Option<FieldRefusal>,
-    /// The fields PostgreSQL refuses, by type or `NOT NULL`, that this
-    /// observer keyed and went past, told to ignore them. A piece's is
+    /// The fields PostgreSQL refuses, by type, `NOT NULL` or assignment, that
+    /// this observer went past, told to ignore them. A piece's is
     /// folded into its block's, its first numbered past the block's rows, as
     /// a refusal is.
     ignored: Option<IgnoredRefusals>,
     /// The rows this observer has been handed, and, in a block, those of
-    /// every piece it has absorbed, **counted whether or not it has
-    /// stopped**: a piece made before a decline can still refuse, and its
+    /// every piece it has absorbed, **counted past a decline**, though not past a
+    /// refusal: a piece made before a decline can still refuse, and its
     /// line is numbered past every row before it ([`FieldRefusal::line`]).
     rows: u64,
     /// The columns whose first gone past the row begun made, which an
@@ -657,10 +658,11 @@ impl Reader {
         }
     }
 
-    /// Under the instrument, what this reader allocated in a statistics
-    /// scope is freed in one, as it was allocated, and its walks and the
+    /// Under the instrument, the fields this reader holds, allocated in a
+    /// statistics scope, are freed in one, and its walks and the
     /// field being handed over outside every one, as they were, whatever
-    /// scope the reader is dropped in (`pgdt_core::instrument`).
+    /// scope the reader is dropped in (`pgdt_core::instrument`). What else it
+    /// has is freed in the scope its holder drops it in.
     #[cfg(feature = "introspect")]
     pub(super) fn free_attributed(&mut self) {
         let _attributed = StatisticsScope::enter();

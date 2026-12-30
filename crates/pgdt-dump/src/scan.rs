@@ -1,12 +1,13 @@
 //! Line-anchored structural scanner for `pg_dump` plain-format files.
 //!
 //! [`Scanner`] is a pure synchronous state machine. It owns or copies none of
-//! the bytes it scans but the names a header states, an `INSERT` run's table
-//! prefix and the rows it writes for one ([`run`]): the caller owns a buffer, hands it out as a
-//! slice, and the scanner reports how much of it was consumed. That keeps the
-//! events zero-copy and lets the same state machine serve every driver: the
-//! serial read loops through [`ChunkedScanner`] (`chunked`), and a piece of
-//! `pgdt_mapping`'s interior split over each read it makes ([`piece`]).
+//! the bytes it scans but the names a header states, an open dollar quote's tag,
+//! an `INSERT` run's table prefix and the rows it writes for one ([`run`]): the
+//! caller owns a buffer, hands it out as a slice, and the scanner reports how
+//! much of it was consumed. That keeps the events zero-copy and lets the same
+//! state machine serve every driver: the serial read loops through
+//! [`ChunkedScanner`] (`chunked`), and a piece of `pgdt_mapping`'s interior
+//! split over each read it makes ([`piece`]).
 //!
 //! Robustness rules this implements (see `docs/design/decisions.md`,
 //! "D23"):
@@ -452,7 +453,8 @@ enum Endings {
     /// Entered inside the block: the pass that entered it at its header
     /// checked its rows, and every replay reads a block that pass mapped.
     Unchecked,
-    /// Entered at the header: a row ending otherwise than the first is
+    /// Entered at the header, or at the first row for a reader of the whole block
+    /// ([`Scanner::holding_endings`]): a row ending otherwise than the first is
     /// refused, naming `table`, as a restore refuses it.
     Refused { table: String, first: Option<RowEnding> },
     /// One piece of the interior, which cannot tell its first row from the
@@ -673,8 +675,9 @@ impl Scanner {
     /// A resume point is a COPY block boundary (a cached block's
     /// `data_offset` or `end_offset`), a row start inside a block's data
     /// (a leader piece after its resync), a run's checkpoint
-    /// ([`Self::resume_in_run`]), or where an archive's entry's definition
-    /// starts, none of them inside a quoted region, so the
+    /// ([`Self::resume_in_run`]), where an archive's entry's definition
+    /// starts, or where a prepass stopped (`Preamble::end`), at a block, a run or
+    /// the comment ahead of one, none of them inside a quoted region, so the
     /// lexer restarts between tokens — or a run piece's entry
     /// (`Self::enter_run`), whose run reader takes the lexer state the
     /// entry carries. It restarts under `strings`, which
@@ -986,8 +989,9 @@ impl Scanner {
     }
 
     /// The qualified name of the table whose block the scanner is inside,
-    /// where it entered the block at its header — `None` outside a block,
-    /// and inside one it was resumed in, whose reader knows the table.
+    /// where it entered the block at its header or was told the table
+    /// ([`Self::holding_endings`]) — `None` outside a block, and inside any
+    /// other it was resumed in, whose reader knows the table.
     pub fn copy_table(&self) -> Option<&str> {
         match (&self.state, &self.endings) {
             (State::InCopy { .. }, Endings::Refused { table, .. }) => Some(table),
@@ -1005,8 +1009,8 @@ impl Scanner {
     }
 
     /// What the line or unit the scanner stands in is part of, where it
-    /// knows: a block it entered at its header, or the `INSERT` run it is
-    /// reading ([`Error::LineTooLong`]).
+    /// knows: a block whose table it knows ([`Self::copy_table`]), or the
+    /// `INSERT` run it is reading ([`Error::LineTooLong`]).
     pub(crate) fn line_of(&self) -> Option<LineOf> {
         match &self.state {
             State::InRun(run) => Some(LineOf::Insert(run.table.clone())),
@@ -1107,8 +1111,9 @@ impl Scanner {
         }
     }
 
-    /// **The columns the open run lists**, in its order: those its first
-    /// written tuple founded ([`RunEnd::columns`]), its table's declared ones
+    /// **The columns the open run lists**, in its order: those founded at the
+    /// first tuple whose statement's columns can be read ([`RunEnd::columns`]),
+    /// whether or not its row was written, its table's declared ones
     /// before it. `None` outside a run, and in a run of no statement whose
     /// table nothing declares.
     pub fn run_columns(&self) -> Option<Vec<String>> {
@@ -1313,16 +1318,17 @@ impl Scanner {
         used
     }
 
-    /// Produce the next event from `buf`, which holds the file bytes starting
-    /// at [`position`](Self::position) minus the already-consumed prefix.
+    /// Produce the next event from `buf`, which holds the file bytes from the
+    /// first the caller has not been told are consumed
+    /// ([`take_consumed`](Self::take_consumed)).
     ///
     /// `eof` must be true only when `buf` runs to the true end of the file.
     /// Returns `None` when more data is needed (or, at EOF, when the file is
-    /// exhausted).
+    /// exhausted), and of an `INSERT` run where it stopped at a tuple for its
+    /// read loop to draw first, or its piece is read.
     ///
-    /// **Its frame is every line's**: a run's piece checks here grow it for a
-    /// `COPY` row's line too, which only moving a run's line out of it wins
-    /// back (`docs/design/decisions.md`, "D108").
+    /// **Its frame is every line's**: what a run's piece checks here take of it
+    /// a `COPY` row's line pays too (`docs/design/decisions.md`, "D108").
     pub fn next_event<'b>(&mut self, buf: &'b [u8], eof: bool) -> Result<Option<Event<'b>>> {
         loop {
             if self.pos >= buf.len() {

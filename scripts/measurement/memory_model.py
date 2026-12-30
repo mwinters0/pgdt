@@ -15,7 +15,8 @@ from measurement import formatting
 #: argument: a second authority on the library's own constants goes stale
 #: silently, and a literal checked by hand once is exactly as good until the
 #: constant moves — at which point the figure is stale on paths its `depends`
-#: already names. It is what a run that states no budget gets, which is the one
+#: already names. It is what a run gets whose source recommends nothing or that
+#: finds no allowance, which is the one
 #: reading `reserve` takes off the budget axis.
 LIBRARY_DEFAULT_BUDGET = 64 << 20
 
@@ -155,9 +156,9 @@ def stated_allowance(budget: int) -> int:
 #: two, and both are registered before the sitting.
 #:
 #: Read off the reserve constant's five-build grid under today's charge rather
-#: than fitted: the worst surviving parcel-path remainder there is 238.6 MiB at
-#: 24 MiB blocks and 142.0 MiB at 128, and this is the worst rounded up to a
-#: 64 MiB step (`rederived_unpooled_bound`), about 17 MiB above it. The
+#: than fitted: the worst surviving parcel-path remainder there is 237.6 MiB at
+#: 24 MiB blocks and 141.0 MiB at 128, and this is the worst rounded up to a
+#: 64 MiB step (`rederived_unpooled_bound`), about 18 MiB above it. The
 #: published `reserve` sitting's worst remainder rounds by the same arithmetic
 #: to 192 MiB (`docs/design/decisions.md`, "I/O, memory and parallelism").
 LIBRARY_MEMORY_UNPOOLED_BOUND = 256 << 20
@@ -317,7 +318,8 @@ def charge_model(parcel: int, jobs: int, held: float) -> tuple[int, int, float]:
     - **pool** is `pool_bytes`, the part of that bill the parcel pool's
       retention list accounts for — inside `billed`, reported beside it because
       it is the one term no reader holds.
-    - **unnamed** is `held - billed`, which is glibc's arena retention as far
+    - **unnamed** is `held - billed`, which is the allocators' retention, glibc's
+      arenas' and mimalloc's, as far
       as any reading here goes (`measurements.md`, "What a scan holds above the
       budget it was given").
 

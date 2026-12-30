@@ -204,7 +204,7 @@ impl BlockingRead for DeframedRead {
     }
 
     /// Its file's, whose parcel each chunk is copied out of, no framed byte asked
-    /// for past those the chunk needs ([`Walk::of_a_held_parcel`]).
+    /// for past those the chunk needs or a data block's head ([`Walk::of_a_held_parcel`]).
     fn holding(self: Arc<Self>, hold: &Arc<ParcelHold>) -> Arc<dyn BlockingRead> {
         let file = Arc::clone(&self.file).holding(hold);
         let (chunks, pool) = (Arc::clone(&self.chunks), Arc::clone(&self.pool));

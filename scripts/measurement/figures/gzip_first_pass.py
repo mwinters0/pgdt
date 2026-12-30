@@ -286,9 +286,9 @@ def run_gzip_first_pass(session: Session) -> str:
     the cost an upper count adds, by falsifiers written before any reading:
     once the physical count beats the logical one, oversubscription is
     falsified by the physical count beating the logical count less one too,
-    and a shared core or cache by its not beating it. A file the serial pass
-    beats an upper count on is named as a regression and settles nothing
-    (`GZPASS_UNLIFTED`).
+    and a shared core or cache by its not beating it. A file the physical count
+    does not lift whose serial pass beats an upper count is named as a
+    regression and settles nothing (`GZPASS_UNLIFTED`).
 
     **It prices the reach length too**: 1 MiB, the input chunk, against the
     shipped 4 MiB, rapidgzip's, at the physical count, the default, the

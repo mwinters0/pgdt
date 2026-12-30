@@ -131,7 +131,8 @@ pub(crate) struct ReachDecode {
     /// or member start at or past this bit, or at the file's end.
     until: u64,
     file_len: u64,
-    /// The most plaintext the decode may write before it stops.
+    /// The most plaintext the decode may hand back, refused once it has written
+    /// more, which it may up to its buffer's room.
     limit: usize,
     /// The plaintext buffer lent it, until it begins, or handed back by a
     /// decode the engine refused.
@@ -164,8 +165,8 @@ struct Running {
 
 impl ReachDecode {
     /// Reach `reach` decoded from `start`, with `window` the history before it,
-    /// to the first boundary or member start at or past `until`, writing at
-    /// most `limit` bytes of plaintext; `generation` is the pass's, for the
+    /// to the first boundary or member start at or past `until`, refused past
+    /// `limit` bytes of plaintext; `generation` is the pass's, for the
     /// result to be recognised by.
     pub(crate) fn new(
         (reach, generation): (u64, u64),

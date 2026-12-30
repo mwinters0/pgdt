@@ -72,10 +72,10 @@ PREBUILT_MOUNT = "/out"
 #: **Why a licence at all.** The flagless family's whole subject is a rule that
 #: aims resident *at* the allocation, so a leg sitting against its own ceiling
 #: is the arrangement under test rather than a mis-set apparatus. Failing fast
-#: on the first one loses every leg behind it — which is what happened: an hour's
-#: `--alone` sitting died on its fifth leg of eighteen and published no account
-#: at all, so the mechanism legs, the path step and the whole stated-budget axis
-#: were paid for and thrown away.
+#: on the first one loses every leg behind it — which is what happened: an
+#: `--alone` sitting died on its sixth leg and published no account at all, the
+#: five it had run thrown away and the mechanism legs, the path step and the
+#: whole stated-budget axis never reached.
 #:
 #: **Why it is per family and never harness-wide.** Everywhere else a kill *is*
 #: the apparatus failing, and being loud about it is what caught the one that

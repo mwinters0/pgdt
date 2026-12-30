@@ -82,8 +82,8 @@ async fn a_first_read_keeps_a_chunk_a_spacing() {
     }
 }
 
-/// **Readers beside one another keep what one going through alone does**, each
-/// chunk met told once.
+/// **Readers beside one another keep what one going through alone does**, a
+/// chunk several of them met kept once.
 #[tokio::test]
 async fn first_reads_beside_one_another_keep_one_list() {
     let (_file, local) = source_of(&chunked(100).1);

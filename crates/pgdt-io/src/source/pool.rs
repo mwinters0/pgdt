@@ -1,4 +1,5 @@
-//! The buffer pool every source but the remote one reads into — a read unit's
+//! The buffer pool every source reads into but the remote one and a compressed
+//! `toc.dat`'s, decoded whole at its open — a read unit's
 //! chunk pool, and the parcel pool the parcel path decodes into.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -51,9 +52,10 @@ pub(crate) const POOL_DEPTH: usize = 4;
 /// The read path's steady state is chunk-sized — [`crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES`],
 /// tunable through `ReadOptions::chunk_size_bytes`. What can be far larger is
 /// `pgdt_dump::attach_text`'s reads of the DDL between data blocks, one per
-/// contiguous run, made as a map is built and repeated by no scan; holding one of those for the rest of a process would trade
-/// what a scan holds resident (`peak-rss`) for an allocation nothing asks for
-/// twice.
+/// contiguous run each time a pass attaches its map's text, and no read
+/// loop's; holding one of those for the rest of a process would trade
+/// what a scan holds resident (`peak-rss`) for an allocation seldom asked for
+/// again.
 ///
 /// **Size stands in for one-off-ness, and the caller is what overrides it**:
 /// [`Holdings::set_read_size`](crate::Holdings::set_read_size) names the length a read loop is about
@@ -120,7 +122,8 @@ pub(crate) struct BufferPool {
     /// The ceiling on the free list in slots, whatever the budget affords:
     /// [`POOL_DEPTH`], which the decode budget's chunk pool keeps however
     /// many readers read, and which a pool seating its readers raises to one
-    /// slot per reader still reading above it (`Seats::depth`):
+    /// slot per reader still reading above it (`Seats::depth`), or more while a
+    /// first pass files ahead of its readers:
     /// the parcel pool ([`DecodeBudget::apportion`](crate::source::compressed::parcels::DecodeBudget::apportion))
     /// and each of an opened dump's owner's chunk pools (`Holdings::hear`).
     depth: AtomicUsize,
@@ -466,9 +469,9 @@ impl BufferPool {
     /// down to a lowered limit ([`ParcelCache::give_back`](crate::source::compressed::parcels::ParcelCache::give_back)).
     ///
     /// **It is a true bound only because [`BufferPool::keeps`] refuses
-    /// anything above a slot — the slot when the buffer came back, so a
-    /// smaller one announced since holds larger free buffers until they are
-    /// taken — and [`BufferPool::reserve`] takes the retained
+    /// anything above a slot — the slot when the buffer came back, so free
+    /// buffers longer than one announced since, or more than its slots, are held
+    /// until they are taken or the pool is sized again — and [`BufferPool::reserve`] takes the retained
     /// blocks out of the free list's share — and only for one reader**: with
     /// several decoding at once the retention list outgrows its share by up to
     /// their number (`StreamCharge::worker_memory`). This is what a budget of

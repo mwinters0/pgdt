@@ -46,7 +46,7 @@ const SPILLING: Spilling = Spilling {
 /// What one forward decode of the pass holds besides the plaintext it hands
 /// out: the inflater and its window, the window copy a checkpoint is read out
 /// of, and the compressed input chunk. The parallel frontier keeps 32 KiB of
-/// history beside those, which leaves its inflater's few KiB of state unbilled.
+/// history beside those, which leaves its inflater's code tables unbilled.
 ///
 /// Deficiency register: `deficiency: KD152` — a fetched frontier's input is
 /// the rest of the download's piece it stands in (`Download::read_frontier`),
@@ -118,7 +118,7 @@ impl FirstPass<Deflate<Frontier>> {
 
     /// A pass named `named` from the file's first byte, placing checkpoints
     /// at `spacing` and keeping their windows in `store`, its first read
-    /// saying it has started.
+    /// saying it has started, or an entry's the first past `spacing`.
     pub(crate) fn spaced(
         named: Named,
         feed: Feed,
@@ -154,7 +154,7 @@ impl FirstPass<Deflate<Frontier>> {
     /// incomplete index a previous pass over the *same* file saved, its
     /// windows read through the provider riding on it and those it places
     /// kept in `store`, its first read saying it has started and from
-    /// which checkpoint.
+    /// which checkpoint, or an entry's the first past the store's spacing.
     ///
     /// **Checked against the file, reading no bytes of it**: an index whose
     /// last checkpoint lies at or past the file's end, or that `pgdt_gzip_seek`

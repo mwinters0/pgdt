@@ -28,8 +28,9 @@ use crate::statistics::account::Charge;
 use crate::statistics::account::Term;
 
 /// A field PostgreSQL refuses — one its type's `*_in` refuses, met while
-/// keying it ([`BoundsGatherer::observe`]), or a NULL its column's `NOT NULL`
-/// refuses. A strict parse's check refuses through `FieldCheck` instead.
+/// keying it ([`BoundsGatherer::observe`]), a NULL its column's `NOT NULL`
+/// refuses, or a value it refuses to assign to the column. A strict parse's
+/// check refuses through `FieldCheck` instead.
 #[derive(Debug)]
 pub(super) struct Refused;
 
@@ -144,7 +145,8 @@ pub(super) struct BoundsGatherer {
 type ClosedTiers = [(Option<Bounds>, u8); 2];
 
 /// A closed group held a value its bounds could not cover, so it has none —
-/// where a group with `None` and no flag held no non-NULL value.
+/// where a group with `None` and no flag held no non-NULL value but one past a
+/// tier, which [`BoundsGatherer::tiers`] holds.
 const LOST: u8 = 1;
 
 /// Where a tier's extremes sit among a group's: the engine's, then the

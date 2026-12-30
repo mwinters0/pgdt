@@ -88,8 +88,8 @@ impl ChunkedRunPiece {
             scanning: None,
         };
         // Its scanner has read them, so they are a unit it holds and has
-        // scanned past, as a carry pass leaves one (`Leftover::Unit`); with
-        // an empty carry, the loop never ends.
+        // scanned past, as a carry pass leaves one (`Leftover::Unit`), and not
+        // an empty carry.
         if !held.is_empty() {
             chunked.carry.left = Leftover::Unit { from: 0, scanned: (at - held.start) as usize };
         }
@@ -97,19 +97,20 @@ impl ChunkedRunPiece {
     }
 
     /// **The piece guessed at the first cut line at or past `from` before
-    /// `to`**, found by reading a chunk at a time from `from` on `thread`,
-    /// the piece's reader's, which so writes its first chunk, and
+    /// `to`**, found by reading a chunk at a time from the byte before `from` on
+    /// `thread`, the piece's reader's, which so writes its first chunk, and
     /// guessed from it over `base`'s run ([`RunEntry::at_cut`]), numbering
     /// its lines from the first, to the first cut line at or past `limit`:
     /// the guess, which the exit before it settles or refutes, and the piece,
     /// its first chunk the rest of the search's last read where the cut line
-    /// began in it, read again from the line's start otherwise. `None` where no
-    /// cut line starts there, the piece empty.
+    /// began in it, read again from the line's start otherwise, or where the
+    /// file's end ends that line. `None` where no cut line starts there, the
+    /// piece empty.
     ///
-    /// **It draws nothing while it searches**: it holds a read and the first
-    /// bytes of the line being looked at, no more than
-    /// [`RunEntry::cut_head`] of them, which its reader's own term holds
-    /// ("D198"). **No read of it begun before `to`'s last byte crosses it**, so
+    /// **It draws nothing while it searches** ("D198"): it holds a read, its
+    /// reader's own term, and the first bytes of the line being looked at, no
+    /// more than [`RunEntry::cut_head`] of them, on no bill.
+    /// **No read of it begun before `to`'s last byte crosses it**, so
     /// a piece no line starts in is found empty out of its own bytes, and one a
     /// line starts in by no more than that line's first past them.
     pub async fn at_cut(

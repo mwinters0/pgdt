@@ -56,9 +56,9 @@ impl HeldIn {
 const TAIL: usize = 64;
 
 /// **The rows of one compressed entry of an archive, its offsets the
-/// entry's**, holding no decode of its own: until a read has met the entry's
-/// end they are read by a first pass over its stream, begun at the first of
-/// them, and from then on by the index that pass filed with the dump, or a
+/// entry's**, holding no decode of its own: until a first pass over its stream
+/// has met the entry's end they are read by that pass, begun at the first of
+/// them, and from then on by the index it filed with the dump, or a
 /// cache's, through the compressed source a compressed dump is read by. So a
 /// read of one indexed enters at its rows, and either is split among readers.
 ///
@@ -75,8 +75,9 @@ const TAIL: usize = 64;
 /// with what stopped it.
 ///
 /// **What the archive's readers are is the archive's**: what one is
-/// recommended and charged, and what a run tells it. A test holds it to
-/// answering every method of the trait itself.
+/// recommended and charged, and what a run tells it, but how far a fold has
+/// come, which the entry's own stream hears, its pass hearing the floor too. A
+/// test holds it to answering every method of the trait itself.
 pub struct CompressedEntry {
     archive: Arc<dyn ByteRangeSource>,
     entry: Arc<Reading>,
@@ -435,8 +436,10 @@ impl BlockingRead for RowsRead {
         read.map_err(|error| self.entry.refused(error))
     }
 
-    /// Its own reader reads a parcel at a time and holds each by the view it
-    /// reads (`docs/design/decisions.md`, "D325").
+    /// Itself, holding nothing between two reads: a `COPY` piece's reader reads
+    /// a parcel at a time and holds each by the view it reads
+    /// (`docs/design/decisions.md`, "D325"), and an `INSERT` run's, reading by
+    /// chunks, holds none from one to the next.
     fn holding(self: Arc<Self>, _: &Arc<ParcelHold>) -> Arc<dyn BlockingRead> {
         self
     }

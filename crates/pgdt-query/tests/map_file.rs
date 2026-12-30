@@ -135,9 +135,10 @@ async fn a_cold_map_file_matches_build_index() {
 ///
 /// **A fixture is small, so the chunk size is announced small.** The local
 /// source's partition is a fixed multiple of the read chunk, so at the shipped
-/// 1 MiB every block here is inside one partition and the scheduler correctly
-/// declines all of them — which would make this the serial path compared to
-/// itself. 64 bytes splits nearly every block, 512 splits the larger ones and
+/// 1 MiB every block here is inside one partition and none is cut — which would
+/// make this the serial path compared to
+/// itself. At 64 bytes the scheduler takes every block past a chunk and cuts
+/// those past a partition, at 512 it takes the larger ones and
 /// leaves the rest to the serial scanner, so the mixed case — a scan that
 /// alternates between the two paths — is in here too. `tests/wait_policy.rs` is
 /// where "the leader was actually reached under these options" is asserted, off
@@ -277,8 +278,8 @@ async fn a_cold_query_of_a_run_s_table_stops_at_its_end() {
 /// A block-rich dump with one three-row `COPY` block per table, the schema
 /// section first the way `pg_dump` orders a plain dump. The shape koji cannot
 /// show — block-rich and byte-poor — at a size a test can afford, and the one
-/// the save throttle's gate actually closes over: every block after the first
-/// completes far inside 20× the first save's own cost.
+/// the save throttle's gate is for: each block takes far less to read than a
+/// save to write.
 fn block_rich(dir: &Path, tables: usize) -> PathBuf {
     let mut sql = String::from("SET client_encoding = 'UTF8';\n\n");
     for i in 0..tables {
@@ -344,8 +345,8 @@ async fn a_query_settles_on_a_late_block_and_banks_every_block_before_it() {
 
 /// **An interrupt banks every block that closed before it**, whether or not a
 /// save fell due there (`docs/design/decisions.md`, "D62"): the flag trips
-/// inside the 31st of 40 small blocks, whose closes come faster than a save
-/// earns its cost, and the map and the cache both end at the 30th's end.
+/// inside the 31st of 40 small blocks,
+/// and the map and the cache both end at the 30th's end.
 #[tokio::test]
 async fn an_interrupt_banks_every_block_that_closed() {
     let dir = tempfile::tempdir().unwrap();
@@ -550,9 +551,9 @@ async fn a_complete_cache_is_reported_without_rescanning() {
     );
 }
 
-/// A [`ByteRangeSource`] that refuses to read past `fail_at` — the killed
-/// `pgdt parse` these tests cannot produce with a signal. Everything below
-/// `fail_at` reads normally, so the scan makes real progress and banks real
+/// A [`ByteRangeSource`] that refuses a read starting at or past `fail_at` — the
+/// killed `pgdt parse` these tests cannot produce with a signal. One starting
+/// below reads whole, so the scan makes real progress and banks real
 /// saves before it dies.
 struct FailsPast {
     inner: Arc<dyn ByteRangeSource>,
@@ -749,8 +750,8 @@ async fn a_full_scan_recovers_every_databases_ddl() {
     }
 }
 
-/// A [`ByteRangeSource`] that trips a cancellation flag once the scan asks for
-/// a byte at or past `trip` — the `SIGINT` these tests cannot deliver,
+/// A [`ByteRangeSource`] that trips a cancellation flag once a read starts at
+/// or past `trip` — the `SIGINT` these tests cannot deliver,
 /// arriving at a file offset instead of at a wall-clock moment. The read
 /// itself succeeds, so the scan is stopped by the flag alone and never by an
 /// I/O failure.
@@ -905,13 +906,14 @@ impl ByteRangeSource for Drops {
 }
 
 /// **The interrupt guard, reached inside a region the workers were splitting.**
-/// A `COPY` block of many pieces is cancelled with several of them out, a
-/// region's leader reading the flag before it cuts each, and abandoned already
+/// A `COPY` block of many pieces is cancelled as its first is read, a
+/// region's leader reading the flag before it cuts each, and abandoned
 /// partly scanned: nothing about it is banked, the map ends at the
 /// last block to have closed, and the scan is a resume point like any other.
 ///
 /// The flag trips on the first read at or past the block's `data_offset`, which
-/// is the leader's own first read — so the pieces cut first are folded, no
+/// is the leader's own first read — so the one piece out, a region being entered
+/// one wide (`docs/design/decisions.md`, "D341"), is folded, no
 /// other is cut, and the interior is left unfinished by construction rather than by
 /// timing.
 #[tokio::test]
@@ -1011,9 +1013,8 @@ async fn an_interrupt_as_a_region_ends_the_file_leaves_the_map_whole() {
 /// yields to the runtime eight times before it does, where every later one
 /// fails on its first poll.
 ///
-/// That is the arrangement the ordering rule exists for and the one a real
-/// source produces only by luck — four workers reading four pieces of one
-/// region, the earliest of them the slowest to come back. The failure names its
+/// Of several pieces out at once that would be the arrangement the ordering
+/// rule exists for, the earliest the slowest to come back. The failure names its
 /// own offset, so the test can say *which* read the scan reported.
 struct FailsOutOfOrder {
     inner: Arc<dyn ByteRangeSource>,
@@ -1063,16 +1064,12 @@ impl ByteRangeSource for FailsOutOfOrder {
 }
 
 /// **The lowest-offset error is the one a split region raises**
-/// (`docs/design/decisions.md`, "D52"). Four workers each fail on their own piece of one `COPY` block's
-/// interior, and the *earliest* piece is deliberately the last to answer — so a
-/// scheduler that raised whichever failure arrived first would report the
-/// second worker's offset, and a user re-running to confirm the failure would
-/// get a different message each time.
+/// (`docs/design/decisions.md`, "D52"): every read from the `COPY` block's
+/// `data_offset` on fails, and the scan names that offset.
 ///
-/// The first four pieces out are of eight 64-byte chunks each, starting at the
-/// block's `data_offset`, so
-/// the four failing offsets are known exactly and the assertion names one
-/// rather than a set.
+/// **Two failures never race here**: a region is entered one piece wide ("D341"),
+/// so its first piece alone is out and fails before a second is cut. This holds
+/// nothing of the order between two pieces' failures.
 #[tokio::test]
 async fn the_lowest_offset_error_is_the_one_a_split_region_raises() {
     let mut file = b"COPY public.t (a) FROM stdin;\n".to_vec();
@@ -1725,7 +1722,7 @@ async fn a_scan_cancelled_before_it_starts_maps_only_the_preamble() {
 
 /// Two copies of `edge_cases/create.sql` concatenated, the second's database
 /// renamed. A `pg_dumpall` and a bare `cat a.sql b.sql` are different shapes
-/// (I9) and this is the only fixture for the second one, so it stays beside
+/// (I9) and no fixture on disk is the second one, so it stays beside
 /// the real dump rather than being replaced by it. The name is deliberately
 /// not `pgdt_fixture_2`, which the synthetic multi-database helpers elsewhere
 /// in the suite use: with both constructions in one file, a failure naming

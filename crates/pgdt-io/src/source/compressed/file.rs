@@ -1,6 +1,6 @@
 //! The compressed source over a stream pulled through its positioned read, as
-//! a local file is: a parcel decoded into a slot where the budget holds one,
-//! piecewise past it.
+//! a local file is: a parcel decoded into a slot where the budget holds what a
+//! reader doing so costs, piecewise past it.
 
 use std::future::Future;
 use std::ops::Range;
@@ -47,13 +47,14 @@ use crate::source::positioned::Positioned;
 ///
 /// **Two arms, and the budget picks between them**, as the fetched source's do:
 ///
-/// - Where the stated budget holds a decoded parcel, a read decodes the
+/// - Where the stated budget holds what one reader of whole parcels costs, the
+///   retention list with it (`StreamCharge::affordable`), a read decodes the
 ///   parcels it lands in into slots of its owner's `ParcelCache` and slices the
 ///   answer out of them, a pallet of several parcels decoded a parcel at a
 ///   time by a decoder kept standing between them (`Standing`). The codec
 ///   names a parcel from its index alone, so no lock is held across a
 ///   decode; what this arm does take is that `ParcelCache`'s retention
-///   list and the standing decoders' list.
+///   list, the pools' and the standing decoders' list.
 /// - Where it does not, the pallet is read **in pieces** through one live
 ///   handle, kept across reads so a forward scan continues rather than
 ///   restarting (`LivePallet`).
@@ -280,7 +281,8 @@ impl CompressedFileSource {
     // Deficiency register: `deficiency: KD26` — this index and the parcel
     // table read off it (`Parcels`) are the only terms in the memory account
     // that grow with the *file* rather than with the worker count, but a
-    // directory archive's compressed `toc.dat` held decoded, one index an
+    // directory archive's compressed `toc.dat` held decoded and the list of the
+    // parcels a first pass filed (`OpenParcels`), one index an
     // archive's compressed entry among them (D333), and a source whose index is not small beside
     // [`MEMORY_UNPOOLED_BOUND`] therefore holds bytes no charge names.
     // **(c) unowned**; closing it means a per-source term, which

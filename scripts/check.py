@@ -78,14 +78,14 @@ on compiles nowhere a warning would surface, so `test_check` asserts off
 `cargo metadata` that every feature a member declares is turned on by one --
 the workspace's, a library's alone or a set -- or is exempted in
 `UNLINTED_FEATURES` with its reason. The sets are named rather than generated
-(`cargo hack --each-feature`), which refuses the two exclusive choices
-(`pgdt-gzip-seek`'s inflater, `pgdt`'s allocator) until told them in its own syntax
-and then lints combinations nobody builds.
+(`cargo hack --each-feature`), which fails at the two exclusive choices
+(`pgdt-gzip-seek`'s inflater, `pgdt`'s allocator) until each run breaking one is
+excluded by name, and then lints combinations nobody builds.
 
-**A set offered to an embedder runs its suite too** (`FeatureBuild.tested`,
-the `tested` check, `run_tested`): a configuration the crate offers routes
-code no other build reaches, so its tests are run under it, not only
-linted -- today `pgdt-xz-seek`'s unsafe-free build. **So do the test targets
+**A set offered to an embedder that routes code no other build reaches runs
+its suite too** (`FeatureBuild.tested`, the `tested` check, `run_tested`), not
+only linted -- today `pgdt-xz-seek`'s unsafe-free build, `datafusion-pgdump`'s
+`http` being on in the workspace's suite. **So do the test targets
 only one set compiles** (`FeatureBuild.tests`), and those alone: the
 instrument's, `#![cfg(feature = "introspect")]` whole, which the suite builds
 empty, so one that failed would fail unseen. `test_check` holds every such file
@@ -168,9 +168,9 @@ before the member's:
   library among them alone too and each feature set of theirs -- every set
   of a workspace-wide build being every package's -- and doc-tested where
   they have a library, as
-  is a library whose own tests read a changed path; each tested set
+  is a library whose own tests read a changed path; each set that runs tests
   (`FeatureBuild.runs`) of a package run whole, or one of whose targets
-  reads the path, runs its suite whole; and the module graph runs, whole,
+  reads the path, runs all it runs; and the module graph runs, whole,
   since its index is.
 - **A comment, inside a workspace member** -- a `.rs` file in both trees
   whose `code_of` is unchanged, a doc comment's fenced doctest counting as
@@ -571,7 +571,7 @@ SUITE = "nextest"
 #: (`runs/m424-suite-memory/`).
 SUITE_MEMORY = "13g"
 #: The checks run beside the suite from its build's exit on, each a few cores
-#: at most.
+#: on average and more in bursts.
 BESIDE = ("tested", "graph", "unittest")
 #: The limit of each image check in `BESIDE`, which it must fit the host with
 #: to run beside the suite (`Beside`). Each is its container's
@@ -1151,7 +1151,8 @@ class FeatureBuild:
     build is: `package` under `features`, alone, or over the whole workspace
     where `workspace` -- as the instrument is built, every member's
     `introspect` turned on through `pgdt`'s. Every one is linted; one
-    `tested` -- a configuration offered to an embedder -- runs its suite too,
+    `tested` -- a configuration offered to an embedder, routing code no other
+    build reaches -- runs its suite too,
     and one naming `tests`, the test targets no other build compiles, runs
     those."""
 

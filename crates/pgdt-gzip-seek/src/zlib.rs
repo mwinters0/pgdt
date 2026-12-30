@@ -271,8 +271,8 @@ impl Raw {
         self.check(rc)
     }
 
-    /// Copy the window — the last plaintext this stream produced, up to
-    /// [`WINDOW_SIZE`] of it — into `buf`, answering its length.
+    /// Copy the window — the last plaintext this stream was seeded with or
+    /// produced, up to [`WINDOW_SIZE`] of it — into `buf`, answering its length.
     pub(crate) fn dictionary(&self, buf: &mut [u8; WINDOW_SIZE]) -> usize {
         let mut len: c_uint = 0;
         // SAFETY: `buf` holds `WINDOW_SIZE` bytes, which the API documents as

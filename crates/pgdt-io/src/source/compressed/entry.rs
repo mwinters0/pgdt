@@ -96,7 +96,8 @@ impl EntryCodec {
     /// `longest` how many bytes the longest is stored in: zstd's by the window
     /// its first frame declares, and the least where there is no `stream` or it
     /// does not read, the read of its rows saying why; and a gzip file's by
-    /// whether any is long enough that a task decodes ahead of the frontier.
+    /// how many tasks the longest is long enough to have decode ahead of the
+    /// frontier.
     pub(crate) fn pass_charge(
         self,
         held: HeldIn,

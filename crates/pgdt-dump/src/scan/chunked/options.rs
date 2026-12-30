@@ -1,6 +1,6 @@
-//! **What a read loop is told before its first read, and what it then tells its
-//! dump's owner**: its chunk, the bound its lines are held to, and the
-//! concurrency its pass may use.
+//! **What a read loop is told before its first read** — its chunk, the bound its
+//! lines are held to and the concurrency its pass may use — **and what it then
+//! tells its dump's owner**.
 
 use pgdt_core::LINE_BOUND;
 use pgdt_io::{
@@ -9,8 +9,8 @@ use pgdt_io::{
 
 use crate::scan::RUN_CHECKPOINT_SPACING;
 
-/// **How a chunked read loop reads**: the chunk it asks of the source — all
-/// [`ChunkedScanner`](super::ChunkedScanner) reads, and with a [`Parallelism`] a [`ScanOptions`].
+/// **How a chunked read loop reads**: the chunk it asks of the source, all a
+/// caller states of it, and with a [`Parallelism`] a [`ScanOptions`].
 /// The line it carries across a chunk boundary is held to
 /// [`LINE_BOUND`], which no caller states (`docs/design/decisions.md`,
 /// "D164").
@@ -88,10 +88,10 @@ impl Default for ReadOptions {
     }
 }
 
-/// What a pass that gathers nothing reads with: its [`ReadOptions`] and the
+/// What the preamble's scan reads with: its [`ReadOptions`] and the
 /// concurrency it may use. Configuration only, reused across runs: the
 /// caller's ask that a pass stop is `pgdt_mapping::map_file`'s own argument,
-/// never a field here (`docs/design/decisions.md`, "D26"), and a gathering
+/// never a field here (`docs/design/decisions.md`, "D26"), and a mapping
 /// pass takes an arrangement in its place, whose parallelism and statistics
 /// allowance are one carve (`docs/design/decisions.md`, "D83").
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -107,7 +107,8 @@ pub struct ScanOptions {
     /// ([`pgdt_io::ReadingRun`]), which sizes its pools
     /// from the byte half and — for a compressed source — decides from it
     /// whether a whole block can be decoded at all. The `jobs` half is that
-    /// source's retention depth, one decoded block per concurrent reader, and
+    /// source's retention depth past its floor, one decoded parcel per
+    /// concurrent reader (`pgdt_io`'s `POOL_DEPTH`), and
     /// the ceiling on the workers `pgdt_mapping`'s `scan_region` and
     /// `scan_run` run over an open `COPY` block's interior and an `INSERT`
     /// run, which are what a `parse` splits by.

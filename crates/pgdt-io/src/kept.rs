@@ -190,7 +190,7 @@ pub fn jobs_in_flight() -> usize {
     IN_FLIGHT.load(std::sync::atomic::Ordering::SeqCst)
 }
 
-/// **`future`'s next poll, its jobs on kept threads waited out**: a reader
+/// **`future`'s next poll, the jobs it awaits on kept threads waited out**: a reader
 /// reads and scans on a thread it keeps (`docs/design/decisions.md`,
 /// "D281"), so a poll is pending while a job runs there, which says nothing
 /// of what it waits on. Polled again once no job is in flight, where that
@@ -235,13 +235,14 @@ pub fn settled_poll<F: std::future::Future + ?Sized>(
 
 #[cfg(feature = "test-support")]
 tokio::task_local! {
-    /// The jobs sent to any kept thread from the task [`counting_jobs`]
-    /// scopes.
+    /// The jobs [`Kept::run`] sent to any kept thread from the task
+    /// [`counting_jobs`] scopes.
     static COUNTED: Arc<std::sync::atomic::AtomicUsize>;
 }
 
-/// **`future`'s output, and how many jobs it sent to kept threads** while
-/// polled in this task — a task it spawns is not counted: what a test pins
+/// **`future`'s output, and how many jobs it sent to kept threads and awaits**
+/// while polled in this task — a task it spawns is not counted, nor a job whose
+/// answer nobody awaits: what a test pins
 /// a reader's jobs a chunk by (`docs/design/decisions.md`, "D281"). A test's
 /// seam, never an embedder's.
 #[cfg(feature = "test-support")]

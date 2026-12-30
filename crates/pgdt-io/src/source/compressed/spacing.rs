@@ -11,9 +11,10 @@ use std::num::NonZeroU64;
 /// start, twelve windows apart where that is wider, a parcel start alone at each
 /// multiple between (D286) — and a walk of BGZF members or a
 /// seek table's frames (D290) coalesces them into pallets cut so too: **the block `xz -T0` writes
-/// at its default preset**, so a pallet is an ordinary `.xz` block's size for
-/// the parcel cache, the partition grain and the resident bounds read off
-/// `.xz` (`docs/design/decisions.md`, "D113").
+/// at its default preset**, so a parcel is an ordinary `.xz` block's size for
+/// the parcel cache and the resident bounds read off `.xz`, and a pallet for the
+/// partition grain but where its places lie wider apart or are left out
+/// (`docs/design/decisions.md`, "D113").
 ///
 /// A shipped constant, never derived from the file: a first pass chooses it
 /// before it knows how long the file is.

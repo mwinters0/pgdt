@@ -69,7 +69,8 @@ enum Claim {
     Unasked(Option<Found>),
     /// This writer's, or the filesystem takes none.
     Held(Hold),
-    /// Another run's when this one first wrote, so this one saves nothing.
+    /// Another run's, met at a write: it holds the lock, or wrote the cache since
+    /// this one read or locked it, so this one saves nothing more.
     Forgone(OtherWriter),
     /// The writer is gone, whatever still reads the dump.
     Ended,

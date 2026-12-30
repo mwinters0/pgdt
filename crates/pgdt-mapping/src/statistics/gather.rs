@@ -175,7 +175,8 @@ pub(crate) fn observer_tracking(
 /// columns a request tracks none of is observed by, and what re-reads a block
 /// the cache holds that no strict parse checked. It answers
 /// [`BlockGathered::Checked`](pgdt_model::BlockGathered::Checked), or [`BlockGathered::Refused`](pgdt_model::BlockGathered::Refused) at the first
-/// field its type's `*_in` refuses or NULL its column's `NOT NULL` refuses,
+/// field its type's `*_in` refuses, NULL its column's `NOT NULL` refuses or
+/// value PostgreSQL refuses to assign to its column,
 /// and never declines, holding nothing. What it holds to check — a
 /// comparison plan per column, fixed per block and shared with its pieces,
 /// and each walking column's walk, which every piece builds at its first

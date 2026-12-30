@@ -30,7 +30,7 @@
 //! the symbol a static block is walked to, which only the frontier's decode
 //! sets a mark for, a reach being cut where one may be owed, and the blocks
 //! inside a BGZF member, where none is owed, which a reach's decode does not
-//! report — and one placement rule turns them into checkpoints
+//! report where it read the member's header, but for its stop — and one placement rule turns them into checkpoints
 //! (`placement.rs`). A guess
 //! that was wrong, or a decode a window the frontier holds contradicts,
 //! leaves the frontier to decode those bytes itself, so a pass handing out no
@@ -38,14 +38,15 @@
 //!
 //! **The frontier waits only for a decode, never for a speculation**: standing
 //! where a decode handed out begins, it waits for that decode — which, begun
-//! from the same bytes, costs at most what decoding them on would — and
+//! from the same bytes, is the work decoding them on would be — and
 //! anywhere else it decodes on, a speculation landing behind it being dropped.
 //! So the frontier never waits on what a speculation costs, though the tasks
 //! share the machine with it (`docs/design/decisions.md`, "D125"), and a
 //! speculation is handed out on a reach far enough ahead of the frontier to
-//! land before it gets there: as many reaches past it as it crossed while the
-//! last speculation on a reach's own start ran, and the caller's lead past
-//! that ([`Parallel::set_lead`]) — and none from when one finds nothing until
+//! land before it gets there: as many reaches past the one after the frontier's
+//! as it crossed while the last speculation on a reach's own start ran, and the
+//! caller's lead past that where the file is so long
+//! ([`Parallel::set_lead`]) — and none from when one finds nothing until
 //! the frontier next crosses a block start or a member start, so over a member
 //! whose writer ends no block the frontier decodes it alone, as the serial
 //! pass does.
@@ -251,7 +252,8 @@ pub struct Parallel {
     member: Crc,
     /// The member's header offset and first plaintext offset.
     member_at: (u64, u64),
-    /// The plaintext handed out so far, and how much of it the CRC-32s hold.
+    /// The plaintext handed out so far, and how much of it the CRC-32s hold or a
+    /// decode being served holds the CRC-32 of, joined once its piece is passed.
     plaintext: u64,
     folded: u64,
     next_reach: u64,
@@ -515,7 +517,8 @@ impl Parallel {
         self.speculating.len() + self.chain.guesses()
     }
 
-    /// The bytes the results held for the frontier hold, with the plaintext
+    /// The bytes the results held for the frontier hold, with the windows of the
+    /// decodes queued and of the chain's end, and the plaintext
     /// buffers kept for decodes to come.
     pub fn held(&self) -> usize {
         self.chain.held()

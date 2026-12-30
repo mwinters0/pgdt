@@ -15,20 +15,20 @@
 //! enough to gather thousands of groups; split across four workers; a re-parse
 //! at half that size that loads the first leg's cache and back-fills every
 //! block; and flagless. Each goes through two more, serial and split, that
-//! check every field and gather nothing, and is held there to nothing live at
-//! return. Half rather than twice: a group twice as wide holds
-//! more distinct texts than a dictionary keeps, and a leg gathering almost
-//! nothing judges nothing. The first is split once more under an allowance its
-//! statistics pass, so that a worker's piece declines, freeing all it holds
-//! while the others gather. The third, sixty-four text columns of distinct
+//! check every field and gather nothing, and is held there to no more live at
+//! return than `R`. Half rather than twice: of the first shape, a group twice as
+//! wide holds more distinct texts than a dictionary keeps, and a leg gathering almost
+//! nothing judges nothing. That shape is split once more under an allowance its
+//! statistics pass, so that what its workers gathered is freed and nothing is
+//! left live. The third, sixty-four text columns of distinct
 //! values at least `DICTIONARY_ENTRY_MAX_BYTES` long, goes through a flagless leg alone:
 //! a group of about sixty rows grows each column's open group by a stored
 //! value a row, towards the most a column holds open, so an observer passes a
 //! step every few rows. Each leg's report is held to the tolerance registered
 //! before the first reading, **in bytes and either way, with no proportional
-//! slack** — `S` being `STATISTICS_ACCOUNT_CHARGE_STEP`, the most growth an observer holds
-//! uncharged, and `R` the input's longest row, the most a column's decode holds
-//! beside it:
+//! slack** — `S` being `STATISTICS_ACCOUNT_CHARGE_STEP`, the growth past which an
+//! observer charges at its next row's end, and `R` the input's longest row, the
+//! most a column's decode holds beside it:
 //!
 //! - **at every update of the account**, it differs from the live statistics
 //!   bytes by no more than `S` for each observer open then, plus `R` — the
@@ -50,8 +50,8 @@
 //! where another thread frees between a charge and its allocation.
 //!
 //! The per-leg readings are printed, for a sitting's `runs/` artifact, and
-//! **every leg is read before any fails the test**, so that one past its
-//! tolerance hides no other.
+//! **every leg is read before one past its tolerance fails the test**, so that it
+//! hides no other.
 #![cfg(feature = "introspect")]
 
 use std::collections::HashMap;
@@ -64,7 +64,7 @@ use common::{pgdt, stderr_of};
 
 /// The least live statistics a leg at a stated group size must end holding,
 /// so that it judges a pass that gathered. A flagless leg gathers too few
-/// groups to meet it.
+/// groups to meet it, and the declining one ends holding nothing.
 const MEANINGFUL: u64 = 8 << 20;
 
 /// Each generated input's size.
@@ -351,7 +351,7 @@ fn the_account_reconciles_with_the_live_statistics_heap() {
         };
         let read = split("split", "2147483648");
         broken.extend(reconcile(&format!("{shape} split"), &read, true, longest));
-        // Wide text gathers too little to pass any allowance four workers get.
+        // Wide text gathers too little to pass the allowance this limit leaves.
         if shape == "reasonable" {
             let read = split("declining", "1073741824");
             assert_eq!(read["statistics_account_bytes"], 0, "{shape}: nothing declined");

@@ -43,16 +43,18 @@ pub use worker_memory::{RowWork, WorkerMemory};
 /// an `Option`, and `None` is the distinct fact that nobody stated a budget at
 /// all ([`Parallelism::default`], answered by [`DEFAULT_MEMORY_BUDGET`]).
 ///
-/// **Three mechanisms read it.** `memory_bytes`
-/// sizes both pools in a source and decides whether a compressed source can
+/// **What reads it.** `memory_bytes`
+/// sizes the pools the dump's owner holds and decides whether a compressed source can
 /// afford to decode a whole parcel (`docs/design/decisions.md`, "D15"); `jobs`
 /// sets the parcel pool's depth and a plain file's chunk pool's, `POOL_DEPTH`
-/// or the readers still reading if more, and — capped by what the bytes afford — how many
+/// or the readers still reading if more, the parcel pool's deeper while a first pass
+/// files ahead ("D344"), and — capped by what the bytes afford — how many
 /// sub-streams a partitioned replay is cut into
-/// (`pgdt_query::Table::plan`), a ceiling rather than a request. The
-/// third is `pgdt_mapping::interior`, which cuts a `COPY` block's interior and
+/// (`pgdt_query::Table::plan`), a ceiling rather than a request.
+/// `pgdt_mapping::interior` cuts a `COPY` block's interior and
 /// an `INSERT` run into as many pieces at a time
-/// (`docs/design/decisions.md`, "D48").
+/// (`docs/design/decisions.md`, "D48"). And a first pass decodes ahead, a
+/// ledger credits a park and a batch's span is narrowed by the two.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Parallelism {
     /// The serial code path: one thread, reading in file order — inside
@@ -64,8 +66,8 @@ pub enum Parallelism {
         /// budget beside it, so the budget survives the collapse.
         memory_bytes: Option<u64>,
     },
-    /// At most `jobs` concurrent workers, holding at most `memory_bytes`
-    /// between them.
+    /// At most `jobs` concurrent workers, within `memory_bytes` of pooled
+    /// buffers where the budget affords the count.
     Workers {
         /// The ceiling on concurrent workers — a ceiling rather than a
         /// request, since some input shapes admit no parallelism at all.
@@ -254,7 +256,8 @@ impl Parallelism {
     /// `memory.at(n)` plus [`MEMORY_UNPOOLED_BOUND`](crate::memory::MEMORY_UNPOOLED_BOUND) — is to leave
     /// [`MEMORY_MARGIN_PERCENT`](crate::memory::MEMORY_MARGIN_PERCENT) of the allowance unused
     /// ([`margin_allowance`]), whether that allowance was discovered or typed
-    /// (`docs/design/decisions.md`, "D83"). The budget stays `cap`-bounded
+    /// (`docs/design/decisions.md`, "D83"), and under an estimate, which has no
+    /// margin, `cap` itself ("D11"). The budget stays `cap`-bounded
     /// rather than ceiling-bounded, but for that rise, so what a lowered count reports is still
     /// what it spends (`docs/design/decisions.md`, "D3"). **`reader` is what
     /// each worker past the first holds beside its charge**, held to the

@@ -63,9 +63,8 @@ class Allocator(unittest.TestCase):
         test_support.without_the_release_image(self)
 
     def test_the_reference_leg_is_the_shipped_binary(self):
-        # Not a fourth build of the same source: two builds of one source
-        # differ by ~10% from code layout alone, which is larger than the
-        # effect being measured.
+        # Not a fourth build of the same source: a build brings its own code
+        # layout, whose effect can be larger than the one being measured.
         specs = allocator._allocator_specs("system")
         reference = [s for s in specs if s.command == "parse" and s.binary == "pgdt"]
         self.assertEqual(len(reference), 1)

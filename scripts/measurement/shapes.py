@@ -603,17 +603,18 @@ PARALLEL_BUDGET = 2 << 30
 #: **Hand-computed, for `QUERY_SUBSTREAM_CAP`'s reason**, and here rather
 #: than beside it so a dry run's stand-in reports it (`figures.stand_ins`),
 #: against the arithmetic it names:
-#:  plain:   the source recommends nothing, so `fit` hands it
-#:           `DEFAULT_MEMORY_BUDGET` whatever is stated
-#:           (`docs/design/decisions.md`, "D83") — `64 MiB`. Its
-#:           advice bills a reader the one read chunk it holds, apart from
-#:           the piece its window is cut in ("D8") — `1 MiB` at the shipped
-#:           chunk — so `affords(64 MiB, n) = min(n, 64)`, past the top of
+#:  plain:   the source's advice bills a reader the one read chunk it
+#:           holds, apart from the piece its window is cut in ("D8") — `1 MiB`
+#:           at the shipped chunk — solved against the stated budget
+#:           (`docs/design/decisions.md`, "D83"), far past the top of
 #:           the axis, so no entry. A `COPY` block's interior and an `INSERT`
 #:           run's are both cut by `arrange` (`docs/design/decisions.md`,
 #:           "D199"), so both plain inputs are read alike.
-#:  `.xz`:   solved against the stated budget, `QUERY_SUBSTREAM_CAP`'s
-#:           twenty-nine, past the top of the axis, so no entry.
+#:  `.xz`:   solved against the stated budget as `QUERY_SUBSTREAM_CAP`'s is,
+#:           and billed once the last line of a piece out past the width
+#:           (`docs/design/decisions.md`, "D340"), a read chunk, which seats
+#:           twenty-three where twenty-four are asked for. **No entry says so
+#:           yet**, so a sitting's twenty-four row refuses until one does.
 PARSE_READER_CAP: dict[str, int] = {}
 
 #: The fixed room the two `parallel-*` figures' containers hold *above* the
@@ -1350,8 +1351,8 @@ RESERVE_JOBS = PARALLEL_JOBS[-1]
 #:
 #: **No leg caps at the worker count plus one.** A cap at or above the arena
 #: count cannot bind, but the arena count is not the worker count: the
-#: instrument reads `readers + 2` arenas at every limit that resolved two readers
-#: or more, so a `readers + 1` cap sits below it there. At one reader it reads 2
+#: instrument reads `readers + 2` arenas, or one more, at every limit that resolved
+#: two readers or more, so a `readers + 1` cap sits below it there. At one reader it reads 2
 #: arenas, where a cap of 2 is already inert. No reading prices such a cap; the leg is left out as one not
 #: worth a sitting, not as one inert by construction.
 RESERVE_ARENAS: tuple[tuple[str, str, str], ...] = (
@@ -2492,8 +2493,9 @@ GZIP_RSS_JOBS: tuple[int, ...] = (1, 4, 24)
 #: (`measure.py --separation`), beside its first pass.
 #:
 #: **The last two are the two single members' first passes gathering
-#: statistics**, the first pass a default parse runs, billed as the first two
-#: are: what several readers of one open pass hold is held to the bill here,
+#: statistics**, the first pass a default parse runs, billed the parcels the
+#: pass files ahead, a parcel a reader and a line beside what the first two
+#: are, for one task fewer: what several readers of one open pass hold is held to the bill here,
 #: over text packing as `pg_dump`'s does and over text at the limit.
 GZIP_RSS_LEGS: tuple[tuple[str, str, str], ...] = (
     ("control_gz", "single member, first pass", "pass"),

@@ -65,8 +65,8 @@ pub(super) struct Groups {
     /// ran, which it runs again once this passes [`STATISTICS_ACCOUNT_CHARGE_STEP`].
     uncharged: i64,
     /// Whether the account stood over its allowance at the last charge update
-    /// — read at a row's end and at a fold's, never mid-merge, so an observer
-    /// declines only where its structures are whole.
+    /// — read as a block's observer is made, at a row's end and at a fold's,
+    /// never mid-merge, so an observer declines only where its structures are whole.
     over: bool,
     /// What a piece a block is folding in still holds, which the block's
     /// charge carries until the fold ends ([`Self::carry`]).
@@ -247,7 +247,7 @@ impl Groups {
     ///
     /// **A block past its cap merges as the groups close**, wherever their
     /// count is past the cap and even and so every pair is whole, `next`
-    /// halving with them — so a long row lists at most one group past the
+    /// halving with them — so a long row lists at most two groups past the
     /// cap. A piece's first group is held open in its head rather than closed,
     /// and a piece lists nothing ahead of its first row.
     pub(super) fn close_through(&mut self, end: u64, next: u64, closing: Closing<'_>) {

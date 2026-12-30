@@ -14,9 +14,10 @@
 //! arm checks a pallet.** Inside a closed pallet, one whose end the frontier has
 //! placed, it decodes that pallet alone from its checkpoint, so its bytes are
 //! compared against each parcel's recorded CRC-32 as the decode passes its end, or
-//! its members' trailers where it is whole BGZF members, the parcel it is in
-//! finished when the decode leaves the pallet — reaching its end, giving way to a decode elsewhere, or as the run's reads
-//! complete — whichever provider its window was read through. Inside the open
+//! its members' trailers where it is whole BGZF members, the rest of the pallet
+//! decoded and compared where the decode leaves it short of its end — giving way
+//! to a decode elsewhere, or as the run's reads complete — whichever provider its
+//! window was read through. Inside the open
 //! pallet it is a forward decode resumed at the pallet's checkpoint, whose bytes
 //! are the frontier's own, from the window the frontier began from, and
 //! checked where the frontier's are; it serves only while that pallet is the

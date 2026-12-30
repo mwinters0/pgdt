@@ -2,7 +2,7 @@
 //! speculated reach costs on one thread, and [`pgdt_gzip_seek::Parallel`] driven as
 //! `pgdt-io`'s `first_pass/ahead.rs` drives it, over a file held in memory and
 //! with no scan beside it. Never a figure: it rebuilds in seconds where `pgdt`
-//! takes a quarter of an hour, and a lever moves the pass here first.
+//! takes many minutes, and a lever moves the pass here first.
 //!
 //! ```sh
 //! spec_cost <file.gz> forward|spec|par<jobs>
@@ -35,14 +35,14 @@
 //! ran itself included (`ran_here`); how much of the workers' time was idle
 //! (`idle`, the share of `jobs - 1` times the wall time those two leave, so
 //! understated by what the frontier ran); results the pass no longer wanted when they landed
-//! (`unwanted`); the frontier's time split between its own engine
-//! (`f_decode`), handing out a taken decode (`f_serve`) and waiting for one
-//! (`f_wait`), how many waits there were and how long before the frontier
+//! (`unwanted`); the frontier's time split between the reads its own engine
+//! decoded in (`f_decode`), those only handing out a taken decode (`f_serve`)
+//! and waiting for one (`f_wait`), how many waits there were and how long before the frontier
 //! came to it the decode waited for was handed out, queue time included, on
 //! average (`head_ms`); the reaches
 //! the frontier took
-//! from a decode (`taken`), and the runs they came in — each a stretch of
-//! taken reaches the frontier's engine decoded nothing between — as their
+//! from a decode (`taken`), and the runs they came in — each the reaches taken
+//! up to a read the frontier's engine decoded in, that read's own included — as their
 //! count, mean and longest.
 
 use std::collections::BTreeMap;

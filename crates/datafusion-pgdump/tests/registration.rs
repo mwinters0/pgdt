@@ -460,7 +460,7 @@ async fn a_pgdump_external_table_answers_as_its_catalog_table() {
     );
 }
 
-/// **What the statement cannot mean is refused, naming the remedy**: no
+/// **What the statement cannot mean is refused, saying what is wrong with it**: no
 /// table named, an option outside the set, columns declared, a table the
 /// dump does not hold, a dump with no complete cache.
 #[tokio::test(flavor = "multi_thread")]
@@ -632,12 +632,13 @@ async fn every_refusal_is_the_provider_s_error_over_the_library_s() {
 }
 
 /// **A spelling handed in closes every refusal of what it built**, the
-/// library's error still beneath it: the open's, `PgDump::table`'s, a scan's
+/// library's error still beneath one of the library's: the open's, `PgDump::table`'s, a scan's
 /// and a `STORED AS PGDUMP` statement's each end with the spelling in
-/// parentheses, downcast to [`Error`] at the top of what DataFusion carries,
-/// holding the spelling as [`Error::spelling`] beside [`Error::refusal`], and
-/// reach the library's refusal by a walk of their sources; a refusal the
-/// spelling has no words for is left unspelled (`docs/design/decisions.md`, "D74", "D107").
+/// parentheses, an [`Error`] at the top of what DataFusion carries where it
+/// carries it, holding the spelling as [`Error::spelling`] beside
+/// [`Error::refusal`], and the table's and the scan's reach the library's refusal
+/// by a walk of their sources; a refusal the spelling has no words for is left
+/// unspelled (`docs/design/decisions.md`, "D74", "D107").
 #[tokio::test(flavor = "multi_thread")]
 async fn a_spelling_closes_every_refusal_of_what_it_built() {
     let dir = tempfile::tempdir().unwrap();

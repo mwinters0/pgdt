@@ -65,7 +65,8 @@ pub(crate) struct QueryArgs {
     /// that is not of that type is refused by name rather than matching
     /// nothing. The four ordering operators are additionally refused on a
     /// column whose type did not resolve, where `=`/`!=` compare as text;
-    /// a nested column compares by its structure under both.
+    /// a nested column compares by its structure under both, or as such a
+    /// column does where it holds a type with no order.
     ///
     /// Spaces around the operator are not data: `name = alpha` asks for
     /// `alpha`. Quote either side — `'` and `"` both work — to say
@@ -75,9 +76,10 @@ pub(crate) struct QueryArgs {
     /// for: `"a=b"=x`.
     ///
     /// A term is never read as an expression — but nor may it hold what
-    /// `--where` would read as one. An unquoted `AND`, `OR` or `NOT` with
-    /// whitespace, a paren or an end on both sides, `IS NOT` excepted, or a
-    /// paren outside an `IN` list, is refused rather than taken literally, so no string means
+    /// `--where` would read as one. Outside an `IN` list, a paren, or an
+    /// unquoted `AND`, `OR` or `NOT` with
+    /// whitespace, a paren or an end on both sides, `IS NOT` excepted, is
+    /// refused rather than taken literally, so no string means
     /// one thing here and another under `--where`; quote the part that
     /// holds it, or use `--where`.
     #[arg(long)]
@@ -107,8 +109,8 @@ pub(crate) struct QueryArgs {
     /// file's. A name the table does not carry is an error, and so is a
     /// repeated one. Omit it entirely for every column.
     ///
-    /// A column that is not projected is never decoded, so projecting a
-    /// column away is also the way past a value that fails to decode
+    /// A column neither projected nor filtered on is never decoded, so
+    /// projecting a column away is also the way past a value that fails to decode
     /// while keeping every other column typed.
     ///
     /// A `--filter` term may name a column this does not: the
@@ -267,8 +269,8 @@ pub(crate) async fn run(args: QueryArgs) -> Result<()> {
     // As `info` and `parse`: the dump is opened through its cache once,
     // the cache decoded once and handed to the pass, and one that does
     // not describe this file is refused having read no more than the
-    // file's leading bytes, or a directory's table of contents
-    // (`docs/design/decisions.md`, "D20").
+    // file's leading bytes, or a directory's table of contents, wherever the
+    // origin's probe answers (`docs/design/decisions.md`, "D20").
     // Announced in two lines, the first ahead of the open, as `parse`
     // does, and the second once the replay is carved.
     let stated = parallel.discover();
@@ -444,8 +446,9 @@ fn no_rows(table: &str, origin: &Origin) -> Result<()> {
 /// table, and where such a name is quoted this note says it was matched
 /// literally. **(c) unowned**; promoted by such a table met in use.
 ///
-/// **Only a `--filter` term has quoting to strip**, a term being one string
-/// to split into three parts; the shell has already delimited a `--column`
+/// **Only a term has quoting to strip**, a `--filter`'s being one string
+/// to split into three parts and a `--where`'s an expression; the shell has
+/// already delimited a `--column`
 /// argument, and stripping quotes here would make a column genuinely named
 /// with quote marks unaskable (`docs/design/decisions.md`, "D60").
 fn quoted_name_note(flag: &str, name: &str) -> Option<String> {
@@ -584,8 +587,9 @@ fn announce_early_stops(stream: &pgdt_query::TableStream<'_>) {
 /// TEXT's own NULL marker. Each field is rendered back to PostgreSQL text via
 /// [`render_field_into`], so output is byte-identical whether `--schema-mode`
 /// is `typed` or `strings`, but for a value its type cannot hold, an
-/// `escape` `bytea` (`docs/design/decisions.md`, "D66") and a float halfway
-/// between its two shortest spellings (`KD255`).
+/// `escape` `bytea` (`docs/design/decisions.md`, "D66"), a `timestamp with time
+/// zone` dumped at another offset than `+00`, a spelling no `*_out` writes, and a
+/// float halfway between its two shortest spellings (`KD255`).
 ///
 /// **One buffer for the whole batch.** The line is assembled in a `String`
 /// that is cleared per row and keeps its capacity across the batch, so a

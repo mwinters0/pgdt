@@ -126,14 +126,14 @@ pub(crate) struct Pool {
 impl Pool {
     /// Start a fetcher and up to `workers` decoders over `tasks`.
     ///
-    /// `None` where the pool could not be built — a thread that would not
-    /// start — in which case the caller runs the one-worker path, which needs
+    /// `None` where the pool could not be built — its fetcher would not start, or
+    /// none of its decoders — in which case the caller runs the one-worker path, which needs
     /// no threads and delivers the same bytes. **A pool that cannot be built is
     /// a slower read and never an error** (`docs/design/decisions.md`, "D257").
     ///
     /// `slot_len` is the plan's `decoded_slot_bytes()`, and the free list is
-    /// pre-filled with empty buffers that each worker grows once — so a range
-    /// that ends after two blocks never allocates the other N − 2 slots.
+    /// pre-filled with empty buffers that each worker grows once — so a read
+    /// dropped or faulted before a worker takes a block never allocates its slot.
     // xz: XZ14 — workers start on std's default 2 MiB stack, which an `xz4rust`
     // decoder's construction needs tens of KB of
     pub(crate) fn spawn<S>(
@@ -273,7 +273,7 @@ impl Pool {
                 // Every sender is gone — the fetcher and every decoder have
                 // exited — and the block never came. The fetcher issues work
                 // ascending, so every sequence at or below a fault has been
-                // dispatched, and every dispatched block sends a result, a
+                // dispatched, and every one of those sends a result, a
                 // panicked decoder's included. Only a fetcher that panicked, in
                 // the caller's own source, leaves a block undispatched and
                 // unsaid.

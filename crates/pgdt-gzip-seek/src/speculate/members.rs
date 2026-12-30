@@ -6,7 +6,8 @@
 //! history, so the guess a speculation would decode a reach to find is read
 //! off the chain instead: from the first BGZF header at or past the reach's
 //! first byte to the first member start at or past its end, where a decoded
-//! speculation stops too unless a block inside that member ends first
+//! speculation stops too unless a block the next reach's search would begin at
+//! starts past that end in the member before
 //! (`super`), its length the `ISIZE`s between and
 //! its history at the stop none. Still a guess: the frontier takes the decode
 //! it lets begin only standing at its start, every trailer it holds matching
@@ -228,8 +229,8 @@ impl Members {
 }
 
 /// Where `byte` first is in `bytes`, looked for a chunk at a time, so the
-/// compiler compares a chunk's bytes at once: a chunk of compressed bytes
-/// holding a gzip magic only about once in its 256 bytes.
+/// compiler compares a chunk's bytes at once, most chunks of compressed bytes
+/// holding none.
 pub(super) fn position_of(bytes: &[u8], byte: u8) -> Option<usize> {
     const CHUNK: usize = 32;
     let (chunks, rest) = bytes.as_chunks::<CHUNK>();

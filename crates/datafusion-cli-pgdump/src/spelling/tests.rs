@@ -25,8 +25,8 @@ fn metadata_level(postgres_invalid_values: PostgresInvalidValues, tables: &[&str
 }
 
 /// **Each refusal names its remedy in the grammar that registered its
-/// dump**: a `--source`'s suffix or a statement's `pgdump.` option, and
-/// `pgdt`'s own command where the remedy is a parse. Which variants have a
+/// dump**: a `--source`'s suffix or a statement's `pgdump.` option, and under
+/// either a `SET` or a `pgdt` command where the remedy is one. Which variants have a
 /// spelling is an exhaustive match, so the compiler pins the coverage and
 /// this test pins the words — one case per refusal the shell spells, its
 /// spelling under each grammar, `None` where that grammar has none.

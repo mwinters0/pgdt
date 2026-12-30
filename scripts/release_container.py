@@ -5,7 +5,7 @@ manifest per release target, each the target's release archive's files on
 (`docs/design/decisions.md`, "D171"). **Not `release.py`'s image**, which
 builds the binaries; this one only carries them.
 
-**It is assembled from the archives, never built from source**: CI cannot
+**It is assembled from the archives, never built from source**: CI does not
 build the arm64 binary (D109), and an image of other bytes than the release's
 would be a second, unverified build. So the Dockerfile only copies, one host
 builds both platforms without emulation, and the smoke run checks that the

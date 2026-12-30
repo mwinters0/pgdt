@@ -30,7 +30,7 @@ struct Straddled {
 }
 
 /// `opens`, rows as `row` writes them, and `ends`: one of `long` bytes of a value
-/// beginning a little before the second parcel does.
+/// beginning a little before the third parcel does.
 fn straddled(opens: &str, row: impl Fn(&str) -> String, long: usize, ends: &str) -> Straddled {
     let cross = 2 * (128 << 10);
     let mut text = opens.to_owned();
@@ -324,14 +324,15 @@ async fn a_job_reading_on_ends_at_a_decode_to_draw_for() {
     scan.await.1.unwrap();
 }
 
-/// What each frame of [`Wide`]'s rows holds, a pallet of one parcel.
+/// What each frame of [`Wide`]'s first rows holds, a pallet of one parcel.
 const FRAME: usize = 4 << 10;
 
 /// The room beside the earlier line, which the lines of every piece out fit and no
 /// decode does.
 const WIDE_ROOM: u64 = 1 << 20;
 
-/// A file cut every [`FRAME`] of its rows, one of them running on through a dozen.
+/// A file cut every [`FRAME`] of its first rows, the rest in one, a row of them
+/// running on through a dozen.
 struct Wide {
     /// Where its rows begin.
     from: u64,

@@ -11,7 +11,7 @@ ARG FEDORA
 FROM registry.fedoraproject.org/fedora:${FEDORA}
 
 # `rpm-build` builds, `rpmdevtools` fetches the spec's source URL (`spectool`),
-# `rpmlint` reads what was built, and `cargo` vendors the crates. The builddep
+# `rpmlint` is there to be run by hand, and `cargo` vendors the crates. The builddep
 # plugin is dnf's own.
 COPY pgdt.spec /opt/pgdt.spec
 RUN dnf -y install --setopt=install_weak_deps=False \

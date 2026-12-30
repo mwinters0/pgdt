@@ -1,7 +1,7 @@
 # `pgdt` as an RPM, built from a published release's source by Fedora's own
 # compilers. `scripts/rpm.py` builds it in a container (`docs/manual/installing.md`,
-# "Building an RPM"); the SRPM that makes needs no network, so `mock` or a COPR
-# takes it as it stands.
+# "Building an RPM"); the SRPM that makes holds every crate, so a build of it by
+# `mock` or a COPR fetches none.
 #
 # **Another binary than the release's** (`docs/design/decisions.md`, "D104"):
 # Fedora's Rust and not `rust-toolchain.toml`'s, its hardening flags and frame
@@ -11,8 +11,8 @@
 
 # Thin LTO, which links in the memory a standard COPR builder has. The
 # release's own profile, fat LTO (`docs/design/decisions.md`, "D105"), is
-# `--with fat_lto`: beside debug information its link needs well over twice as
-# much (`scripts/rpm.py`, `MEMORY`).
+# `--with fat_lto`: beside debug information its link needs more than the
+# limit `scripts/rpm.py` builds under (`MEMORY`).
 %bcond fat_lto 0
 
 # Line tables and no variables or types, in place of Fedora's full debug

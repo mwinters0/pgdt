@@ -7,11 +7,10 @@
 //! where a scan costs less than a decode, as a metadata-level parse's or a
 //! query's mapping does, a thread of its own would only hand text over.
 //!
-//! **Whoever decodes holds the pass's lock for one parcel**, and files from
-//! where the frontier stands, so the decode's state goes from thread to thread
-//! between two parcels and never within one ("D126"). The frontier so goes
-//! forward a parcel at a time whether its driver, a read that found nothing
-//! filed or a read decoding for itself moves it.
+//! **Whoever decodes holds the pass's lock for one parcel, or for one read
+//! decoding for itself**, so the decode's state goes from thread to thread between
+//! two of those and never within one ("D126"). A read decoding for itself may
+//! leave the frontier inside a parcel, and the next filed begins where it stands.
 
 use std::sync::Arc;
 
@@ -199,7 +198,7 @@ impl<C: PassCodec> Shared<C> {
         pass.lift(&self.lift(stream, tasks, Some(self.divided()), runtime));
         let (mut filled, mut parcel) = (0, |at| stream.parcel_begins(at));
         // A read's length a step, as a pass in step with its reader takes: what
-        // a failing one had decoded is lost with it.
+        // the decoder call that fails had decoded is lost with it, and no more.
         let step = self.budget.pool.slot_bytes().clamp(1, len);
         let served = loop {
             let out = &mut slot.as_mut()[..len.min(filled + step)];
@@ -356,8 +355,8 @@ struct Cuts<C: PassCodec> {
 }
 
 impl<C: PassCodec> Places for Cuts<C> {
-    /// **Read before the pass's standing is**, a parcel filed between the two
-    /// being answered at the next ask.
+    /// **The parcels are read before the pass's end is**, one filed between the
+    /// two being answered at the next ask.
     fn piece_end(&self, start: u64) -> Placed {
         let Self { pass, stream, runtime } = self;
         let placed = || pass.ahead.parcels.piece_end(start).map(Placed::At);

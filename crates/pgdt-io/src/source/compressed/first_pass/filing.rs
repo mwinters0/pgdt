@@ -74,7 +74,7 @@ impl InHand {
         at.into_iter().for_each(|at| self.begins(at));
     }
 
-    /// Let go where the fold has ended or gone past what is held.
+    /// Let go where the fold has ended or stands outside what is held.
     pub(super) fn folded(&self, through: Option<u64>) {
         let mut held = self.held();
         *held = held.take().filter(|held| through.is_some_and(|through| held.holds(through)));

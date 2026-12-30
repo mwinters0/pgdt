@@ -7,10 +7,10 @@
 //! **A run is offered whole at its `RunStart`**, as a `COPY` block's rows are
 //! at its `CopyStart` ([`scan_region`](super::scan_region)), the serial
 //! scanner standing at its first line, but one ending in the chunk that
-//! scanner holds, which it reads on ("D341"). The leader reads it from there: a
-//! piece at a time on its own thread, recorded as the serial read records it,
-//! until a tuple has opened the run's recorder and a statement has kept its
-//! layout, then as many on workers as the fold is wide. What one piece
+//! scanner holds, which it reads on ("D341"). It is read from there a piece at a
+//! time until a tuple has opened the run's recorder and a statement has kept its
+//! layout, those before that tuple on the leader's thread, recorded as the serial
+//! read records them, then as many on workers as the fold is wide. What one piece
 //! answers, and how the pieces fold back into the run's, is `pgdt_dump`'s
 //! (`ChunkedRunPiece`, `RunFold`; "D194", "D196", "D198"), and what records
 //! them `crate::open`'s (`OpenRun`; "D197").
@@ -126,8 +126,8 @@ struct Statements<'a> {
     exit: Option<Box<RunExit>>,
     /// **What the next piece is guessed over**, the last exit a statement had
     /// kept a layout at: `None` until one has and a tuple has opened the run's
-    /// recorder, the pieces until then read alone and recorded as the run's
-    /// serial read records them ("D197").
+    /// recorder, the pieces until then read one at a time, and recorded as the
+    /// run's serial read records them until it is opened ("D197").
     base: Option<RunEntry>,
     /// Whether a piece's own reads end where its range does, a later one
     /// waiting on its neighbour's decode ("D340").

@@ -3,8 +3,9 @@
 //!
 //! This is where the container knowledge the seam refuses to hold lives. It
 //! turns a [`BlockEntry`] into uncompressed bytes, streaming — a block is never
-//! materialized, which is what makes the 128 MiB blocks of the real multiblock
-//! corpus file cost nothing to read a kilobyte out of.
+//! materialized, so a kilobyte read out of the 128 MiB blocks of the real
+//! multiblock corpus file costs the decode up to it and no memory of the block's
+//! size.
 //!
 //! [`crate::Reader`] holds a [`BlockDecode`] as its live decode state: it reads
 //! into the caller's buffer where the caller wants bytes and into a discard
@@ -55,8 +56,8 @@
 //! The field order and the exclusion of the padding from Unpadded Size are
 //! `docs/design/xz-invariants.md`'s XZ15.
 //!
-//! **The header is a read of its own**, before that one and a strict prefix of
-//! the region it re-reads from, so a *positioned* read of a block makes two
+//! **The header is a read of its own**, before that one, which begins where the
+//! header ends whatever more its read took, so a *positioned* read of a block makes two
 //! source reads of it at least, the header's and one an input chunk: free on a
 //! local file, and as many range requests over a remote source. **A decode over bytes the caller already holds makes
 //! neither** — a [`Window`](crate::Window) cut to the block's own
@@ -80,7 +81,7 @@
 //! * [`Error::BlockCheckFailed`] — the block decoded to its declared length and
 //!   its check does not match.
 //! * [`Error::BlockDataError`] — the payload did not decode to a complete
-//!   block. Its offset is inside the payload, exact to the byte the decoder
+//!   block. Its offset is inside the payload or at its end, exact to the byte the decoder
 //!   stopped at under `liblzma` and to the failing call's first byte under
 //!   `xz4rust`, whose decoder discards a failed call's progress.
 //!
@@ -105,7 +106,8 @@
 //!
 //! Deficiency register: `deficiency: KD211` — **where the index overstates a
 //! block the two backends draw that line differently.** An entry claiming
-//! *more* uncompressed bytes than its block holds is [`Error::IndexInconsistent`]
+//! *more* uncompressed bytes than its block holds, whose header declares no size
+//! to hold it to first, is [`Error::IndexInconsistent`]
 //! under `liblzma`, whose raw chain knows no declared length, so the payload
 //! ends cleanly and `complete` finds the shortfall; under `xz4rust` it is
 //! [`Error::BlockDataError`], since that arm is handed a synthesized header
@@ -114,7 +116,7 @@
 //! is a `SeamError` variant for a block body whose length contradicts the
 //! header, which `fault` maps `LessDataInBlockBodyThanHeaderIndicated` to
 //! rather than to `Data`, routed to `IndexInconsistent` from one branch in
-//! [`BlockDecode::read`], and nothing that exists needs it. Promoted by a
+//! `BlockDecode::produce`, and nothing that exists needs it. Promoted by a
 //! caller that branches on the two variants.
 
 use crate::backend::{Backend, PayloadDecoder, SeamError};
@@ -217,8 +219,8 @@ impl BlockDecode {
     /// The same, over a chosen input chunk size.
     ///
     /// Exists so that the multi-chunk path is reachable from a test: no fixture
-    /// payload comes near [`INPUT_CHUNK`], and the real corpus file — whose
-    /// every block needs two chunks — is deliberately out of `cargo test`. It
+    /// payload comes near [`INPUT_CHUNK`], and the real corpus file — most of
+    /// whose blocks need two chunks — is deliberately out of `cargo test`. It
     /// is not a knob; [`BlockDecode::start`] is the only caller outside this
     /// module's tests, and it passes the constant.
     // xz: XZ2 — `xz` decodes a stream whose check it does not support, with a
@@ -313,8 +315,7 @@ impl BlockDecode {
     /// (`docs/design/decisions.md`, "D248").
     ///
     /// `out` must not be empty: a zero-length buffer cannot be told from the end
-    /// of the block, and offering the decoder no room forever is the one way
-    /// the decoding loop could fail to terminate.
+    /// of the block, and a decoder offered no room ends in an error.
     pub(crate) fn read<S: CompressedSource>(
         &mut self,
         source: &S,
@@ -751,9 +752,9 @@ mod tests {
     /// is exactly what a positioned read does and what a whole-file decode
     /// never tests.
     ///
-    /// It lives here rather than in `tests/` because the decode is internal:
-    /// `Reader` is the public way to these bytes and it never decodes a block
-    /// alone, which is the property under test.
+    /// It lives here rather than in `tests/` because the decode is internal: the
+    /// public way to a block alone is a `BlockTask`'s, held to the same bytes by
+    /// `tests/pieces.rs`.
     /// `pgdt_xz_seek_harness::oracle::plaintext_for` returns plain bytes, which
     /// is what lets a `src/` unit test call across the dev-dependency cycle —
     /// see `pgdt-xz-seek-harness`'s crate docs.
@@ -1214,8 +1215,8 @@ mod tests {
     /// one, where the format requires the coder's code word to reach zero, so
     /// the payload never becomes a complete block.
     ///
-    /// `xz` reports the two identically (`xz-invariants.md`, XZ9), so this is
-    /// the only place the distinction is visible at all.
+    /// `xz` reports the two identically (`xz-invariants.md`, XZ9), so only a
+    /// test of ours, this one or `tests/taxonomy.rs`'s, shows the distinction.
     #[test]
     // xz: XZ9 — `xz` reports a failed check and an undecodable payload alike, so
     // the expected verdict is the recipe's
@@ -1252,7 +1253,7 @@ mod tests {
                         "{name} on {backend:?}: {e}"
                     );
                 } else {
-                    // Inside the payload rather than at the block's start.
+                    // Inside the block, short of its padding.
                     // `liblzma` puts it at the byte the decoder stopped on;
                     // `xz4rust` discards a failed call's progress, so it can
                     // only be exact to that call's first byte.
@@ -1364,8 +1365,8 @@ mod tests {
         let check = table.streams[0].check;
 
         let mut starved = table.blocks[1];
-        // Keep the block four-byte aligned so the bytes the padding check looks
-        // at are still padding, and shorten only the payload.
+        // Keep the block four-byte aligned so it has no padding for that check to
+        // refuse, and shorten only the payload.
         starved.unpadded_size = (starved.unpadded_size - 64) & !3;
         let payload_end = starved.compressed_offset + starved.unpadded_size - check.size();
 
@@ -1415,7 +1416,8 @@ mod tests {
     /// An index entry whose uncompressed size is not the block's is caught by
     /// the counters the loop already keeps, either way it is wrong.
     ///
-    /// **Only the first half holds under every backend** — `KD211`. Claiming
+    /// **Only the first half holds under every backend** where the block's header
+    /// declares no size of its own — `KD211`. Claiming
     /// *fewer* bytes is caught by this loop's own output clamp, which is
     /// backend-independent.
     /// Claiming *more* is caught by whoever notices the block ended early, and

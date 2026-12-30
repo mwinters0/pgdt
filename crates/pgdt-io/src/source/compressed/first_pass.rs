@@ -22,7 +22,8 @@
 //! [`FetchedCompressedSource`](crate::FetchedCompressedSource)), and every
 //! read, partitioning and worker recommendation is that source's from then on
 //! — so a cold `query`'s replay planned once the pass has ended reads pallets,
-//! one planned before with one reader (`docs/design/decisions.md`, "D19").
+//! and one planned before is one reader's, but over a pass running ahead for
+//! another run, which is cut at the pallets filed (`docs/design/decisions.md`, "D19").
 //!
 //! **No window is resident**: each is compressed as it is placed into the file of
 //! whoever will save the index, or one the run alone holds, as `open`'s caller
@@ -300,7 +301,8 @@ impl<C: PassCodec> ByteRangeSource for FirstPass<C> {
     }
 
     /// **A local file's from the first read**, the frontier's job on the
-    /// calling thread until the pass reaches the end and the indexed source's
+    /// calling thread, or the pass's kept one where it decodes ahead, until the
+    /// pass reaches the end and the indexed source's
     /// read from then on, its open-end read beside the exact one; tasks ahead
     /// run on the runtime of the first read that lifted any.
     /// **A fetched file declines**, before the end and after it, as the
@@ -317,7 +319,7 @@ impl<C: PassCodec> ByteRangeSource for FirstPass<C> {
         }
     }
 
-    /// Open at the frontier until the pass reaches the end, or at nothing
+    /// Open at the frontier until the pass reaches the end, or where it stood
     /// once it has failed, the indexed source's exact extent from the end on. A zstd frame stating its content
     /// size answers no sooner: nothing short of the pass says no frame
     /// follows it.

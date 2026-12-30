@@ -292,7 +292,7 @@ def parse_probe_status(text: str) -> dict[str, int]:
         out.update((name, int(width)) for name, width in SETTLED_WIDTH_RE.findall(complete[-1]))
     return out
 
-#: A gzip first pass's started line (`first_pass/shared.rs`, `announce`), and the
+#: A first pass's started line, any codec's (`first_pass/shared.rs`, `announce`), and the
 #: worker count it names where its inflate runs ahead. A serial pass names
 #: none, saying `decoding serially` instead.
 FIRST_PASS_STARTED_RE = re.compile(r"\bfirst pass started\b([^\n]*)")
@@ -305,13 +305,13 @@ FIRST_PASS_CHECKPOINT_RE = re.compile(r"\bresuming from a saved checkpoint\b.*?\
 
 
 def parse_first_pass(text: str) -> dict[str, str]:
-    """How many workers a gzip first pass inflated on — the frontier and the
+    """How many workers a first pass decoded on — the frontier and the
     tasks run ahead of it — read off its own started line: `workers=` where it
     names one, one where it reads serially; and, where the pass resumed, the
     checkpoint it resumed from, `first_pass_checkpoint`.
 
-    `{}` where the run opened no first pass, which is every source but a gzip
-    file no complete index covers. **The resolved count is not this number**:
+    `{}` where the run opened no first pass, which is every source but a gzip,
+    lz4 or zstd file no complete index covers. **The resolved count is not this number**:
     `scan started` states what the arrangement afforded, and a pass runs no
     more tasks ahead than its file has reaches past the first, so a leg whose
     two disagree held fewer workers than it was billed for, and its table says

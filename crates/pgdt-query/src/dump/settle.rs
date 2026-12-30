@@ -346,7 +346,8 @@ impl ColdPass<'_> {
 /// after `_timescaledb_catalog`. A stop trusting no order is known: once the
 /// chunk's block is mapped and the catalog's verdict can no longer change,
 /// which bounds only a catalog stating its release (TS3) with each table its
-/// recipe reads mapped, an inferred era reading every table's columns. It is
+/// recipe reads mapped, an inferred era reading columns of several tables and
+/// whether others are there. It is
 /// a stop decided over the index, beside the block-header [`Target`]
 /// (`docs/design/decisions.md`, "D49"). A file with a `\connect` before the
 /// chunk's block never stops early, so pays nothing, and a cached map pays it

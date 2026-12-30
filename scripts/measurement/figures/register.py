@@ -749,7 +749,7 @@ FIGURES: list[declaration.Figure] = [
         ),
         warm_inputs=("control_xz", "koji_xz"),
     ),
-    # A first pass's serial inflate against the plain parse, on every device.
+    # A first pass's serial inflate against the plain parse, on tmpfs, SSD and NVMe.
     # What can move it is the instrument and the backends it pins, the
     # generators behind both files, and everything the `parse` row runs
     # through — the scanner, the map, the read path and the CLI.

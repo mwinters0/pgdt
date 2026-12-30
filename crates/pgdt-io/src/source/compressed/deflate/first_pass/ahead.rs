@@ -74,11 +74,10 @@ impl Reaches {
     /// The reaches a pass ships with: the limit `pgdt_gzip_seek`'s, a constant of
     /// its writers' blocks rather than of the reach, a guess it cuts being
     /// continued from its stop; and a lead far enough that the decodes a
-    /// guess lets begin begin far enough ahead of the frontier that it seldom
-    /// waits for one (`docs/design/decisions.md`, "D120"). Placing them
-    /// further buys two or four jobs nothing, their guesses landing too far
-    /// apart to chain: two to six reaches past the lag is one plateau, and
-    /// three or four times the lag overshoots.
+    /// guess lets begin begin far enough ahead of the frontier that many
+    /// workers' seldom waits for one (`docs/design/decisions.md`, "D120"). Placing them
+    /// further buys two or four jobs nothing: two to six reaches past the lag is
+    /// one plateau, and three or four times the lag overshoots.
     pub(super) const SHIPPED: Reaches =
         Reaches { bytes: REACH_BYTES, limit: pgdt_gzip_seek::SPECULATION_LIMIT, lead: 4 };
 

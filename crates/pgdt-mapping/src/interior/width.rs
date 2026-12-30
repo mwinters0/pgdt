@@ -5,7 +5,7 @@
 //! **A `COPY` block's laps and an `INSERT` run's are cut from its fold**
 //! ([`Laps`]), which never drains: one begins where the last ended, its
 //! siblings still reading. A lap that fails is none, nor are the pieces folded
-//! of a block the file ends inside.
+//! since the last lap of a block the file ends inside.
 //!
 //! **The probe holds no clock.** The dispatch times each lap ([`Moment`]),
 //! and hands the probe the bytes it carried the block or the run forward and
@@ -14,8 +14,8 @@
 //! states the dispatch's clock (`laps_timed_by`).
 //!
 //! **A count stated, or recommended as a count, is read at it**, or at the
-//! readers the budget affords where fewer: the probe measures and never
-//! steers. **A ceiling is probed**
+//! readers the budget affords where fewer, and at one fewer where a first pass's
+//! thread is one of them: the probe measures and never steers. **A ceiling is probed**
 //! (`pgdt_io::Jobs::Ceiling`): each lap's rate is read, and the width is
 //! the one [`Climb`] reads, from one up to the readers the budget affords at
 //! the ceiling, the readers above it parked (`docs/design/decisions.md`,
@@ -133,9 +133,9 @@ impl Ladder {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Lap {
     /// The pieces folded in it: the width it was read at, but for a block's or
-    /// run's last, which holds fewer, and its first at another width, which holds the pieces out as the width moved
-    /// beside its own, as its opening one holds those it was entered by
-    /// ([`Laps`]).
+    /// run's last, which holds those folded since the lap before, and its first at
+    /// another width, which holds the pieces out as the width moved beside its
+    /// own, as its opening one holds those it was entered by ([`Laps`]).
     pub pieces: usize,
     /// How far it carried the block or run forward: from where it began to
     /// where the next one begins, or to the block's or run's end where it
@@ -271,7 +271,7 @@ impl Width {
     }
 
     /// **The probe one block or run is read under**, reading at most
-    /// `ceiling` pieces at once, the readers the budget affords at the
+    /// `ceiling` pieces at once, the readers its arrangement seats at the
     /// pass's count: at `ceiling` where the pass is fixed, and from what the
     /// pass carries for `shape` where it probes, the readers of `source`
     /// above each lap's width parked while it is read, with the owner of
@@ -489,10 +489,9 @@ enum Phase {
 /// the laps it reads are each width's steady ones: **the first lap read at
 /// a width** — a block's opening one, whose pieces all start at once and
 /// which reads slow on a `COPY` block, or a step's, which holds the pieces
-/// out as the width moved ([`Laps`]) and reads slow climbing — its closing
-/// one, whose pieces read past its end, and one the file's end cut short are
-/// read and counted for nothing, so a span reads the laps the margin is read
-/// off.
+/// out as the width moved ([`Laps`]) and reads slow climbing — and its closing
+/// one, whose pieces read past its end, are read and counted for nothing, so a
+/// span reads the laps the margin is read off.
 /// A block ending mid-step leaves the width kept to be carried. **The
 /// climb's rungs, paid once a pass for each shape bar a rung a step down
 /// pops, and a step gaining under the margin, the ceiling's included, are the margin's price**

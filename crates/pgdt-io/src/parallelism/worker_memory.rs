@@ -18,11 +18,12 @@
 /// count (`WorkerMemory::carrying`).
 ///
 /// **The pool term is arithmetic from `BufferPool`, not a safety margin.**
-/// `BufferPool::slots` clamps the parcel pool at `POOL_DEPTH` or the readers still reading, whichever is more, and
+/// `BufferPool::slots` clamps the parcel pool at `POOL_DEPTH` or the readers still
+/// reading, whichever is more, but while a first pass files ahead of them, and
 /// `ParcelCache::slot` drains the retention list to `slots − 1` *before*
 /// obtaining the buffer a landed decode (`Decoding::land`, of a `ParcelCache::claim`) then pushes back onto it, so
-/// the pool holds `slots − 1` retained pallets beside the one pallet each worker
-/// has in flight — unbounded in the pallet size, which is why
+/// the pool holds `slots − 1` retained parcels beside the one each worker
+/// has in flight — unbounded in the parcel's size, which is why
 /// [`MEMORY_RESERVE`](crate::internal::MEMORY_RESERVE) cannot absorb it.
 ///
 /// **Of one first pass and those reading beside it**, what is held once
@@ -201,7 +202,7 @@ impl Default for WorkerMemory {
 
 impl WorkerMemory {
     /// A cost that is `per_worker` bytes a worker and nothing else — every
-    /// source's shape but the parcel-path one's.
+    /// source's shape but the parcel-path one's and a first pass's.
     pub const fn per_worker(per_worker: u64) -> Self {
         Self {
             per_worker,
@@ -308,7 +309,8 @@ impl WorkerMemory {
     }
 
     /// **The one decode each reader holds whatever its budget**, inside
-    /// [`WorkerMemory::bytes_per_worker`]: zero for a source decoding nothing
+    /// [`WorkerMemory::bytes_per_worker`], or a first pass's one, inside what the
+    /// pass holds: zero for a source decoding nothing
     /// (`docs/design/decisions.md`, "D288").
     pub const fn decoder(self) -> u64 {
         if self.decoder > self.pass.decoder { self.decoder } else { self.pass.decoder }

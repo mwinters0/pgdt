@@ -17,7 +17,7 @@
 //! extent the *task* computed for the fetch, and a window that refuses every
 //! byte outside it — so a task that paired a block with the wrong stream's
 //! check, or that named `unpadded_size` where `total_size` was meant, fails
-//! here and nowhere else.
+//! here.
 //!
 //! **The handle is the same property read in pieces.** `BlockTask::begin` hands
 //! back a `BlockRead`, for a caller whose buffer is smaller than a block, and it
@@ -61,8 +61,8 @@ fn window_for(bytes: &[u8], task: &pgdt_xz_seek::BlockTask) -> Window<Vec<u8>> {
 ///
 /// Three things are under test that the internal per-block decode cannot reach:
 /// the check `Reader::block_task` resolved from the block's *enclosing stream*
-/// (`mixed-checks.xz` is the file where getting it wrong is not merely wrong but
-/// silently wrong), the fetch extent the task computed, and the fill contract —
+/// (`mixed-checks.xz` is the file whose streams' checks differ), the fetch extent
+/// the task computed, and the fill contract —
 /// the buffer is the largest block in the file, as a pool's slot would be, so
 /// every block but the largest is asked to fill a prefix and leave the rest
 /// alone.
@@ -254,8 +254,8 @@ fn a_task_out_of_a_persisted_table_decodes_from_the_window_alone() {
     let table = pgdt_xz_seek::walk(&bytes.as_slice()).expect("the fixture walks");
 
     for backend in compiled_backends() {
-        // The reader's own source is an empty slice of the right length: it
-        // cannot answer a single read, so anything the pieces take from it is a
+        // The reader's own source states the right length and fails every read,
+        // so anything the pieces take from it is a
         // failure rather than a silent success.
         let reader: Reader<Empty> = Builder::new()
             .backend(backend)
@@ -280,7 +280,7 @@ fn a_task_out_of_a_persisted_table_decodes_from_the_window_alone() {
 /// The step a handle is walked in over the whole corpus.
 ///
 /// Coprime with every block size and every buffer in the crate, so a read's end
-/// lands inside a decoder call rather than beside one.
+/// lands at no block's end but the last's, and at no buffer's.
 const WALK_STEP: usize = 997;
 
 /// Walk one block to its end through a handle, in `step`-byte reads.
@@ -465,7 +465,7 @@ fn a_handle_read_in_tiny_steps_at_both_ends_of_a_block_agrees_with_xz() {
 /// file-absolute, the coordinate every other method in this crate takes, and the
 /// caller's own scratch buffer is where the skipped bytes go. `complete` is then
 /// what verifies a block the caller read three hundred bytes out of, which is the
-/// guarantee `read_at` cannot offer at any buffer size.
+/// guarantee `read_at` offers only a buffer reaching the block's end.
 #[test]
 fn a_handle_lands_anywhere_inside_its_block_and_completes_the_check() {
     let dir = pgdt_xz_seek_fixtures::ensure_corpus().expect("the corpus builds");
@@ -546,9 +546,10 @@ fn land_and_read<S: pgdt_xz_seek::CompressedSource>(
 /// refuses it, whichever call the caller reaches it from.
 ///
 /// Three shapes, because the handle moves *when* the verdict arrives without
-/// moving what it is: a walk to the block's end meets it on the call that
-/// produces the last byte; a caller that took a few hundred bytes and stopped
-/// meets it at `complete`; and a header that does not parse is refused by
+/// moving what it is: a walk to the block's end meets it on the call the decode
+/// fails in, or the one that produces the last byte where the check is what
+/// fails; a caller that took a few hundred bytes and stopped meets it
+/// at `complete`; and a header that does not parse is refused by
 /// `begin` before any plaintext exists. The variant is compared against
 /// `decode_into`'s over the same block, so this cannot drift into a second
 /// taxonomy for the same fault.
@@ -576,8 +577,8 @@ fn a_damaged_block_is_refused_through_a_handle_as_decode_into_refuses_it() {
                 .decode_into(&window, &mut whole)
                 .expect_err("decode_into refuses a damaged block");
 
-            // Walked to the end: the verdict arrives from whichever read
-            // produces the block's last byte.
+            // Walked to the end: the verdict arrives from whichever read the
+            // decode fails in, or that produces the block's last byte.
             let mut handle = task.begin(&window).expect("the header parses");
             let mut buf = vec![0u8; 4096];
             let mut walked = None;
@@ -694,8 +695,8 @@ fn fails_for_good<S: pgdt_xz_seek::CompressedSource>(
     };
     assert!(!handle.is_finished(), "{what}: a failed block reads as finished");
 
-    // Whatever it is asked of, the block's own start included: the position is
-    // past it, which on a handle that had not failed is a panic.
+    // Whatever it is asked of, the block's own start included, which on a handle
+    // past it that had not failed is a panic.
     let block = handle.task().uncompressed_range();
     let again = [
         handle.read(source, &mut buf).expect_err("a failed handle read on"),

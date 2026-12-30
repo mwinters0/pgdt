@@ -129,7 +129,8 @@ pub enum PartitionRead {
     ///
     /// **An interior split's piece alone holds**: a query's scan and a serial
     /// loop read such an entry as [`PartitionRead::Chunked`]. An `INSERT` run's
-    /// piece reads so over any source ([`PartitionRead::next_len`]).
+    /// piece reads so over any source its worker's own thread reads
+    /// ([`PartitionRead::next_len`]), one read by the leader alone holding nothing.
     Holding,
 }
 
@@ -139,7 +140,7 @@ impl PartitionRead {
     /// begins in and never past the piece ([`PartitionRead::Whole`]). What a
     /// piece reads past its end, for its last line, is a chunk at a time on
     /// either. An `INSERT` run's piece reads by chunks throughout and never asks
-    /// this, holding the parcel it is in between two, a chunk crossing a
+    /// this, a worker's holding the parcel it is in between two, a chunk crossing a
     /// parcel's end put together in the buffer it is billed as
     /// (`docs/design/decisions.md`, "D325", "D343").
     pub fn next_len(&self, left: &Range<u64>, chunk: u64) -> u64 {
@@ -302,9 +303,9 @@ impl std::fmt::Debug for Decoded {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Partitioning {
     boundaries: PartitionBoundaries,
-    /// What concurrent readers of this source cost — the per-worker term every
-    /// constructor takes, plus whatever shared pool
-    /// [`Partitioning::pooling`] has stated ([`WorkerMemory`]).
+    /// What concurrent readers of this source cost ([`WorkerMemory`]) — the
+    /// per-worker term every constructor takes, with what [`Partitioning::pooling`]
+    /// and the other builders add to it, or what [`Partitioning::costing`] put in its place.
     memory: WorkerMemory,
     /// What one piece of a leader's covers where the source may be
     /// cut [`PartitionBoundaries::Anywhere`] — **the cut width, stated apart
@@ -476,9 +477,9 @@ impl Partitioning {
 
     /// What concurrent readers of this source cost, as a shape a budget is
     /// solved against — [`Partitioning::partition_bytes`] is its per-worker
-    /// term. `worker_count` solves against it,
-    /// `pgdt_query`'s `plan_partitions` builds a query's charge from it, and
-    /// `pgdt_mapping::interior` reads it for the `scan arrangement` note.
+    /// term. `pgdt_query`'s `plan_partitions` builds a query's charge from it,
+    /// and `pgdt_mapping::interior` reads it with a carried line
+    /// ([`Partitioning::mapping_memory`]).
     pub fn worker_memory(&self) -> WorkerMemory {
         self.memory
     }
@@ -510,7 +511,7 @@ impl Partitioning {
     /// holds while it scans, its window's pieces being
     /// `PLAIN_PARTITION_CHUNKS` of them apart from it
     /// ([`Partitioning::piece_end`]). For a parcel-path compressed one it
-    /// is the parcel slot **once** — the pallet being decoded is the pallet the
+    /// is the parcel slot **once** — the parcel being decoded is the one the
     /// reader then retains — plus the chunk buffer a straddling read is
     /// assembled into, plus the decoder's own retention; for a piecewise one,
     /// the chunk and the decoder's retention alone. The rest of the
@@ -538,8 +539,7 @@ impl Partitioning {
     }
 
     /// How a worker should read one of these partitions — see
-    /// [`PartitionRead`], and `pgdt_mapping::interior::run_region`, which is the
-    /// one caller that reads it.
+    /// [`PartitionRead`]. `pgdt_mapping::interior` alone reads it.
     pub fn partition_read(&self) -> &PartitionRead {
         &self.read
     }

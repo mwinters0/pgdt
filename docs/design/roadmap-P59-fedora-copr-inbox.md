@@ -97,6 +97,18 @@ update a package that exists: a first one goes through a review, and a sponsor f
 
 ---
 
+## Two things `pgdt.spec` states that no reading here holds
+
+**Fact.** That thin LTO fits a standard builder's memory is read for x86-64 alone, arm64 never built; and that
+`cargo-rpm-macros` 26, the spec's floor, has `%cargo_prep -v` is stated and unread, the version it was built with being
+later.
+
+**Why P59 cares.** A COPR builds both architectures, and takes whatever macros its Fedora has.
+
+**Origin.** The 2026-12-30 read of the spec file.
+
+---
+
 ## What Fedora itself would ask, which a spec file should not foreclose
 
 **Fact.** Of 389 third-party crates `pgdt` builds from, Rawhide packages a compatible version of at most 293, another

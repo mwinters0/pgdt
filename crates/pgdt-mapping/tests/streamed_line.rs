@@ -304,8 +304,8 @@ async fn a_streamed_row_gathers_and_checks_what_a_held_one_does() {
 /// **A long field PostgreSQL refuses is refused, or gone past, as it is
 /// held whole**: a `text` past its typmod, a `bytea` and a `jsonb` that do
 /// not read, and a `smallint[]` element past its type, each the long field of
-/// a row a 64 KiB read streams, refused by a default and a strict parse as
-/// read in one read, and counted alike by an ignoring one.
+/// a row a 64 KiB read streams, refused by a strict parse and answered by a
+/// default and an ignoring one as read in one read.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_streamed_field_is_refused_as_a_held_one_is() {
     let dir = tempfile::tempdir().unwrap();

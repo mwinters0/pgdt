@@ -11,7 +11,8 @@ use tokio::sync::futures::Notified;
 #[derive(Default)]
 pub(super) struct Division {
     taken: Mutex<Taken>,
-    /// Told as a thread is given back.
+    /// Told as a task, a reader or a fold ends, and as a reader leads; a fold
+    /// taking a thread with fewer scanning than it had told tells nobody.
     freed: Notify,
 }
 
@@ -32,8 +33,8 @@ struct Taken {
 }
 
 /// **The most of an owner's threads taken at once**, by readers scanning, by
-/// tasks, and by both together, and the most tasks out as one was given while a fold
-/// was led, for a test to read
+/// tasks, and by both together, and the most tasks out as one was given while more
+/// than one reader was seated, for a test to read
 /// ([`Holdings::threads_taken`](super::Holdings::threads_taken)).
 #[cfg(any(test, feature = "test-support"))]
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -174,7 +175,8 @@ impl FoldThreads {
         free
     }
 
-    /// Until a thread is given back, asked for before [`FoldThreads::take`] is.
+    /// Until a task, a reader or another fold gives its threads back, asked for
+    /// before [`FoldThreads::take`] is.
     pub fn freed(&self) -> Notified<'_> {
         self.division.freed.notified()
     }

@@ -389,9 +389,10 @@ fn nothing_discovered_and_nothing_recommended_is_todays_default() {
 }
 
 /// **The closed form agrees with a search, over the whole grid.**
-/// [`WorkerMemory::affords`] answers in one division above `pool_depth`
-/// and by enumeration below it, which is two pieces of arithmetic where
-/// the question is one — and the boundary between them is exactly where a
+/// [`WorkerMemory::affords`] answers in one division above `pool_depth`,
+/// by enumeration below it and by halving over a first pass's cost, which is
+/// three pieces of arithmetic where the question is one — and the boundary
+/// between the first two is exactly where a
 /// shape with a pool term stops being `n × (per_worker + pool_unit)`. So
 /// it is checked against the definition it is an optimisation of: the
 /// largest `n` in `1..=most` with `at(n) <= cap`, never zero.
@@ -431,8 +432,9 @@ fn the_afforded_count_is_the_largest_one_the_cap_holds() {
 /// **A first pass and the parcels it keeps ahead are billed once, a worker
 /// beside it the parcel it scans and its carry** (`docs/design/decisions.md`,
 /// "D344"): at one worker the pass alone, past it the pass, three parcels and
-/// the buffer a read decodes into for itself, and a parcel and a buffer each
-/// for the rest. Of a pass filing nothing each adds its read.
+/// the buffer a read decodes into for itself, a parcel and a buffer each for the
+/// rest and, past two, the line a piece past the width carries. Of a pass filing
+/// nothing each adds its read.
 #[test]
 fn one_pass_is_billed_once_whatever_the_count() {
     let mib = |bytes: u64| bytes << 20;
@@ -510,7 +512,7 @@ fn a_stated_budget_caps_the_worker_count_below_the_stated_jobs() {
 }
 
 /// **A shared pool is billed, so the budget is solved rather than
-/// divided.** The parcel pool retains a pallet for every slot but the one a
+/// divided.** The parcel pool retains a parcel for every slot but the one a
 /// reader is filling — `POOL_DEPTH - 1` of them below four readers and
 /// `jobs - 1` above — which a per-worker charge does not carry.
 #[test]

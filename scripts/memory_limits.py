@@ -4,7 +4,7 @@ host's memory, the limit a build or a suite runs under, which processes the
 kernel kills where the host runs out, and what a container's own counters say
 it killed.
 
-A leaf, imported by `release.py`, `check.py`, `contained.py`,
+A leaf, imported by `release.py`, `check.py`, `contained.py`, `rpm.py`,
 `container_runtime.py` and the harness, each of which reads these and none of
 which can import another for them: `release.py` imports `check.py`, and
 `contained.py` imports `release.py`. Each name is stated here once, and they
@@ -29,10 +29,10 @@ from typing import Sequence
 
 #: The memory limit of every container run that builds or tests and states none
 #: of its own: a whole-workspace test build links dozens of binaries at once,
-#: and this machine's rule is a limit on every such run. The smoke run alone has
-#: none (`release_ci.py`, `smoke_argv`).
+#: and this machine's rule is a limit on every such run. The smoke runs alone
+#: have none (`release_ci.py`, `release_container.py`, `rpm.py`).
 #: It is above an arm64 runner's memory, so running out there loses the runner
-#: rather than killing `ld`; nothing has read that job's time, memory or disk,
+#: rather than killing `ld`; nothing has read that job's memory or disk,
 #: and a runner that cannot hold the build wants a job cap or a lighter test
 #: profile, measured first.
 MEMORY = os.environ.get("PGDT_RELEASE_MEMORY", "20g")
@@ -49,7 +49,8 @@ HOST_MARGIN = "2g"
 #: The `oom_score_adj` each container the scripts start states
 #: (`container_runtime.run_argv`), which every process in it inherits. The kernel kills the highest
 #: score first, and this one is above any a login session's processes carry,
-#: where a container stating none takes its runtime's, below them all
+#: where a container stating none takes its runtime's: nerdctl's is below them
+#: all, and Docker's level with them
 #: (`docs/design/runtime-invariants.md`, "RT38").
 OOM_SCORE_ADJ = 500
 

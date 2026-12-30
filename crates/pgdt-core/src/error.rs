@@ -59,8 +59,8 @@ pub enum Error {
     UnterminatedCopyBlock { header_offset: Position },
     /// **A `\.` line ending the file with no LF after it**, which a restore
     /// refuses (I91): psql finds the marker only as `\.` LF or `\.` CR LF, and
-    /// the server refuses `\.` alone as corrupt and `\.` CR as mismatched in a
-    /// block whose rows end in LF or CR LF. `offset` is the marker's, and
+    /// the server refuses `\.` alone as corrupt, and `\.` CR as mismatched in a
+    /// block whose rows end in LF and as corrupt in one whose rows end in CR LF. `offset` is the marker's, and
     /// `table` the block's where its reader knows one. Not
     /// [`Error::UnterminatedCopyBlock`], whose message denies the marker is
     /// there.
@@ -151,7 +151,7 @@ pub enum Error {
     /// opens. Raised by `pgdt_io::Origin`'s constructors and by the per-place
     /// openers below `pgdt_io::open`, before anything is fetched, and by
     /// `CompressedFileSource::open` after its leading bytes, or a BGZF file's
-    /// member walk.
+    /// member walk, or a zstd file's seek table.
     ///
     /// **It refuses by name**: `origin` is the argument as the user wrote it
     /// and `why` says which rule it met, so a mistyped scheme is a sentence
@@ -194,7 +194,9 @@ pub enum Error {
     CacheDisabled { operation: &'static str },
     /// A scan was asked to build forward from a cache it cannot use — one
     /// that is not a pgdt cache, is damaged, is another build's, describes
-    /// another file, or counted under another calendar — so it refuses rather than starting cold and overwriting
+    /// another file, counted under another calendar, is not one cache with
+    /// the file beside it, or has a file beside it pgdt did not write — so it
+    /// refuses rather than starting cold and overwriting
     /// it (`docs/design/decisions.md`, "D20"). Raised by an open through the
     /// cache (`pgdt_dump::cache::CacheMode::open`), which every scan entry
     /// point — `pgdt_mapping::map_file`, `pgdt_query::Table::settle` and
@@ -522,8 +524,8 @@ pub enum Error {
     },
     /// A field its declared type's `*_in` refuses, met by a pass decoding it
     /// — a parse gathering statistics, or a back-fill re-reading a block for
-    /// them — under `pgdt_model::PostgresInvalidValues::Default`, which fails at
-    /// the first, as a restore under `ON_ERROR_STOP`
+    /// them — under any `pgdt_model::PostgresInvalidValues` but `Ignore`, which
+    /// fails at the first, as a restore under `ON_ERROR_STOP`
     /// fails the table's `COPY` (`docs/design/roadmap.md`, "A literal is
     /// guaranteed in `*_out`'s form and never read past `*_in`'s"). The line
     /// is named as the restore's own error names it — `line` is `COPY`'s

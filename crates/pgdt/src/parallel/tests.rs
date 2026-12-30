@@ -6,8 +6,8 @@ use pgdt_io::{MemoryLimit, SCAN_CHUNK_DEFAULT_SIZE_BYTES as CHUNK};
 
 /// A source recommending whatever it is built with, so that
 /// [`ParallelArgs::resolve`]'s two halves — ask the source, or honour the
-/// flag — can be told apart without a real file of either shape. The three
-/// required methods answer nothing; `resolve` touches no byte.
+/// flag — can be told apart without a real file of either shape. Its read and its
+/// extent answer nothing; `resolve` touches no byte.
 struct Recommends {
     jobs: pgdt_io::Recommendation,
     memory: Option<pgdt_io::WorkerMemory>,
@@ -120,9 +120,8 @@ fn reserve() -> u64 {
     allowance - left.budget_bytes()
 }
 
-/// One reader's charge in the flat shape every source but the
-/// parcel-path one states; that shape is `BLOCK_READER` beside its
-/// pallet.
+/// One reader's charge in the flat shape, a plain file's; the parcel-path
+/// one's is `BLOCK_READER` beside its pallet.
 const READER: u64 = 58 << 20;
 
 /// **A discovered limit is what a flagless run resolves inside, on both

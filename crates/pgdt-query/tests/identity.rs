@@ -40,9 +40,9 @@ use tokio_util::sync::CancellationToken;
 /// A source whose identity moves under the run reading it: the first
 /// `observations` answers about `modified` are the file's, and every one
 /// after that reports the file a second later; its size is the file's. Reads are the real
-/// file's unless [`Shifting::dropping`] asked otherwise, which is the point —
-/// the bytes a run has already returned are exactly what a changed identity
-/// condemns.
+/// file's unless [`Shifting::dropping`] or [`Shifting::cut`] asked otherwise,
+/// which is the point — the bytes a run has already returned are exactly what a
+/// changed identity condemns.
 impl Shifting {
     /// It, paired with its file's owner.
     fn owned(self: &Arc<Self>) -> OwnedSource {
@@ -61,8 +61,7 @@ struct Shifting {
     silent: bool,
     /// Where a read is dropped in flight instead of returning bytes, the way
     /// a source whose wait is a request answers a cancellation
-    /// (`docs/design/decisions.md`, "D26"). `None` for a source that always
-    /// delivers, which is every other test here.
+    /// (`docs/design/decisions.md`, "D26"). `None` for a source that drops none.
     dropping: Option<(u64, CancellationToken)>,
     /// Where the file is cut short: a read reaching past it fails as
     /// `LocalFileSource` fails a read past a truncation, with the short read's
@@ -349,8 +348,8 @@ async fn a_complete_map_is_saved_only_once_its_reads_are_completed() {
 }
 
 /// **A run that never saves is still checked, once, when it finishes.** A
-/// disabled cache reaches no save at all, and a warm query answers wholly out
-/// of the cache — the two cases the save's own check cannot cover.
+/// disabled cache reaches no save at all, and a warm query maps nothing, reading
+/// its rows by the cache's map — the two cases the save's own check cannot cover.
 #[tokio::test]
 async fn a_run_that_saves_nothing_is_checked_when_it_finishes() {
     let (_dir, dump) = sandboxed();
@@ -371,7 +370,7 @@ async fn a_run_that_saves_nothing_is_checked_when_it_finishes() {
     assert!(matches!(err, Error::SourceChangedWhileRead { .. }), "got {err:?}");
 
     // A warm query: the map is complete, so pass 1 extends nothing and pass 2
-    // replays out of the cache. The rows come out and the failure lands after
+    // replays by the cache's map. The rows come out and the failure lands after
     // them, which is the most that is recoverable by then.
     let path = cache::colocated_path(&dump);
     let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());

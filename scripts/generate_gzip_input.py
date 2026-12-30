@@ -152,7 +152,8 @@ def header_for(level: int) -> bytes:
 
 
 #: The plaintext one BGZF member holds: `htslib`'s `BGZF_BLOCK_SIZE`, which
-#: `bgzip` fills every member but the last to. Its compressed member must fit
+#: `bgzip` fills every member but the last to under `--binary`, ending one at a
+#: line's end elsewhere. Its compressed member must fit
 #: `BSIZE`'s 16 bits, which text at `LEVEL` does with room to spare, and a
 #: member that does not is refused rather than split (`bgzf_member`).
 BGZF_BLOCK = 0xFF00

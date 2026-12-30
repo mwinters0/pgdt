@@ -1151,13 +1151,19 @@ pgdt keeps as its text where it reads that type's input — `json`, `bit`, `bit
 varying`, the geometric types, `"char"`, `refcursor`, `xid`, `xid8` and `cid`,
 and the internal types whose every value is refused, such as `pg_node_tree`.
 It does not check a value of `xml`, `money`, the `reg*` types or `aclitem`, of
-a type the dump does not declare, of a built-in pgdt has no reader of
+a column or a type the dump does not declare — every column of a `--data-only`
+dump's — or declares as a base type with an input function of its own, or
+whose declaration pgdt could not read in full, an enum's labels among it, of a built-in pgdt has no reader of
 (`tsvector`, `pg_lsn`, `jsonpath`) or of an array of arrays, a `json` nested
 deeper than the restoring server's `max_stack_depth` lets it read, a date,
 time or timestamp whose reading the restoring server's settings decide — its
 `DateStyle`, a word its time zone abbreviations may name, a zone its zone
 files may hold, an offset its time zone may give — a value of a range
-type declaring its own `canonical` function; nor anything
+type declaring its own `canonical` function; nor does it fail at a value of
+an `INSERT` statement holding an escape string's `\v`, which it records and
+goes past, or of one no query can take as written ([dump
+inspection](dump-inspection.md), "`info`: reporting what is known"); nor
+does it check anything
 a constraint checks — a `CHECK`, a partition's bound, which a row loaded into
 the partition or through its root must fall within, or a unique, primary or
 foreign key added once the data has loaded, which is when a restore checks it. What a
@@ -1170,12 +1176,14 @@ partition must fall within — the partition's own and each ancestor's — and,
 for a block loaded through a partitioned table, one saying its rows are routed
 by its partitions' bounds ([dump inspection](dump-inspection.md), "`info`:
 reporting what is known").
-Each table it checks is recorded in the cache as checked, and a `strict` parse
+Each table it checks is recorded in the cache as checked, but one with an
+`INSERT` statement no query can take as written, which every `strict` parse
+reads again, and a `strict` parse
 over a cache an earlier `parse` built re-reads the tables no `strict` parse
 checked — before it reads on where the cache stops short of the end, and in the
 pass that fills in any statistics they lack where it does not — so the
 answer is the same whichever runs built the cache; a second `strict` parse
-reads nothing again. It costs reading every value, where `default` reads only
+reads nothing else again. It costs reading every value, where `default` reads only
 those it gathers statistics of. `query` has no `strict`.
 
 An enum label its type does not declare fails `parse` too, unless the dump

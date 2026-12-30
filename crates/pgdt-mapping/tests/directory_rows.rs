@@ -1,7 +1,8 @@
 //! **A directory archive's files of rows read as its plain twin's blocks**
 //! (`docs/design/decisions.md`, "D309", "D313"): each through its own file,
 //! from its first byte, by as many readers as a plain block where none is
-//! compressed, and decoded by one where it is, however it came to be; a file
+//! compressed, and by the one its source recommends where any is, however it
+//! came to be; a file
 //! missing or short condemning its own table alone, and a parse answering for
 //! the large objects' files without opening one. What a person does to an
 //! archive is done to a copy.

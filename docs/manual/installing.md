@@ -12,8 +12,9 @@ archive for two targets:
 **It needs glibc 2.41 or newer** — Debian 13 ("trixie") or later, or any
 distribution whose `ldd --version` says 2.41 or more. That includes the
 `postgres:*` images on Debian 13, so a release runs where PostgreSQL does. macOS
-and Windows have no release; build from source there, with
-`cargo build --release -p pgdt` (see [`CONTRIBUTING.md`](../../CONTRIBUTING.md)).
+has no release: `cargo build --release -p pgdt` (see
+[`CONTRIBUTING.md`](../../CONTRIBUTING.md)) builds one from source, which nobody
+has tested there. `pgdt` does not build on Windows.
 
 Beside the archives is a `SHA256SUMS`. The same binaries are published as a
 container image for both machines, `ghcr.io/mwinters0/pgdt` (see "Container
@@ -123,7 +124,7 @@ reason it links less aggressively than a release does; `--with fat_lto --memory
 24g` links as a release does.
 
 The source RPM is left beside it, under `target/rpm-build/SRPMS/`. It holds
-every crate the build needs, so `mock --rebuild` takes it with no network.
+every crate the build needs, so a `mock --rebuild` of it fetches Fedora's packages alone.
 
 **It is not the release's binary**: Fedora's compilers build it, so none of the
 checks under "Verify" cover it, and its `pgdt --version` says `(unreleased)`, as

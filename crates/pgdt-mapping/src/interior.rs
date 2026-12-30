@@ -81,7 +81,8 @@ pub(crate) enum RegionScan {
     /// closes with no LF.
     Closed { end: CopyEnd, lines: u64 },
     /// The region was not cut at all, and the serial scanner still owns it:
-    /// the caller allows one worker or the budget affords one, the source
+    /// the caller allows one worker or the budget affords one, or two where a
+    /// first pass places the pieces, its thread being one of them, the source
     /// declines to be split here or, its end not known yet, says nothing of
     /// where it is cut, what is left of the file is smaller than one partition,
     /// or the caller holds the block's end already.
@@ -112,14 +113,15 @@ pub(crate) struct RegionOutcome {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct ArrangementReport {
     /// What the arrangement delivered, where it delivered less than
-    /// [`pgdt_io::Parallelism::jobs`] asked for and the reason will still hold at
-    /// the next block. `None` where the full count ran, where one reader was
+    /// [`pgdt_io::Parallelism::jobs`] asked for and the reason is the budget's or
+    /// the source's. `None` where the full count ran, where one reader was
     /// asked for, or where only this region stood in the way — its size, or
     /// the source advising it one partition where the file advises more
     /// ([`Shortfall`]).
     pub shortfall: Option<Shortfall>,
     /// **The readers a probed pass's width may climb to**: the readers the
-    /// budget affords at its count, which no lap is read wider than
+    /// budget affords at its count, one fewer where a first pass's thread is one
+    /// of them, which no lap is read wider than
     /// (`docs/design/decisions.md`, "D201"). `None` where the pass reads
     /// every lap at its count, or where neither a cut nor a shortfall
     /// arranged anything, as [`Shortfall`] stays silent there.
@@ -166,8 +168,9 @@ impl BoundBy {
 /// end-of-file conditions and would fire on the last block of every file, and
 /// the third is the block's or run's alone.
 ///
-/// **Silence means the announced count was dispatched, or one of those three
-/// refused the block**, never that every
+/// **Silence means the announced count was dispatched, one of those three
+/// refused the block, or two were asked for of a stream its first pass places,
+/// whose one reader beside the pass is the serial loop**, never that every
 /// worker read at once or that the arrangement was a good one
 /// (`docs/design/decisions.md`, "D52", "D341").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -176,14 +179,15 @@ pub(crate) struct Shortfall {
     /// `scan started` already announced.
     pub asked: usize,
     /// Readers the leader runs instead: one where the source declines to be
-    /// split, and what the budget affords otherwise.
+    /// split, and what the budget affords otherwise, a first pass's thread
+    /// counted where it places the pieces.
     pub delivered: usize,
     /// Which rule cut it.
     pub bound_by: BoundBy,
     /// **What the arrangement that was refused would have held resident** —
     /// the source's own arithmetic in both arms, never re-derived here. Under
     /// [`BoundBy::Budget`] it is what `asked` readers of the advice in force
-    /// would hold ([`pgdt_io::Partitioning::worker_memory`]); under
+    /// would hold (`Partitioning::mapping_memory`); under
     /// [`BoundBy::Source`], what one reader of the container path costs
     /// ([`pgdt_io::ByteRangeSource::parcel_decode_bytes`]). `None` for a
     /// source with no such path to name.
@@ -206,7 +210,9 @@ pub(crate) struct Shortfall {
 /// shortfall is computed before it and returned with it, so a region left
 /// serial by the budget or by the source still prints. `flag` keeps one
 /// scan-wide fact from printing once per block, which is also why
-/// [`Shortfall`] reports no reason a later block could answer differently.
+/// [`Shortfall`] reports no reason that is one region's own. The first
+/// shortfall said stands: a later block an archive's plain file or an ended
+/// first pass lets be cut wider corrects nothing.
 pub(crate) fn report_arrangement(flag: &mut bool, report: ArrangementReport) {
     if *flag {
         return;
@@ -280,8 +286,9 @@ pub(crate) fn report_arrangement(flag: &mut bool, report: ArrangementReport) {
 /// finding it *is* the work — so the bound taken is what is left of the
 /// file, which the region cannot exceed: the floor leaves a file's tail
 /// shorter than one reader's charge to the serial scanner, and a small region
-/// earlier in the file is cut, its one piece and the leader after it each
-/// reading a chunk past its end at most. A file whose end is not known has no
+/// earlier in the file is cut, reading past its end a chunk at most, by the
+/// leader after it, and by its one piece, whose own rows over a parcel-path
+/// source are read a parcel at a time. A file whose end is not known has no
 /// tail to leave. A stated end ([`Region::end`]) moves
 /// neither: it says where cutting stops and how wide the block is entered.
 ///
@@ -482,8 +489,8 @@ trait Pieces<'a> {
     /// The piece `range` holds, cut with `out` pieces out before it.
     fn cut(&mut self, range: Range<u64>, out: usize) -> Self::Ask;
 
-    /// `ask` read and scanned on a thread of its own, `own` told once its own
-    /// rows are read.
+    /// `ask` read and scanned on a thread of its own, or on the leader's where a
+    /// run's piece is read alone, `own` told once its own rows are read.
     fn read(
         ctx: ReadContext<'a>,
         ask: Self::Ask,
@@ -571,7 +578,7 @@ enum On<Ask> {
 /// `docs/design/decisions.md`, "D201"). **A region whose end nothing states is
 /// entered one piece wide and widens to it by one**, at each piece folded
 /// without that end, so the pieces out past its end are no more than it
-/// has folded; one whose end is stated is entered at it, no piece being cut
+/// has folded, and the one past the width; one whose end is stated is entered at it, no piece being cut
 /// past that end (`docs/design/decisions.md`, "D341").
 async fn run_region<'a, P: Pieces<'a>>(
     ctx: ReadContext<'a>,
@@ -947,7 +954,7 @@ impl Drop for Folded<'_> {
 }
 
 /// One worker: read a piece and parse it, a read at a time, until the piece
-/// has consumed the line that ends at or past its limit.
+/// has consumed the first line that ends past its limit.
 ///
 /// **How the piece is read is the source's own statement**
 /// ([`pgdt_io::PartitionRead`]), each read capped here by the line bound.
@@ -970,10 +977,10 @@ impl Drop for Folded<'_> {
 /// read growing there read by read up to the bound the serial loop holds it
 /// to, measured as it does ([`ChunkCarry::passes_bound`]), and each read
 /// within it ([`pgdt_dump::ReadOptions::chunk`]). The last read of a piece runs past its limit, the line
-/// ending at or past it needing bytes past it, which is why a partition's
+/// ending past it needing bytes past it, which is why a partition's
 /// stated footprint carries a chunk buffer beside whatever the source
 /// retains (`ByteRangeSource::partitions`). Handing back several
-/// [`PieceScan`]s keeps [`merge`]'s fold the only fold. **Exactly one read is
+/// [`PieceScan`]s leaves folding them to the leader (`Rows::fold`). **Exactly one read is
 /// alive at a time**, which is what makes [`WaitPolicy::MayWait`] safe here
 /// (`docs/design/decisions.md`, "D5").
 ///
@@ -1128,13 +1135,13 @@ struct Piece {
     at: u64,
     /// What fixes where each of its reads ends.
     reads: Reads,
-    /// Whether it has read the line ending at or past its limit, found the
+    /// Whether it has read the first line ending past its limit, found the
     /// terminator, or run out of file — the last being the leader's to turn
     /// into an error.
     done: bool,
 }
 
-/// **What fixes a `COPY` piece's reads**: the limit its last line ends at or
+/// **What fixes a `COPY` piece's reads**: the limit its last line ends
 /// past, where the file ends, the chunk a read asks for, the bound a line is held
 /// to, and how its source has its own rows read ([`scan_partition`]).
 #[derive(Debug)]
@@ -1216,7 +1223,7 @@ impl Piece {
             drop(bytes);
             self.out.extend(scanned.scans);
             (self.entry, self.at) = (scanned.next, end);
-            // Finished when it has read the line ending at or past its limit,
+            // Finished when it has read the first line ending past its limit,
             // found the terminator, or run out of file.
             if scanned.done || eof {
                 self.done = true;

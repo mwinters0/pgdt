@@ -138,8 +138,8 @@ def gzip_task_bytes(reach: int = GZIP_REACH) -> int:
     (`GZPASS_REACH_BYTES`). **All of it but a few reaches' worth is six
     speculation limits** — a speculation's input past its reach and its two
     sinks four, and two decodes held — which is why this figure is
-    what prices that constant: no leg varies it, and a first-pass
-    cell's remainder is read against a charge it dominates
+    what prices that constant: no leg varies it, and the remainder of a first-pass
+    cell running tasks is read against a charge it dominates
     (`docs/design/decisions.md`, "D124")."""
     feed = max(reach, GZIP_INPUT_CHUNK)
     running = max(gzip_speculation_bytes(reach, feed), gzip_decode_bytes())

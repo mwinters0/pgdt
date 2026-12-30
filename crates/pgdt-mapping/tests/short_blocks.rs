@@ -2,7 +2,7 @@
 //! runs, split among several readers**: one whose end is in the chunk the leader
 //! holds is read on by it, and any other is entered one piece wide and widens by
 //! one (`docs/design/decisions.md`, "D341"), so a dump of either is read about
-//! twice at most, whatever the count.
+//! twice at most, or three times where each is just over a chunk, whatever the count.
 
 use std::future::Future;
 use std::pin::Pin;

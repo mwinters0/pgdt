@@ -27,14 +27,14 @@ fn derived_source_span(
 
 /// **The span is spent before the count is cut, and it stops at the
 /// floor** (`docs/design/decisions.md`, "D84"). Every arm of
-/// [`BatchSpan::derived`], against a plain source's shape — an 8 MiB
-/// per-worker charge with no pool term — the shipped 64 MiB ceiling, and
+/// [`BatchSpan::derived`], against a charge with no pool term, 8 MiB a
+/// worker, the shipped 64 MiB ceiling, and
 /// the shipped 1 MiB read chunk as the floor.
 ///
 /// The exact-inversion arm is the load-bearing one: what comes back must
 /// be the largest span at which the count asked for is still afforded, so
-/// each case asserts the returned span *and* that `worker_count` then
-/// hands out every worker (or, at the floor, how many it could).
+/// each case narrowing several readers' asserts the returned span *and* that
+/// `worker_count` then hands out every worker (or, at the floor, how many it could).
 #[test]
 fn a_stated_span_is_spent_down_to_seat_the_readers_and_no_further() {
     let footprint = 8 << 20;
@@ -110,7 +110,7 @@ fn a_stated_span_is_spent_down_to_seat_the_readers_and_no_further() {
 /// is eight of whatever chunk it was told to read, against a budget of exactly what
 /// the readers asked for cost — so the room left for a span is nothing and
 /// the floor is the whole answer. The two floors differ by a factor of
-/// sixteen there, and so does what the budget then seats.
+/// sixteen there, and what the budget then seats differs with them.
 #[test]
 fn the_floor_is_one_announced_read_chunk_and_a_small_one_buys_readers() {
     let chunk = 64 << 10;

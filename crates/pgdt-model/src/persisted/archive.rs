@@ -88,7 +88,8 @@ pub struct ArchiveEntry {
     pub data: EntryData,
     /// **Where a read enters its data, a custom archive's**: a chunk at
     /// or a little ahead of where each parcel past its compressed stream's first
-    /// begins, one where several share it, or of data not
+    /// begins, one where several share it and none for some a run of skippable
+    /// frames leads, or of data not
     /// compressed one every checkpoint's spacing, in order, and
     /// last the length of 0 ending them, whose offset is their data's length.
     /// Empty until a read has met its end, and in an archive of another format

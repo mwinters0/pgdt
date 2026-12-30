@@ -53,9 +53,9 @@ pub(crate) struct ParseArgs {
     // read chunk size is worth".
     /// Bytes requested per read from the dump, or with a binary unit
     /// (`64k`, `4m`). The default, 1 MiB, is
-    /// the fastest of the six sizes measured on the one device class
-    /// where a chunk size shows anything at all, and makes no measurable
-    /// difference on the other two — so this is a tuning escape hatch for a
+    /// the fastest of the six sizes measured on an NVMe drive. On a SATA SSD
+    /// all six read alike, and a dump already in memory reads as fast at 4
+    /// and 8 MiB and slower at any other — so this is a tuning escape hatch for a
     /// device unlike those, not a knob with a win behind it. A raised
     /// value keeps its buffer pooling and costs memory instead: the read
     /// path holds four buffers of whatever size you ask for, or one per
@@ -84,9 +84,10 @@ pub(crate) struct ParseArgs {
     ///
     /// The metadata level records where a table's data lies and how many
     /// rows it holds, and nothing drawn from those rows, so it scans as
-    /// fast as the file allows. A `query` of such a table reads its rows
-    /// once more first, every time, and the DataFusion provider refuses
-    /// it. A block an earlier `parse` recorded at a lower level than asked
+    /// fast as the file allows. A `query` typing such a table's columns
+    /// reads its rows once more first, every time, and the DataFusion
+    /// provider refuses to type them; read as text, neither does. A block
+    /// an earlier `parse` recorded at a lower level than asked
     /// here is re-read once the rest of the file is scanned, keeping
     /// whatever it already had: nothing recorded is ever dropped.
     #[arg(
@@ -101,7 +102,8 @@ pub(crate) struct ParseArgs {
     /// table whose data would take more than 4,096 groups until it takes
     /// no more, and for a table whose rows are too wide for its groups to
     /// hold `--row-group-min-rows`; it halves instead for one too dense
-    /// for a stated `--row-group-max-rows`, which lifts both of those; a
+    /// for a stated `--row-group-max-rows`, which lifts the first of those and
+    /// stops the second short of breaking it; a
     /// stated size is kept exactly, and a
     /// smaller group records more finely where values lie and costs memory
     /// and cache space in proportion. Stated, it also re-reads every block
@@ -133,8 +135,8 @@ pub(crate) struct ParseArgs {
     /// The most rows a row group of statistics should hold under the
     /// default group size, read at the 90th-percentile group so that
     /// fewer than a tenth of them hold more. There is no default: stated, it
-    /// stops the doubling `--row-group-min-rows` would otherwise do, it
-    /// lifts the 4,096-group ceiling, and a table too dense to meet it at
+    /// stops the doubling `--row-group-min-rows` does short of a size that
+    /// would break it, it lifts the 4,096-group ceiling, and a table too dense to meet it at
     /// 1 MiB a group is read a second time, at the finer size its groups
     /// predict — once, keeping what that gives and saying so if it still
     /// misses. Stated, it also re-reads every block sized under another
@@ -220,7 +222,8 @@ pub(crate) async fn run(args: ParseArgs, init: &mut InitShutdown) -> Result<()> 
     // The dump is opened through its cache once, the cache decoded once
     // and handed to the pass: one that cannot be used is refused here as
     // it is by `info` and `query`, having read no more than the file's
-    // leading bytes, or a directory's table of contents, unless `--overwrite-unusable-cache` says it may be
+    // leading bytes, or a directory's table of contents, wherever the origin's
+    // probe answers, unless `--overwrite-unusable-cache` says it may be
     // replaced (`docs/design/decisions.md`, "D20"). The flags and the
     // limit are announced ahead of it, neither waiting on the file (D64).
     let stated = parallel.discover();

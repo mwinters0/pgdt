@@ -356,8 +356,8 @@ async fn an_exact_entry_s_held_bytes_are_drawn_for_before_they_are_read_back() {
     assert_eq!(format!("{end:?}"), format!("{whole_end:?}"));
 }
 
-/// A run of tuples whose rows pass twice them — `X''` strings, a float's
-/// exponent — among others, over lines and several a line.
+/// A run of tuples whose rows pass twice them — `X''` strings, a bare number
+/// with an exponent — among others, over lines and several a line.
 fn excess_run() -> String {
     let hex = "F".repeat(40);
     format!(

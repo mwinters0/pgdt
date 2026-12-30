@@ -138,8 +138,8 @@ impl OpenedDump {
 
     /// **File what answers the file's own index while a first pass builds
     /// it**, asked afresh each time, so an index is held where it is read and
-    /// never twice. What `index` holds must reach no source holding this dump,
-    /// which would then free neither.
+    /// never twice. What `index` holds must reach nothing holding this dump,
+    /// which would then free neither (`KD271`).
     pub(in crate::source) fn file_pass(
         &self,
         index: impl Fn() -> CompressionIndex + Send + Sync + 'static,

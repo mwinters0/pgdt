@@ -49,7 +49,7 @@ pub enum ChunkPass {
 /// The one line a chunked read loop has to carry across a chunk boundary —
 /// [`ChunkedScanner`]'s, and an interior worker's over its piece
 /// (`pgdt_mapping`'s `scan_partition`), so each reads a line once, read by
-/// read, and again from its start only where the ledger has it give the line
+/// read, and any of it again only where the ledger has it give the line
 /// up ([`give_up`](ChunkCarry::give_up)) or its scanner stops inside it, at a
 /// tuple or a run's opening line (`docs/design/decisions.md`, "D189", "D191").
 ///
@@ -128,7 +128,7 @@ pub enum ChunkPass {
 /// (`Passes::kept`), and the next absorb copies the unit into the line's
 /// buffer, after the draw for it, where a pass over another line left it, as
 /// what a carry pass left of its line is; one left in the line's own buffer
-/// stays there, its consumed front dropped. The next chunk joins the line whole where the two fit the chunk
+/// is carried on there, its consumed front dropped. The next chunk joins the line whole where the two fit the chunk
 /// term, and otherwise to its first LF, the rest of it kept again, the carry
 /// pass scanning the line where it grew; so each byte is scanned once, and
 /// copied a bounded number of times rather than once a chunk, however many
@@ -394,7 +394,7 @@ pub fn held_charge(held: u64, rows: bool, charged: impl Fn(u64) -> u64) -> u64 {
 /// the draw is admitted, and a [`ChunkedScanner`] let the
 /// read before it go first, so a reader waiting on an earlier line never
 /// keeps a pooled buffer that line's reader needs (`docs/design/decisions.md`,
-/// "D5"). **A reader told to give up drops what it holds of the line**
+/// "D5"). **A reader told to give up what it holds of a line drops it**
 /// ([`ChunkCarry::give_up`]) **and `chunk`**, waits to be admitted again —
 /// holding nothing, no later line can ask it — and reads those bytes again
 /// from the source, a chunk at a time, then `chunk`; a re-read costs time,
@@ -778,9 +778,9 @@ impl ChunkCarry {
 
     /// **What a draw for absorbing `next`, read from `read_pos`, will
     /// charge** ([`Absorbing`]): what it holds past its chunk, where that
-    /// starts, and a run's rows beside it — everything of `next` and of the
-    /// carry a draw reads, read where `next` was, so the draw itself reads
-    /// neither (`docs/design/decisions.md`, "D281").
+    /// starts, and a run's rows beside it — everything of `next` a draw reads,
+    /// read where `next` was, so the draw itself reads none of it, and of the
+    /// carry at most a run's opening line (`docs/design/decisions.md`, "D281").
     pub fn absorbing(
         &self,
         read_pos: u64,
@@ -1002,7 +1002,8 @@ impl ChunkCarry {
     ///
     /// With nothing carried the in-place pass begins at `0` — the chunk is
     /// scanned whole, where it lies. With a carry and no newline anywhere in
-    /// `chunk`, it begins at `chunk.len()`, and the carry is left unfinished.
+    /// `chunk`, it begins at `chunk.len()`, and the carry is left unfinished but
+    /// at the file's end.
     pub fn absorb<'a>(
         &'a mut self,
         chunk: &'a [u8],
@@ -1243,8 +1244,8 @@ impl<'a> Passes<'a> {
     /// [`consumed`](Self::consumed), the scanner having scanned `ahead`
     /// bytes past the `used` it consumed: a unit it holds and the lines
     /// after it ([`Scanner::ahead`]), which the carry keeps — a carry
-    /// pass's left in its line, copied back at the next absorb, and the
-    /// read's rest kept as the next chunk ([`ChunkCarry`]).
+    /// pass's where it lies until the next absorb, and the
+    /// read's rest as the next chunk ([`ChunkCarry`]).
     fn consumed_ahead(&mut self, pass: ChunkPass, used: usize, ahead: usize) {
         match pass {
             // A line no chunk has ended, or a unit waiting with it: nothing
@@ -1461,8 +1462,9 @@ impl ChunkedScanner {
     ///
     /// **A chunk the job before read already is handed back with no job of
     /// its own** ([`read_here`](Self::read_here)), its failure as it failed.
-    /// One read here, a reader's first, one after the leader puts its scanner
-    /// down past what its workers read, or a fetched source's, stays a read
+    /// One read here — a reader's first, one after the leader puts its scanner
+    /// down past what its workers read, a run piece's past its own reads that
+    /// its job left to it, or a fetched source's — stays a read
     /// job then a scan job: the scan is the caller's,
     /// carried into this job in no reader (`docs/design/decisions.md`,
     /// "D280").
@@ -1567,8 +1569,8 @@ impl ChunkedScanner {
     /// **Where its next chunk comes from**, the read before, whose events
     /// have run out, let go first: a reader waiting on its source for a
     /// buffer, on a draw or parked holds none of it, so one always finishes
-    /// and a park gives back its whole share (`docs/design/decisions.md`,
-    /// "D5", "D162").
+    /// and a park credits the ledger its whole share, though a plain file's
+    /// pool may keep the chunk (`docs/design/decisions.md`, "D5", "D162").
     fn next_read(&mut self) -> NextRead {
         self.let_go_of_read();
         if !self.kept.is_empty() {
@@ -1614,11 +1616,11 @@ impl ChunkedScanner {
         Ok(self.feed(bytes, None))
     }
 
-    /// Refuse `bytes`, the source's bytes from where the last chunk ended,
+    /// Refuse `bytes`, the source's bytes from [`read_pos`](Self::read_pos) on,
     /// where absorbing them carries the line the scanner stands at past the
     /// bound ([`ChunkCarry::passes_bound`]): the line's or the unit's start
     /// named, and its block's table where the scanner entered the block at
-    /// its header, or its run's.
+    /// its header or was told it ([`Scanner::holding_endings`]), or its run's.
     pub(super) fn hold_to_bound(&self, bytes: &[u8]) -> Result<()> {
         if self.carry.passes_bound(bytes, self.line_bound) {
             return Err(Error::LineTooLong {
@@ -1632,7 +1634,7 @@ impl ChunkedScanner {
 
     /// **Draw through `drawing` for the decode its next read would make past a
     /// piece's own rows** ([`draw_past_own`]), `None` of a next chunk in hand
-    /// already. The read before, whose events have run out, is let go first
+    /// already, or of none left. The read before, whose events have run out, is let go first
     /// ([`next_read`](Self::next_read)).
     async fn draw_past(
         &mut self,
@@ -1671,8 +1673,8 @@ impl ChunkedScanner {
         self.end.map_or(len, |end| len.min((end - at) as usize))
     }
 
-    /// Hand out the events of `bytes`, the source's bytes from where the last
-    /// chunk ended, a streamed row's fields to `fold`.
+    /// Hand out the events of `bytes`, the source's bytes from
+    /// [`read_pos`](Self::read_pos) on, a streamed row's fields to `fold`.
     pub fn feed(&mut self, bytes: Bytes, fold: Option<&mut dyn FieldFold>) -> ChunkEvents<'_> {
         debug_assert!(self.pass.is_none(), "a chunk was left before its events ran out");
         self.offset = self.read_pos;
@@ -1979,8 +1981,8 @@ impl<'a> ChunkEvents<'a> {
     /// both have run out.
     ///
     /// Fallible, a streamed row held to its block's first row's ending as it
-    /// is handed out; no further attribute or cold continuation splits the switch, its
-    /// saving resting on inlining (`docs/design/decisions.md`, "D108").
+    /// is handed out; no further attribute or cold continuation splits the switch
+    /// (`docs/design/decisions.md`, "D108").
     #[cold]
     fn end_pass(&mut self) -> Result<PassEnd<'a>> {
         let stopped = self.scanner.stopped();
@@ -2199,7 +2201,7 @@ where
             (scanning.chunked.scanner().standard_strings(), scanning.chunked.scanner().line());
         if let Some(bytes) = stopped? {
             // The ordinary outcome for `scan_preamble`, which breaks at the
-            // first `COPY` header — still this call's completion, just not
+            // first `COPY` header or `INSERT` run — still this call's completion, just not
             // at EOF, which `reached_eof` says.
             tracing::info!(bytes, reached_eof = false, "preamble scan complete");
             return Ok((Scanned { reached: None, standard_strings, line }, scanning.state));

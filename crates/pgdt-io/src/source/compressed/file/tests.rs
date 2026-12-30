@@ -197,7 +197,7 @@ async fn retention_is_bounded_by_the_pools_slot_count() {
 /// piecewise handle's mutex held by another thread outright, a parcel-path
 /// read — a cache miss as well as a hit — still answers. Naming a pallet is
 /// arithmetic over the codec's index, so what this arm locks is the
-/// budget's retention list and standing decoders and never the live handle.
+/// budget's pools, retention list and standing decoders and never the live handle.
 #[tokio::test]
 async fn a_parcel_path_read_is_served_while_the_live_handle_is_held() {
     let payload = xz_test_payload();
@@ -562,8 +562,8 @@ fn the_recommendation_an_allowance_is_solved_against_is_the_scans_own_charge() {
     );
 }
 
-/// A parcel-path `.xz` advises its block boundaries, so a partition is
-/// a whole number of blocks and no cut falls inside one.
+/// A parcel-path `.xz` advises its block boundaries, so every cut is a block's
+/// start and none falls inside one.
 /// The boundaries are ascending and strictly inside the range: the block
 /// containing `range.start` begins at or before it, and is not a split.
 #[tokio::test]

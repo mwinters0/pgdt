@@ -42,11 +42,11 @@ use pgdt_io::{Allowance, Arrangement, ArrangementRequest, BatchSpan, Jobs, Worke
 /// alone, as [`ArrangementRequest::held`] and its `retained` do; with none
 /// found there is no margin and they come off nothing. So they lower a scan's
 /// count first, and whatever of them the ceiling's room cannot absorb at that
-/// count comes off its budget — a plain dump's scan, or one reader, whose
+/// count comes off its budget — a fetched plain dump's scan, or one reader, whose
 /// count cannot fall, still leaves the margin, or where one reader alone
 /// overruns it, overruns it no further. All but the pool's grant come off what
 /// a scan's ledger leaves one reader too (`docs/design/decisions.md`, "D161").
-/// A plain dump's scan states what a reader costs as a compressed one's does,
+/// A local plain dump's scan states what a reader costs as a compressed one's does,
 /// so the count and the budget of either are carved alike, its batches' span
 /// with them ("D84").
 ///

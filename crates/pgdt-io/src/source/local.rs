@@ -29,10 +29,11 @@ pub(crate) use self::file::{DumpFile, OPEN_DUMP, READ_DUMP, dump_failure};
 /// (`docs/design/decisions.md`, "D8").
 ///
 /// **A piece is not one chunk, because a worker reads its piece and then
-/// one chunk more**: `pgdt_mapping::interior`'s `scan_partition` reads `[start, end)` and
-/// a chunk-sized tail read follows to finish the line ending at or past `end`,
+/// a chunk more at least**: `pgdt_mapping::interior`'s `scan_partition` reads `[start, end)` and
+/// chunk-sized tail reads follow to finish the line ending at or past `end`,
 /// so those bytes are the next partition's body read a second time
-/// (`docs/design/decisions.md`, "D52"). The waste is `chunk / partition`, paid
+/// (`docs/design/decisions.md`, "D52"). Where the line ends within a chunk the
+/// waste is `chunk / partition`, paid
 /// per partition, so this multiple caps it at the multiple's reciprocal.
 ///
 /// **The product is capped at [`POOL_MAX_BYTES`].** Nothing allocates a

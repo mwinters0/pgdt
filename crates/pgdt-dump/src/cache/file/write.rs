@@ -34,8 +34,8 @@ const REMOVE_HEAD: &str = "remove the unfinished cache's map at";
 /// through it, each call having it alone.
 ///
 /// **A window is written once and never moved**, and is whole in the file
-/// before a save names it. What the file holds past the last window a save
-/// names is nothing's, and the next append writes over it.
+/// before a save names it. What a file it opens holds past the last window its
+/// save names is nothing's, and the next append writes over it.
 ///
 /// **At every step a kill leaves the last save whole**: one in the journal
 /// stands whatever part of another follows it, and the head inside the file is

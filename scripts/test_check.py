@@ -1916,8 +1916,8 @@ class RealWorkspace(unittest.TestCase):
 
     def test_the_configuration_offered_to_an_embedder_is_the_one_whose_suite_runs(self):
         # The unsafe-free build (`docs/design/decisions.md`, "D268"); the
-        # allocator, engine and profile legs are timed, and the instrument
-        # runs the targets only it compiles.
+        # allocator, reach and engine legs are timed, `http` alone is linted
+        # alone, and the instrument runs the targets only it compiles.
         self.assertEqual(
             [s.name for s in check.FEATURE_BUILDS if s.tested], ["pgdt-xz-seek/xz4rust"]
         )

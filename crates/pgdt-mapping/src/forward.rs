@@ -143,8 +143,9 @@ pub enum MapStop {
     /// EOF, or the queried table settled.
     Reached,
     /// The pass's cancellation fired, which is the only thing that answers
-    /// this. The index's spans end at the last block or run to have closed,
-    /// its metadata perhaps restated at a database's first block past it, and
+    /// this. The index's spans end at the last block or run to have closed, but
+    /// one closing at the end of all that is read of a file whose end is not
+    /// known, its metadata perhaps restated at a database's first block past it, and
     /// it has been persisted; everything past that is unscanned.
     Interrupted,
 }
@@ -162,8 +163,8 @@ pub(crate) fn cancelled_read(error: &Error, cancel: &CancellationToken) -> bool 
 }
 
 /// [`map_forward`]'s answer to its cancellation at a check point of its own:
-/// bank `index`, its map ending at the last block or run to have closed
-/// whatever the scanner's buffer holds, and stop ([`MapStop::Interrupted`]).
+/// bank `index` as it stands, whatever the scanner's buffer holds, and stop
+/// ([`MapStop::Interrupted`]).
 async fn interrupted(ctx: &PassContext<'_>, index: &DumpIndex) -> Result<MapStop> {
     ctx.save(index).await?;
     Ok(MapStop::Interrupted)
@@ -319,8 +320,9 @@ pub(crate) async fn forward(
     'chunks: loop {
         // Once per chunk, the close of a block carrying the other check
         // (`docs/design/decisions.md`, "D63").
-        // `index`'s spans end at the last block or run to have closed
-        // whatever the buffer holds, so the save needs no snapshot logic of
+        // `index`'s spans end at the last block or run to have closed, but one
+        // held until a read says whether the file ends there, whatever the
+        // buffer holds, so the save needs no snapshot logic of
         // its own. Not at the file's end, where a leader's block or run
         // closed there leaves this loop: nothing is left to stop but the
         // end-of-file path, which keeps that block.
@@ -718,7 +720,7 @@ pub(crate) async fn forward(
     }
     // The true end of the file, as opposed to the early
     // `Ok(MapStop::Reached)`s above: two before the scan, for a map already
-    // there or a target it already settles, and three stopping a query at
+    // there or a target it already settles, and those stopping a query at
     // its settled target.
     scan_complete(ctx.read.width, size, true);
     Ok(MapStop::Reached)

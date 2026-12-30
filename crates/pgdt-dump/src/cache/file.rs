@@ -165,18 +165,20 @@ impl StreamIndex {
 /// parcel each, one reader's beside the further ones the pool keeps, plus the
 /// chunk buffer and the decoder's own working memory — a reader holding its
 /// largest parcel where a pallet holds several
-/// (`pgdt_io::CompressionIndex::largest_parcel`) — so of any but small pallets it is most of the
+/// (`pgdt_io::CompressionIndex::largest_parcel`) — so where each pallet is one parcel and
+/// not a small one it is most of the
 /// read-buffer budget `--memory` has to leave when a query says the parcel path was declined, and
 /// that query's own note states the whole of it
 /// (`pgdt_query::PlanNoteKind::CompressedParcelPathDeclined`); `pallets` is how much
 /// seeking the file offers at all, and `parcels` how many checks a pallet's
 /// decode makes as it passes, as many as `pallets` but where a first pass's
-/// budget kept a checkpoint's window out; `streams` is what explains a slow first
+/// budget kept a checkpoint's window out or a zstd frame's window spaces its
+/// checkpoints wider than its parcels; `streams` is what explains a slow first
 /// command, a concatenated file costing one seek per stream to walk
 /// (`docs/design/decisions.md`, "D18").
 ///
-/// **Derived, not stored** — a projection of the seek table the envelope
-/// already carries, computed on load like the diagnostics beside it. It is a
+/// **Derived, not stored** — a projection of the compression index the cache
+/// file already holds, computed on load like the diagnostics beside it. It is a
 /// property of the *file*, which is why a cache answers it with no dump
 /// present, unlike a budget decline, which depends on the run and reaches a
 /// caller as `pgdt_query::PlanNoteKind::CompressedParcelPathDeclined`.

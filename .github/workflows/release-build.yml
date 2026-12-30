@@ -116,7 +116,7 @@ jobs:
   # Only a build that passed everything is drafted. The archive is attested
   # here, from the commit, before any tag exists: a failed suite leaves no
   # attestation for an archive that ships nowhere, and the signing permissions
-  # sit in the one job that runs no dependency code, the build jobs running
+  # sit in a job that runs no dependency code, the build jobs running
   # every build script. The attestation names this job's run as its builder,
   # the bytes being the build job's artifact of the same run and commit. The
   # checksums are over this archive alone until the arm64 one is attached.

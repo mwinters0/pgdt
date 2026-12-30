@@ -396,7 +396,7 @@ fn a_cut_inside_a_row_whose_tail_is_a_backslash_dot_is_resynced_past() {
 
 /// **A test's source paired with the owner its reads go into**: a plain
 /// file its own, a wrapper its file's, so a pass's runs size the pools its
-/// reads take from.
+/// reads take from, but for [`ShortPool`]'s.
 pub(crate) trait Owned: ByteRangeSource + Sized + 'static {
     /// It, paired.
     fn owned(self: &Arc<Self>) -> OwnedSource;
@@ -660,7 +660,7 @@ impl pgdt_io::ByteRangeSource for ShortPool {
 /// serial scanner answers**: eight readers over a pool seating
 /// [`SEATED`], some read beginning with every slot held, and no more
 /// buffers out at once than the pool has slots, which the wait
-/// `granting_wait` permits is what keeps — withheld, all eight are out. A
+/// `granting_wait` permits is what keeps: withheld, nothing holds them to it. A
 /// reader holding two reads would hang here rather than fail
 /// (`docs/design/decisions.md`, "D5"). A read finding every slot held may
 /// still find one freed by its `obtain`; only an `introspect` build counts
@@ -1341,7 +1341,7 @@ async fn a_piece_inside_a_line_reads_its_own_range_alone() {
 /// the long row, its LF included, is read at a bound of its length and
 /// refused at its start a byte under it, a read whole past the bound read in
 /// reads of it, the table left to the region that knows it
-/// ([`Error::in_copy_of`]), whether the piece measures it on its own thread
+/// ([`Error::in_copy_of`]), whether the piece reads it on its own thread
 /// or on the runtime, and wherever its block lies, the start it names being
 /// in the entry its block's header is in (`docs/design/decisions.md`,
 /// "D298").
@@ -1524,8 +1524,7 @@ fn insert_run() -> String {
 
 /// **The run of the file at `path`, `size` bytes, as the leader is offered
 /// it**: its start, its read at its first line, and what records it,
-/// opened at its first tuple with a census testing its first column on
-/// `counter`.
+/// opened at its first tuple with a census of its columns on `counter`.
 fn opened_run(
     path: &std::path::Path,
     size: u64,
@@ -1997,9 +1996,9 @@ fn read_piece(
 }
 
 /// **A worker censusing a block streams a row and censuses it as one
-/// held**: every piece of a block whose long rows hold array literals, a
-/// counted `infinity` among them and a field cut by a CR, read in reads of
-/// every size, censuses what one scan of the piece's span whole does.
+/// held**: a block whose long rows hold array literals, a counted `infinity`
+/// among them and a field cut by a CR, read as one piece in reads of several
+/// sizes, censuses what one scan of its span whole does.
 #[test]
 fn a_censusing_worker_streams_a_row_and_censuses_it_as_held() {
     let long = "x".repeat(300);

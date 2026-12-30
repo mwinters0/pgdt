@@ -1059,7 +1059,7 @@ async fn a_damaged_file_is_refused_with_tasks_ahead() {
 /// guessed, anchors at the first guess and comes to the decodes it then hands
 /// out with none started, a pulled frontier running each it waits for itself.
 /// Both feeds reach the end with the serial pass's index. **A fetched
-/// frontier's wait is not reached here, and no test reaches it**: it steps a
+/// frontier's wait is not asserted here**: it steps a
 /// piece at a time, going back to the runtime for each, where the decode's own
 /// pieces run first, so only a race between threads makes it stand at a decode
 /// still running.

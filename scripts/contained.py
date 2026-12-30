@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Run a reading in a memory-limited container, and refuse one that is not, or a host cargo build.
 
-**Every run of a built binary a reading takes is made in the release image
-under a memory limit** (`docs/design/measurements.md`, "The apparatus"): a
+**Every run of a built binary a reading takes is made in the release image, or
+a figure's in that image's base, under a memory limit**
+(`docs/design/measurements.md`, "The apparatus"): a
 figure, a profile, a heaptrack recording, a traced save count, a hand probe.
 This machine-protecting limit is not a figure's budget; a figure's container
 states its own, under the same ceiling (`MAX_FRACTION`). `measure.py` runs its
@@ -62,8 +63,7 @@ from memory_limits import machine_bytes, size_bytes
 REPO = Path(__file__).resolve().parent.parent
 
 #: The limit a run is given unless it states one: above most readings' resident
-#: sets, though not a decode of a file whose window is 128 MiB, and far below
-#: the machine.
+#: sets, and far below the machine.
 DEFAULT_MEMORY = "4g"
 
 #: The largest limit a run may state, as a fraction of the machine's memory: a
@@ -268,7 +268,8 @@ SHELLS = frozenset({"sh", "bash", "zsh", "dash"})
 INSTRUMENTS = frozenset({"heaptrack", "valgrind", "strace", "ltrace", "hyperfine", "samply"})
 PERF_RUNNING = frozenset({"record", "stat", "trace", "top", "mem", "sched", "c2c", "kmem", "lock"})
 
-#: A program this project builds, by its file name. `pgdt-elevate` is none: it
+#: The programs this project builds that are told by file name wherever they
+#: lie, the rest by `BUILT_DIRS`. `pgdt-elevate` is none: it
 #: is a script, `pgdt_elevate.py`'s installed copy (`machine_setup.py`).
 BUILT_RE = re.compile(r"^(pgdt(-(?!elevate$).+)?|gzip-inflate|peak-rss|count-instructions|gz_read|xz_decode)$")
 
@@ -726,8 +727,8 @@ def refused(command: str) -> str | None:
 
 def _in_image(words: list[str]) -> str:
     """The `release.py run` running the cargo command `words` hold, its
-    variables kept before it, which `release.RUN_PASSES` forwards, and a
-    `+toolchain` dropped, the image's being pinned."""
+    variables kept before it, of which `release.run_env` forwards its own and
+    drops the rest, and a `+toolchain` dropped, the image's being pinned."""
     cargo = _program(words)
     assigned = [w for w in words[: len(words) - len(cargo)] if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", w)]
     args = [w for w in cargo[1:] if not w.startswith("+")]

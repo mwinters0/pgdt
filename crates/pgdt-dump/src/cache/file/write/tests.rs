@@ -161,7 +161,7 @@ fn listing(dir: &Path) -> Vec<String> {
 /// it**: no test races a signal (`docs/design/decisions.md`, "D73"), so what the
 /// files hold is read at each step between two writes, and halfway through each
 /// write to either — over a cache begun, begun again over that, saved twice, saved again by a later
-/// run, finished, saved again by one more, given a window, finished again and
+/// run, finished, saved again by one more, finished, given a window, finished again and
 /// finished once more by a run that saved nothing before. Before the first
 /// save there is none yet, and not one a run would refuse, whatever windows it
 /// placed. What a run then does over each is go on from it: a finish leaves one

@@ -68,8 +68,9 @@ pub(crate) struct InfoArgs {
     /// — format version, container kind and source identity — with its
     /// coverage, its diagnostics, and each block's type resolution, with
     /// each `INSERT` run's first statement a query does not take as written.
-    /// `--detail` adds what grows with the dump's data, making it the
-    /// whole cache file: every block's per-group statistics, not rolled
+    /// `--detail` adds what grows with the dump's data, all the cache
+    /// file holds but an archive entry's own index and the history a
+    /// checkpoint resumes with: every block's per-group statistics, not rolled
     /// up per table as the listing rolls them, each `INSERT` run's
     /// checkpoints, the places a read enters each entry of a custom
     /// archive at, and a compressed dump's seek table or checkpoints.

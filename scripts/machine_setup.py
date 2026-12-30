@@ -71,7 +71,7 @@ from pathlib import Path
 import container_runtime
 
 #: The drop-in `cpuset-delegation` installs, and what it holds: the
-#: controllers systemd's own default delegates, and `cpuset`.
+#: controllers systemd's own default delegates, `io` and `cpuset`.
 DELEGATE_DROPIN = Path("/etc/systemd/system/user@.service.d/pgdt-delegate.conf")
 DELEGATE_TEXT = "[Service]\nDelegate=cpu cpuset io memory pids\n"
 

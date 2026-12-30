@@ -97,8 +97,9 @@ pub(super) async fn against_source(file: CacheFile, dump: &OpenedDump) -> Result
 
 /// The index `file` holds of each entry of an archive, beside what its stream
 /// is stored in, in the source `live` identifies: a directory's its own file, a
-/// custom archive's the places `file`'s map holds of its chunks. `None` where one
-/// is of an entry with neither.
+/// custom archive's the places `file`'s map holds of its chunks, none of an entry
+/// it has yet to walk to. `None` where one is of an entry the map does not hold
+/// under that name, or one whose own file `live` states no size of.
 fn entry_indexes(
     file: &CacheFile,
     live: &SourceIdentity,

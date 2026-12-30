@@ -10,8 +10,8 @@
 //! value naming which byte of that history it copies — and the markers are
 //! resolved once the history is known. Once 32 KiB have been written with no
 //! marker among them nothing later can reach one, and the decode goes on in
-//! bytes from that symbol, or from the next block of codes after a stored
-//! block.
+//! bytes from the first place it can tell so: at a symbol, by a mark no lower than
+//! the last marker, or at a block's end, by looking for it.
 //!
 //! **Its plaintext is never handed out.** What a speculation keeps is where
 //! its reach begins and stops and the history at the stop, still marked; the

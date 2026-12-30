@@ -93,9 +93,10 @@ def cold_jobs(inp: str, family: str, regime: str) -> tuple[int, ...]:
 #:           `liblzma`'s own 34,592 B of state) = `34.03 MiB` a reader, the
 #:           span not charged, plus a `24 MiB` parcel of the shared retention
 #:           list for every reader past the first. The count is solved
-#:           against `margin_allowance`, which binds here — `1,689 MiB` against
-#:           a `2,048 MiB` cap — so `floor((1689 + 24) / 58.03) = 29`, still
-#:           past the top of `PARALLEL_JOBS`, so no entry.
+#:           against `margin_allowance` less what the allocator retains, which
+#:           binds here — `1,369.6 MiB` against a `2,048 MiB` cap — so
+#:           `floor((1369.6 + 24) / 58.03) = 24`, the top of `PARALLEL_JOBS`
+#:           and no more, so no entry.
 #:  plain:   a reader costs the `1 MiB` chunk it holds
 #:           (`LocalFileSource::default_worker_memory`,
 #:           `docs/design/decisions.md`, "D163"), solved against the stated

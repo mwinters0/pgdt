@@ -324,7 +324,7 @@ READ = tuple(
 #: and the ledger its draw between them awaits on the runtime: `pgdt-io`'s
 #: `kept` and `ledger`. **Outside `READ`**, so a figure declaring `READ`
 #: alone reads green against a change to them; `backfill-reread` declares
-#: them beside it. Their tests are not declared.
+#: them beside it. Their tests are not declared, nor yet is `ledger/floor`.
 KEPT = tuple(
     f"crates/pgdt-io/src/{name}.rs" for name in ("kept", "kept/reader", "ledger", "ledger/park")
 )
@@ -436,7 +436,8 @@ UNREPRESENTABLE = (
 
 #: The nested literal codec, and the batch it is built into and read back
 #: from: what a query asks for, the batcher, its column builders and retained
-#: chunks, and the render back to text; their tests are not declared.
+#: chunks, and the render back to text; their tests are not declared, nor yet
+#: are `output/walk`, `input/`'s files, `batch/bytea` and `builder/factor`.
 NESTED = (
     "crates/pgdt-codec/src/value/nested.rs",
     "crates/pgdt-codec/src/value/nested/output.rs",

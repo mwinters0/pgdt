@@ -10,10 +10,17 @@ use pgdt_core::{ChunkPlace, EntryName};
 
 use crate::source::compressed::{Codec, CompressionIndex, StreamCost};
 
-/// What answers a stream's index as it stands. **It must reach no source holding
+/// What answers a stream's index as it stands. **It must reach nothing holding
 /// the dump**, or neither is freed: a source files its codec and a pass its
 /// decodes, never themselves, and the transport a fetched pass's decodes hold
 /// is built over no owner.
+///
+/// Deficiency register: `deficiency: KD271` — a gzip pass's decodes reach it once
+/// a task has run ahead of them, `Seats` holding the owner, so a pass dropped
+/// before its file's end is never freed, with its stream's descriptor and the
+/// owner's pools: the row the end replaces is what breaks the ring. By the code
+/// and no run. **(c) unowned**; closing it is a seat that holds what counts the
+/// threads and not the owner whole.
 #[derive(Clone)]
 pub(super) enum Row {
     /// A first pass over the dump's own file, as far as it has got.

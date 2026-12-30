@@ -317,8 +317,9 @@ impl BlockTask {
     ///
     /// # Errors
     ///
-    /// The errors [`BlockTask::decode_into`] raises before it produces bytes:
-    /// a header that does not parse, a dictionary over the limit, a chain no
+    /// The errors [`BlockTask::decode_into`] raises before it produces bytes, but
+    /// a buffer's: a source that fails or runs out under the header's read, a
+    /// header that does not parse, a dictionary over the limit, a chain no
     /// backend will assemble, or under [`Verify::Full`](crate::Verify) a stream
     /// whose check id nothing implements.
     ///
@@ -363,8 +364,8 @@ impl BlockTask {
 
 /// The drain buffer [`BlockRead::complete`] throws the block's remainder into.
 ///
-/// On the stack, so completing a block allocates nothing behind a caller whose
-/// budget this path exists to respect, and large enough that draining a 24 MiB
+/// On the stack, so throwing plaintext away allocates nothing behind a caller
+/// whose budget this path exists to respect, and large enough that draining a 24 MiB
 /// block is thousands of decoder calls rather than millions.
 const DRAIN_CHUNK: usize = 4096;
 
@@ -439,7 +440,8 @@ impl BlockRead {
 
     /// Whether the block has been decoded to its end and its check compared.
     ///
-    /// A [`BlockRead::read`] that returns zero is what gets it here; after that
+    /// The call that produces the block's last byte gets it here, and of an empty
+    /// block the first [`BlockRead::read`], which returns zero; after that
     /// [`BlockRead::complete`] has nothing left to do and succeeds. A handle a
     /// call has failed on never gets here.
     pub fn is_finished(&self) -> bool {
@@ -467,8 +469,9 @@ impl BlockRead {
     /// [`BlockTask`]. [`BlockRead::position`] may by then be past bytes the
     /// failing call produced and did not report.
     ///
-    /// An empty `out` is [`Error::BufferTooSmall`] asking for one byte, because
-    /// a zero-length read cannot be told from the end of the block.
+    /// An empty `out` is [`Error::BufferTooSmall`] asking for one byte, of a
+    /// failed handle too, because a zero-length read cannot be told from the end
+    /// of the block.
     pub fn read<S: CompressedSource>(&mut self, source: &S, out: &mut [u8]) -> Result<usize> {
         if out.is_empty() {
             return Err(Error::BufferTooSmall { required: 1, given: 0 });
@@ -485,8 +488,8 @@ impl BlockRead {
     /// the reason a caller's read loop can land anywhere inside a block rather
     /// than only at its start.
     ///
-    /// Not `seek_to`: this crate disclaims [`std::io::Seek`] in its first
-    /// paragraph, and the name says the true thing — it only goes forward.
+    /// Not `seek_to`: this crate disclaims [`std::io::Seek`] at its root, and the
+    /// name says the true thing — it only goes forward.
     ///
     /// # Panics
     ///
@@ -552,7 +555,8 @@ impl BlockRead {
     /// have may fail their check two calls from now"* — for a caller whose
     /// budget could not hold the block whole: the bytes it already took are
     /// verified by the time this returns. What it costs is a full decode of
-    /// whatever is left of the block, which is CPU and not another fetch.
+    /// whatever is left of the block, which over a [`Window`](crate::Window) is CPU
+    /// and not another fetch.
     ///
     /// A handle already at the block's end has nothing to do, and this succeeds
     /// without reading anything. Under [`Verify::Off`](crate::Verify), or on a

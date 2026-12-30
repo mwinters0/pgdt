@@ -49,7 +49,7 @@ COUNT_PAIRS: tuple[tuple[int, int], ...] = (
 )
 
 #: Reps a leg, every leg of a sweep run in each and paired by rep:
-#: `archive-entries`' count, since at three `gzpass_beats` lets no pair be
+#: `archive-entries`' count, since at three `gzpass_beats` lets one pair at most be
 #: lost.
 REPS = 5
 

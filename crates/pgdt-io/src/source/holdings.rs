@@ -38,9 +38,10 @@ pub use self::owned::{BuiltOver, OwnedSource, Ownerless, ParkedReader, Registere
 /// `Opened`, the pools and decoders being this crate's ("D68").
 ///
 /// **A pool a read unit**: the stored bytes' —
-/// the plain file's reads, `toc.dat`'s, a directory's entry files' and a
-/// custom archive's framed reads — and its entries' plaintext, which a reader
-/// decoding one holds while it asks for the input, so a wait granted to a
+/// the plain file's reads, a plain `toc.dat`'s, a directory's entry files' and a
+/// custom archive's framed reads — and the plaintext of a custom archive's
+/// uncompressed entries, which a reader
+/// unframing one holds while it asks for the input, so a wait granted to a
 /// file cut beside it never has it wait on a pool holding its own buffer
 /// ("D5"). *Rejected:* a wait policy per source over one pool, a charge being
 /// the pool's.
@@ -142,7 +143,7 @@ impl Holdings {
         self.made(&self.owned.stored)
     }
 
-    /// **The pool every entry built over this owner reads its plaintext
+    /// **The pool a custom archive's uncompressed entry reads its plaintext
     /// into**, made and sized so.
     pub(super) fn plaintext(&self) -> Arc<BufferPool> {
         self.made(&self.owned.plaintext)
@@ -319,7 +320,8 @@ impl Holdings {
 
     /// **What the read loop about to start permits**, each chunk pool's
     /// policy, stated by the loop before its first read, but the parcel
-    /// pool's, which never waits, as no fetched file's read does: safe under
+    /// pool's, which never waits, as no fetched file's read does, none being
+    /// permitted to: safe under
     /// a grant, a reader holding the plaintext pool's buffer while it asks the stored
     /// bytes' pool, never one's while it asks the same
     /// (`docs/design/decisions.md`, "D5"). The last stated stands. A loop

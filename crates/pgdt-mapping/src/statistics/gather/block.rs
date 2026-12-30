@@ -235,9 +235,10 @@ impl BlockGatherer {
     }
 }
 
-/// Under the instrument, a block's fields are dropped inside a statistics
-/// scope, so what it frees is attributed as what it allocated was
-/// (`pgdt_core::instrument`); its charge, declared last, is released after.
+/// Under the instrument, a block's groups and the fields its reader holds are
+/// dropped inside a statistics scope, so what they free is attributed as what
+/// they allocated was (`pgdt_core::instrument`); its charge, declared last, is
+/// released after.
 #[cfg(feature = "introspect")]
 impl Drop for BlockGatherer {
     fn drop(&mut self) {

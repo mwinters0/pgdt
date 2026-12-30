@@ -80,8 +80,8 @@ fn assert_is_the_file(truth: &Truth, guess: &Guess, from: u64, until: u64, what:
     }
 }
 
-/// **Each reach is the file from where its search found a block to the
-/// first boundary past the reach**, whatever the feed.
+/// **Each reach is the file from where its search found a block to the first
+/// boundary past the reach a search would begin at**, whatever the feed.
 #[test]
 fn a_reach_is_the_file_from_its_start_to_its_stop() {
     let plaintext = payload(1_500_000, 3);
@@ -184,7 +184,7 @@ fn a_limit_cuts_a_guess_continued_from_its_stop() {
     }
 }
 
-/// **A reach past the last member's start runs to the file's end.**
+/// **The last reach runs to the file's end.**
 #[test]
 fn the_last_reach_ends_at_the_file_s_end() {
     let plaintext = payload(400_000, 13);
@@ -392,8 +392,8 @@ fn a_lone_bgzf_header_nothing_bears_out_is_searched_past() {
 }
 
 /// **The search for a header's first byte finds it where a byte-by-byte one
-/// does**, at every place in and around a reach, and in a slice shorter than
-/// one.
+/// does**, at places in and around the chunk it compares at once, and in a slice
+/// shorter than one.
 #[test]
 fn the_first_byte_is_found_where_a_byte_by_byte_search_finds_it() {
     let bytes: Vec<u8> = (0..200u32).map(|i| (i * 7 % 31) as u8).collect();

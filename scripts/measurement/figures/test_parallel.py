@@ -323,8 +323,8 @@ class SubstreamAnnotation(unittest.TestCase):
         # retains by the read chunk, and a parcel-decoding `CompressedFileSource` retains by
         # the partition — so the `.xz` leg is charged what one reader holds,
         # `34.03 MiB`, plus a 24 MiB parcel of the pool's retention list for each
-        # reader past the first, and affords twenty-nine against the margin ceiling,
-        # past the top of the axis. The plain leg recommends a 1 MiB chunk a
+        # reader past the first, and affords twenty-four against the margin ceiling
+        # less the allocator's retention, the top of the axis. The plain leg recommends a 1 MiB chunk a
         # reader (`D8`), its count fitted to the stated allowance's cap and
         # margin (`D83`), spent on readers first and on
         # the span with what is left (`D84`), which clears the 1 MiB floor at
@@ -982,8 +982,8 @@ def render(specs, reported=None, windows=None, statuses=None, readings=None) -> 
 
 
 class ParseReaders(unittest.TestCase):
-    """A plain `parse` leg's readers: solved against the library's default
-    budget rather than the stated one, so the rows above `PARSE_READER_CAP`
+    """A `parse` leg's readers where its budget seats fewer than its row asks
+    for: the rows above `PARSE_READER_CAP`
     run fewer than they are labelled. The cells state it, and every run is
     held to it by what its own `scan arrangement` line said.
 

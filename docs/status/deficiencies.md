@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD270 -->
+rather than being deleted. <!-- deficiency-watermark: KD271 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -145,19 +145,20 @@ than reading as a phase nobody has sliced.
   `crates/pgdt-query/src/stream/replay/partition.rs`.
 
 - **KD24** — the chunk pool's free list is billed nowhere, so a compressed
-  source's charge is short by `⌊budget/chunk⌋.clamp(1, POOL_DEPTH)` chunks — 4
-  MiB at the shipped chunk, 64 MiB against 16 billed at `--chunk-size 16m`,
+  source's charge is short by up to `⌊budget/chunk⌋.clamp(1, POOL_DEPTH)` chunks — 4
+  MiB at the shipped chunk, 64 MiB against 16 billed at `--chunk-size 16m`, where as many were out at once,
   flat in the count and never above the stated budget unless one chunk is. **(c) unowned**;
   promoted by a caller announcing a large chunk, or by a phase reworking
-  `WorkerMemory`, whose one term held once is a first pass's ("D344"). Detail:
+  `WorkerMemory`, whose terms held once are a first pass's ("D344") and the line
+  of a piece out past the width ("D340"). Detail:
   `crates/pgdt-io/src/source/compressed/charge.rs`.
 
-- **KD26** — no charge bills a compressed source's index (`.xz`'s seek table, a
-  gzip, lz4 or zstd index; an archive has one per indexed entry), nor
-  the parcel table read off it: with a directory's `toc.dat`, held decoded, the
-  unbilled terms that grow with the file, 3.33 MiB on koji's download against
-  4.11 KiB on the fixtures the bound was read off. **(c) unowned**; promoted by
-  a source whose index is not small beside `MEMORY_UNPOOLED_BOUND`, or by a phase
+- **KD26** — no charge bills a compressed source's index (an archive has one per
+  indexed entry), the parcel table read off it, or the list of what a first pass
+  filed: with a directory's `toc.dat`, held decoded, the unbilled terms that grow
+  with the file, `.xz`'s seek table alone 3.33 MiB on koji's download against
+  4.11 KiB on the fixtures the bound was read off. **(c) unowned**; promoted by a
+  source whose index is not small beside `MEMORY_UNPOOLED_BOUND`, or by a phase
   reworking `WorkerMemory`, which has no per-source term to bill it with.
   Detail: `crates/pgdt-io/src/source/compressed/file.rs`.
 
@@ -626,7 +627,7 @@ than reading as a phase nobody has sliced.
   Detail: `crates/pgdt-xz-seek/src/backend/seam.rs`.
 
 - **KD211** — an index entry claiming more uncompressed bytes than its block
-  holds is `IndexInconsistent` under `liblzma` and `BlockDataError` under
+  holds, its header declaring no size, is `IndexInconsistent` under `liblzma` and `BlockDataError` under
   `xz4rust`; both refuse the block, only the name differs. **(c) unowned**;
   promoted by a caller branching on the two variants. Detail:
   `crates/pgdt-xz-seek/src/decode.rs`.
@@ -689,8 +690,9 @@ than reading as a phase nobody has sliced.
   Detail: `crates/pgdt-io/src/source/compressed/first_pass.rs`.
 
 - **KD232** — a zstd frame matching past its declared window but inside
-  libzstd's buffer decodes whole, yet a checkpoint placed after the match is
-  refused at its resume, its repeat offset past the window. **(c) unowned**;
+  libzstd's buffer decodes whole, yet a checkpoint placed while the match's
+  offset is still one of the three repeated is refused at its resume, that offset
+  being past the window. **(c) unowned**;
   promoted by such a frame from a real writer. Detail:
   `crates/pgdt-zstd-seek/src/dictionary.rs`.
 
@@ -747,8 +749,8 @@ than reading as a phase nobody has sliced.
   writes neither. **(c) unowned**; promoted by a user with such a directory.
   Detail: `crates/pgdt-io/src/source/compressed/deflate/stream.rs`.
 
-- **KD246** — a `parse` meeting an entry of a custom archive whose chunk
-  lengths are damaged takes the file to end there, and a table after it that
+- **KD246** — a `parse` meeting an entry of a custom archive whose damaged chunk
+  length carries it past the file's end takes the file to end there, and a table after it that
   an earlier `query` read is then refused as cut short, though it reads.
   **(c) unowned**; promoted by a damaged archive in hand. Detail:
   `crates/pgdt-dump/src/block_source.rs`.
@@ -807,7 +809,7 @@ than reading as a phase nobody has sliced.
 
 - **KD264** — a `COPY` block read again is read a whole chunk at a time past the
   end its map states, so a back-fill of a dump of blocks far shorter than a read
-  chunk reads it tens of times over, at one job as at several; over a fetched
+  chunk asks for each byte as many times over as a chunk holds blocks, at one job as at several; over a fetched
   dump each is a request that long. **(c) unowned**; promoted by a back-fill of a
   fetched dump of many small tables, or a change to the lengths that re-read asks
   for. Detail: `crates/pgdt-mapping/src/backfill.rs`.
@@ -819,9 +821,9 @@ than reading as a phase nobody has sliced.
 
 - **KD267** — a run that finishes a zstd dump's first pass and then back-fills
   blocks its cache mapped without statistics does so inside the pass's bill, so
-  where the frame's window is 8 MiB or wider, `--compress=zstd:long`'s among
-  them, it reads them with fewer workers than the next run over the finished
-  index would. **(c) unowned**; promoted by a run carved again as its pass ends,
+  it reads them with fewer workers than the next run over the finished index
+  would, by the more the wider the frame's window, `--compress=zstd:long`'s the
+  widest. **(c) unowned**; promoted by a run carved again as its pass ends,
   or by a user resuming such a dump's `parse` at another level. Detail:
   `crates/pgdt-mapping/src/whole_file.rs`.
 
@@ -843,3 +845,10 @@ than reading as a phase nobody has sliced.
   each time downloading the parcel again and, in a pallet of several, those before
   it: its pieces hold no parcel between two chunks. **(b) owned by P51**, slice
   51.11. Detail: `crates/pgdt-mapping/src/interior/run.rs`.
+
+- **KD271** — a gzip dump's first pass that has decoded ahead on another worker and
+  is dropped before the file's end is never freed, with the file's descriptor and
+  the dump's buffer pools, in a process embedding the library that goes on.
+  By the code and no run. **(c) unowned**; promoted by a run that
+  observes it, or a change to what a pass's tasks take their threads of ("D346").
+  Detail: `crates/pgdt-io/src/source/holdings/dump/streams.rs`.

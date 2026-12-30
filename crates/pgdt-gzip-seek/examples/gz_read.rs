@@ -15,8 +15,10 @@
 //! # The three shapes
 //!
 //! - **`forward`**: the first pass — [`pgdt_gzip_seek::Forward`] over the whole file,
-//!   a checkpoint at each multiple of `--spacing`, every member's CRC-32 and
-//!   `ISIZE` compared and each parcel's CRC-32 recorded, and each checkpoint's
+//!   a checkpoint at the first place a decode can resume at or past each
+//!   multiple of `--spacing` and at each member that joins no pallet of BGZF
+//!   ones, every member's CRC-32 and `ISIZE` compared, each parcel's CRC-32
+//!   recorded but in a pallet wholly of BGZF members, and each checkpoint's
 //!   window copied out, as a caller writing them to its cache does.
 //! - **`units`**: that pass, then every pallet of the index it built decoded
 //!   alone from its checkpoint and window, its compressed range read

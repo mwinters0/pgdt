@@ -14,11 +14,12 @@
 //!
 //! Everything here is a *path* or an *expectation*, but for archives written
 //! again (`reframed.rs`, and here as a person would with `tar` or `gzip`), the pool a test's fixtures run on (`pool.rs`), a file
-//! whose end is not known until a read meets it (`open_extent.rs`) and the
-//! calls into the library behind `mapping`: a fixture copied out of the tree and mapped
+//! whose end is not known until a read meets it (`open_extent.rs`), a cache's
+//! file removed, and the calls into the library behind `mapping`: an archive of
+//! many entries, a fixture copied out of the tree and mapped
 //! beside its cache, which every test reading a map starts from and which
 //! differs per test only in the request it states, that cache with its
-//! statistics stripped, its blocks marked unread or itself removed, the arrangements a pass
+//! statistics stripped or its blocks marked unread, the arrangements a pass
 //! stating a worker count, or a ledger's floor, reads under, and the eager pass the mapping pass
 //! is held to — a whole file mapped serially, and one block back-filled
 //! outside any pass. Anything else that drives
@@ -452,12 +453,13 @@ pub fn compressed_directory(
 pub const WHOLE_FILE_SUFFIXES: [&str; 4] = [".gz", ".xz", ".zst", ".lz4"];
 
 /// **`plain` compressed whole under `suffix`'s**, `.gz`, `.lz4`, `.zst` or
-/// `.xz`: one gzip member, lz4 frame or zstd frame, as the tool of its name
-/// writes but for the lz4 and zstd content checksum, which theirs state and
-/// these do not; and `.xz` in blocks of 4 KiB, so that a file of a
+/// `.xz`: one gzip member, lz4 frame or zstd frame at the level the tool of its
+/// name writes by default, their headers the encoders' own; and `.xz` in
+/// blocks of 4 KiB, so that a file of a
 /// few of them is read a block at a time. `.xz` is `xz`'s own, which must be
-/// on the path. `.lz4` and `.zst` state no content checksum, where the tools
-/// write one, so nothing read through this meets it.
+/// on the path. `.lz4` and `.zst` state no content checksum and `.zst` no
+/// content size, where the tools write them, so nothing read through this meets
+/// one.
 pub fn compressed_as(plain: &[u8], suffix: &str) -> Vec<u8> {
     use std::io::Write;
     match suffix {

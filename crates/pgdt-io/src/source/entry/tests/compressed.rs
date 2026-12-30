@@ -21,7 +21,7 @@ use crate::{
 const CODECS: [EntryCodec; 3] = [EntryCodec::Gzip, EntryCodec::Lz4, EntryCodec::Zstd];
 
 /// A checkpoint's distance under which [`plaintext`] of [`WIDE`] bytes spans
-/// several pallets, zstd's of several parcels each.
+/// many parcels.
 const SPACING: NonZeroU64 = NonZeroU64::new(256 << 10).unwrap();
 const WIDE: usize = 12 << 20;
 
@@ -174,7 +174,7 @@ async fn a_read_of_an_entry_read_before_enters_at_its_rows() {
                 assert_eq!(places.len(), index.parcel_count(), "{at}");
             }
 
-            // A run of zstd's blocks sharing one entropy table is one parcel.
+            // No place falls among zstd's blocks while an RLE table is held.
             let starts = std::iter::once(0).chain(places.iter().map(|place| place.offset));
             let widest = places.iter().zip(starts).map(|(end, start)| end.offset - start);
             let widest = widest.max().unwrap();

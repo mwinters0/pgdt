@@ -79,8 +79,8 @@ pub(crate) trait PassCodec: Send + 'static {
         None
     }
 
-    /// `error`, which a forward decode failed with `reached` bytes of
-    /// plaintext in, as the run says it.
+    /// `error`, which a read behind the frontier failed with, its decode
+    /// `reached` bytes of plaintext in, as the run says it.
     fn refused(&self, error: Error, _reached: u64) -> Error {
         error
     }

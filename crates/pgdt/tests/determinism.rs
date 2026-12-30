@@ -3,36 +3,40 @@
 //! `--jobs` decides how a dump is read and never what the scan records, so a
 //! partitioned `pgdt parse` and a serial one write the same `.pgdt` — byte
 //! for byte but for which cache and which save it is ([`held`]), over every
-//! fixture in the tree (`docs/design/decisions.md`, "D52").
+//! plain `.sql` fixture in the tree and the compressed dumps built here
+//! (`docs/design/decisions.md`, "D52").
 //!
 //! **Bytes, not a decoded index.** `crates/pgdt-query/tests/map_file.rs` already
 //! compares the in-memory `DumpIndex` a parallel mapping pass builds against an
-//! eager one's, over five schemas. What only the binary can say is that the
+//! eager one's, over six schemas. What only the binary can say is that the
 //! *file* the next command reads is the same file: a field that survives the
 //! index comparison and encodes differently — a span vector accumulated in a
 //! different order, a census unioned rather than replaced — would leave `pgdt
 //! info` reporting one thing after a serial scan and another after a parallel
 //! one, and nothing in the library's tests would see it.
 //!
-//! **The reference is `--jobs 1` stated, never the default**, for the reason
-//! `tests/parallelism.rs` states: the default is 1 today, so the two coincide,
-//! but a reference that inherited it would follow the default wherever it goes
-//! next and could end up comparing one partitioned run against another. The
-//! flagless leg is asserted *against* that reference instead, which is where
-//! "and both equal what this build produces today" lands.
+//! **The reference is `--jobs 1` stated, never the default**: the default is
+//! what the source recommends, for a plain file a ceiling its scan probes up
+//! to from one reader, so a reference that inherited it could end up comparing
+//! one partitioned run against another. The leg stating no count is asserted
+//! *against* that reference instead, which is where "and both equal what this
+//! build produces today" lands.
 //!
 //! **A cache path per run.** The library refuses to overwrite a cache recorded
-//! against a different file (`Error::CacheSourceMismatch`,
-//! `docs/design/decisions.md`, "D20"), so one reused path would fail
+//! against a different file (`Error::CacheUnusable`, its cause
+//! `Unusable::SourceChanged`; `docs/design/decisions.md`, "D20"), so one
+//! reused path would fail
 //! the second fixture rather than assert anything about the first.
 //!
 //! **Why the small-chunk legs state a chunk size.** `LocalFileSource` bills a
 //! reader one read chunk, and `pgdt_mapping`'s `scan_region` declines a region
 //! with less than one reader's charge left in the file — so at the shipped
-//! 1 MiB every fixture here (none reaching one chunk) is declined whole
+//! 1 MiB every fixture here (`statistics/default.sql` alone reaching one chunk)
+//! is declined whole
 //! and a `--jobs 8` leg would be the serial path compared to itself, which is
-//! the trap `map_file.rs` names. 64 bytes cuts nearly every block and 512
-//! cuts the larger ones and leaves the rest to the serial scanner, so the
+//! the trap `map_file.rs` names. At 64 bytes the leader takes every block past
+//! a chunk and cuts those past a piece, and at 512 it takes
+//! the larger ones and leaves the rest to the serial scanner, so the
 //! mixed scan is covered too. The leg that runs the **shipped** configuration
 //! parallel is [`a_region_past_the_shipped_chunk_size_writes_the_serial_cache`],
 //! whose dump is generated large enough to clear that floor with no chunk size
@@ -110,7 +114,7 @@ fn cache_of(dump: &Path, out: &Path, extra: &[&str]) -> Vec<u8> {
 }
 
 /// `pgdt parse` gathering every statistic at [`TINY_GROUP`] bytes a group, so
-/// every fixture block holds many groups and nearly every cut falls inside one.
+/// every block but the smallest holds several groups and nearly every cut falls inside one.
 fn gathered_cache_of(dump: &Path, out: &Path, extra: &[&str]) -> Vec<u8> {
     parse_cache(dump, out, &["--row-group-size", TINY_GROUP], extra)
 }
@@ -160,7 +164,7 @@ fn serial_frame_cache_of(dump: &Path, out: &Path, extra: &[&str]) -> Vec<u8> {
 
 /// **A gzip, zstd or lz4 dump's rows gathered over its first pass by several readers
 /// write one reader's cache**, byte for byte, from its start and from a pass
-/// interrupted after its first checkpoint, before `after` bytes: each block
+/// interrupted at the first read at or past `after` bytes: each block
 /// shared as the pass files it (`docs/design/decisions.md`, "D345").
 async fn assert_a_shared_first_pass_writes_the_serial_cache(dump: &Path, out: &Path, after: u64) {
     let named = |leg: &str| out.join(format!("data-{leg}.pgdt"));
@@ -209,21 +213,22 @@ fn assert_same_cache(got: &[u8], reference: &[u8], dump: &Path, leg: &[&str]) {
     );
 }
 
-/// **Every fixture, every stated parallelism, one cache.** The sweep is read
+/// **Every plain fixture, every stated parallelism, one cache.** The sweep is read
 /// off the tree, so a schema or flag set the generator gains is covered the
 /// moment it is written.
 ///
-/// The flagless leg is what makes this say "and what this build produces
-/// today": it is the invocation a person types, a plain file's ceiling
-/// probed from one (`docs/design/decisions.md`, "D2", "D201"), and it must
-/// agree with the serial path.
+/// The leg stating no count is what makes this say "and what this build
+/// produces today": it is what a person types at `--statistics-level
+/// metadata`, which every leg here states, a plain file's ceiling probed from
+/// one (`docs/design/decisions.md`, "D2", "D201"), and it must agree with the
+/// serial path.
 #[test]
 fn every_fixture_parses_to_the_same_cache_at_every_stated_parallelism() {
     let legs: [&[&str]; 5] = [
-        // What a person who states nothing gets.
+        // What a person who states no count gets.
         &[],
-        // The stated flag at the shipped chunk size: every region declined,
-        // so this is the flag proving it changes nothing on its own.
+        // The stated flag at the shipped chunk size: nearly every region
+        // declined, so this is the flag proving it changes nothing on its own.
         &["--jobs", "8"],
         // A chunk size small enough to cut, serially — so a difference here
         // would be the chunk size's doing rather than the workers'.
@@ -338,15 +343,15 @@ fn dump_past_the_chunk_size(dir: &Path, partition: u64) -> (PathBuf, u64) {
     (path, header.len() as u64)
 }
 
-/// **The shipped configuration, run parallel.** Every other leg in this file
-/// states a chunk size to get the leader to cut at all; this one states only
-/// `--jobs`, over a dump big enough that `scan_region` cuts it at the shipped
-/// defaults — which is the arrangement a person raising `--jobs` on a real
-/// dump actually runs.
+/// **The shipped configuration, run parallel.** The sweep over the plain
+/// fixtures states a chunk size to get the leader to cut at all; this one
+/// states only `--jobs`, over a dump big enough that `scan_region` cuts it at
+/// the shipped defaults — which is the arrangement a person raising `--jobs`
+/// on a real dump actually runs.
 ///
-/// The precondition is asserted rather than assumed: if the source's own
-/// piece ever grows past what this dump clears, the test fails saying so
-/// instead of quietly degrading into the serial path compared to itself.
+/// The dump is generated from the source's own piece, so it clears what the
+/// piece grows to; the assertion guards the generator, which would otherwise
+/// quietly degrade this into the serial path compared to itself.
 #[test]
 fn a_region_past_the_shipped_chunk_size_writes_the_serial_cache() {
     let dir = tempfile::tempdir().unwrap();
@@ -385,8 +390,8 @@ fn xz_beside(dump: &Path, args: &[&str]) -> PathBuf {
     path
 }
 
-/// The budget the starved legs state, below one block reader of either
-/// compressed dump here: [`starved_cache_of`] asserts it.
+/// The budget the starved legs state, below one block reader of any
+/// compressed dump given one: [`starved_cache_of`] asserts it.
 const STARVED_BUDGET: u64 = 1 << 20;
 
 /// **`dump` mapped by the library at eight readers on [`STARVED_BUDGET`]**,
@@ -432,7 +437,7 @@ async fn starved_cache_of(dump: &Path, out: &Path) -> Vec<u8> {
 /// check the statistics a cut joins across a block boundary.
 ///
 /// The cut is asserted rather than assumed: the file must hold more blocks
-/// than any leg's workers and clear the leader's floor at the source's own
+/// than any leg states workers and clear the leader's floor at the source's own
 /// partition, or every leg would be the serial path compared to itself.
 #[tokio::test]
 async fn an_xz_dump_writes_the_serial_cache_at_every_stated_parallelism() {
@@ -507,7 +512,7 @@ fn gzip_dump_of(dir: &Path, tables: usize, table_bytes: usize) -> PathBuf {
 
 /// A source that asks its run to stop once a read reaches `after`: an
 /// interruption at a place the test chooses, everything else the source's
-/// own.
+/// own but its blocking read, the trait's default.
 struct StopAfter {
     inner: Arc<dyn ByteRangeSource>,
     after: u64,

@@ -24,8 +24,8 @@ mod archive;
 mod spans;
 
 /// `--json`'s shape: the cache file — the [`DumpIndex`] and the
-/// [`CacheEnvelope`] around it — flattened to one object, plus what the file
-/// does not itself carry: the source's size, the container's shape derived
+/// [`CacheEnvelope`] around it — flattened to one object, plus what neither
+/// holds: the source's size, the container's shape derived
 /// from its seek table, the diagnostics `#[serde(skip)]` drops
 /// (`docs/design/decisions.md`, "D34"), the per-block type resolution, a codec
 /// conclusion the model's index has no field for, the file of a directory

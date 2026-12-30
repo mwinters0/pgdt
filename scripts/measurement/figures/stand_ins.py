@@ -40,7 +40,7 @@ def decode(spec: RunSpec, digest: bytes) -> StandIn:
 
 
 def dynamic_filter(spec: RunSpec, digest: bytes) -> StandIn:
-    """One answer per query, alike in both legs, and the startup leg's,
+    """One answer per query, alike in every leg, and the startup leg's,
     which the table refuses to render otherwise."""
     if spec.command == shapes.DYNFILTER_STARTUP:
         return StandIn({"startup_answer": "1"})
@@ -173,8 +173,7 @@ def _windows(spec: RunSpec, jobs: int, digest: bytes) -> list[dict]:
 def pruning(spec: RunSpec, digest: bytes) -> StandIn:
     """What the query's own notes say: the pruning table divides by them and
     refuses a pruned leg that skipped nothing — or, for the filter its
-    statistics cannot narrow, one that skipped anything, and a leg over a
-    cache without statistics that consulted any."""
+    statistics cannot narrow, one that skipped anything."""
     if not spec.command.startswith(shapes.PRUNING_FAMILY):
         return NOTHING
     pruned = spec.command.endswith("-all")
@@ -275,7 +274,7 @@ def gzip_resident(spec: RunSpec, digest: bytes) -> StandIn:
     resolved another count or billed other than the mirror charges
     (`gzip_charge.gzip_leg_charge`), a first-pass leg that opened no first
     pass, and a parcel-path leg that did. Billed over the leg's nominal size,
-    which a first pass's charge reads only for whether it is past one reach;
+    which a first pass's charge reads only for how many reaches it holds;
     an indexed leg's strict parse over a parcel at the spacing."""
     if spec.command.startswith(shapes.GZRSS_PARCEL):
         jobs = spec.command.removeprefix(shapes.GZRSS_PARCEL)

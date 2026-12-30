@@ -31,9 +31,10 @@ pub(crate) const STATISTICS_ACCOUNT_CHARGE_STEP: u64 = 64 << 10;
 /// decode scratch while a column observes it, a merge's scratch for the pair
 /// of groups it is merging, a finished block's rows per group while its size is
 /// chosen, what `finish` builds beside what it replaces — the block's column
-/// list, and a clipped group's bounds — the observer's own allocation, its
-/// record of the fields an ignoring parse went past, and a strict parse's
-/// table of checks.
+/// list, a clipped group's bounds, and the lists a column holding values past a
+/// tier is given — the observer's own allocation and its table of the columns
+/// handed over whole, its record of the fields an ignoring parse went past, and
+/// a strict parse's table of checks.
 ///
 /// **It is also the bound a decline reads** (`docs/design/decisions.md`,
 /// "D85"): where [`Self::allowance`] is stated and the terms pass it, the
@@ -228,8 +229,7 @@ impl Charge {
 
     /// [`Self::ahead`], for work that learns only as it runs what it frees:
     /// `allocate` answers it, and it is released in the same update as the
-    /// allocation is judged made, so the account never reads freed bytes as
-    /// held.
+    /// allocation is judged made, the account reading it as held until then.
     pub(crate) fn ahead_freeing<R>(
         &mut self,
         grows: (u64, u64),

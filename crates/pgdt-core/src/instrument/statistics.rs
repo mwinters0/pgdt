@@ -2,8 +2,9 @@
 //! bytes compare with the account kept of them.
 //!
 //! **An allocation is a statistic when the thread making it is inside a
-//! `StatisticsScope`**, which the gatherer enters for everything it does —
-//! building, observing, closing, folding, finishing and dropping an observer —
+//! `StatisticsScope`**, which the gatherer enters for what it gathers —
+//! building, observing, closing, folding, finishing and dropping an observer,
+//! though not for a check's walks or a streamed field's head —
 //! and which a block's statistics are decoded and replaced under, and sealed
 //! into their `Arc` under, by a mapping pass and a re-read alike. A free is
 //! attributed the same way, so a statistic freed outside every scope reads as
@@ -43,7 +44,8 @@ impl StatisticsScope {
 
     /// Attributes nothing to statistics while it is alive, whatever scope it
     /// is inside: for a static built at its first use, which lives as long as
-    /// the program and is no statistic, wherever that use falls.
+    /// the program and is no statistic, wherever that use falls, and for freeing
+    /// what was allocated outside every scope.
     #[inline]
     pub fn leave() -> Self {
         Self::attributing(false)
