@@ -597,7 +597,7 @@ impl ByteRangeSource for CompressedFileSource {
     /// recommended, because the recommendation is multiplied into a budget
     /// request ([`ByteRangeSource::default_worker_memory`]) and printed beside
     /// it ([`Arrangement::resolve`](crate::Arrangement::resolve)).
-    fn default_workers(&self) -> Recommendation {
+    fn default_workers(&self, _work: RowWork) -> Recommendation {
         Recommendation::Workers(cores::reading(self.codec.pallet_count()))
     }
 

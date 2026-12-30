@@ -89,7 +89,9 @@ being level (`runs/51.10-gzip-bill/README.txt`, 4). Unattributed: such a file's 
 lone reader, as a custom archive's does, and a hand across threads costs about that much.
 
 **Why P52 cares.** Entries read beside one another give each worker an entry of its own, where a short one gains nothing by
-a pass going ahead: whether it does could be asked of the entry's stored size.
+a pass going ahead: whether it does could be asked of the entry's stored size, as an archive's unstated count is of its
+widest unread one's (`cores::SHARED_ENTRY`, "D336"), which keeps an archive of short entries at one worker and not one of
+them beside a long one.
 
 **Origin.** Gzip's bill, 2026-12-29. *Contingent on* `CompressedEntry::decodes_ahead`.
 
@@ -113,14 +115,15 @@ short ones gives up tasks nothing else runs.
 ## One compressed file makes a directory's unstated `--jobs` its compressed files'
 
 **Fact.** The count recommended is the archive's, and one entry of rows being compressed
-makes it what the widest compressed stream allows (`crates/pgdt-io/src/source/local.rs`,
-`default_workers`), so the uncompressed files of a directory somebody compressed in part
-are read by that many too, unprobed: one while the compressed ones are short or unread, and
-up to every CPU past that, off a hard disk included ([`decisions.md`](decisions.md), "D311",
-"D336"). A plain block's ceiling is an archive's none of whose files of rows is compressed.
+makes it what the widest compressed stream allows (`OpenedDump::entry_workers`), so the
+uncompressed files of a directory somebody compressed in part are read under it: probed as a plain
+file is while it is a ceiling, a compressed entry of some length being unread and the run
+gathering or checking rows, and otherwise by that many, unprobed: one while the compressed ones
+are short, and up to every CPU past that, off a hard disk included
+([`decisions.md`](decisions.md), "D311", "D336").
 
-**Why P52 cares.** Its unstated counts are by archive, a compressed one a count and an
-uncompressed one a probed ceiling; a directory holding both is neither.
+**Why P52 cares.** Its unstated counts are by archive, and readers across entries of both
+kinds are seated by neither's rule.
 
 **Origin.** The review of what an archive is charged to decode, 2026-12-14. *Contingent on* that file.
 

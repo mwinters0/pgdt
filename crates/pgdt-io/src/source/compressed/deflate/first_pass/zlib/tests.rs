@@ -63,7 +63,11 @@ async fn a_first_pass_reads_the_stream_and_builds_its_index() {
         let file = written(&stream);
         for feed in feeds(file.path()) {
             let pass = spaced(feed, stream.len() as u64);
-            assert_eq!(pass.default_workers(), Recommendation::Workers(1), "level {level}");
+            assert_eq!(
+                pass.default_workers(crate::RowWork::Passed),
+                Recommendation::Workers(1),
+                "level {level}"
+            );
             let half = payload.len() / 2;
             let read = pass.read_range(0, half).await.unwrap();
             assert!(read[..] == payload[..half], "level {level}");

@@ -303,3 +303,46 @@ impl std::fmt::Debug for ParkedReader<'_> {
         f.debug_struct("ParkedReader").finish_non_exhaustive()
     }
 }
+
+/// **The readers of a run with nothing to read yet**, of a stream still being
+/// indexed whose pass has no parcel ready for them: off their seats while this
+/// counts them, so the pools are sized without them, and holding nothing, so no
+/// parcel retained for a sibling is dropped (`docs/design/decisions.md`,
+/// "D162"). Dropped, it counts none.
+#[must_use = "readers are off their seats only while this lives"]
+pub struct UnseatedReaders<'a> {
+    source: &'a OwnedSource,
+    count: usize,
+}
+
+impl<'a> UnseatedReaders<'a> {
+    /// None of `source`'s.
+    pub fn none(source: &'a OwnedSource) -> Self {
+        Self { source, count: 0 }
+    }
+
+    /// How many there are.
+    pub fn count(&self) -> usize {
+        self.count
+    }
+
+    /// There are `count` of them now.
+    pub fn set(&mut self, count: usize) {
+        let from = std::mem::replace(&mut self.count, count);
+        if from != count {
+            self.source.holdings().unseat(from, count);
+        }
+    }
+}
+
+impl Drop for UnseatedReaders<'_> {
+    fn drop(&mut self) {
+        self.set(0);
+    }
+}
+
+impl std::fmt::Debug for UnseatedReaders<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UnseatedReaders").field("count", &self.count).finish_non_exhaustive()
+    }
+}

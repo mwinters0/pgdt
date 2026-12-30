@@ -91,7 +91,8 @@ fn windows_of(index: &ZstdIndex) -> Vec<Vec<u8>> {
 /// **A first pass reads the file and builds the index a forward pass over it
 /// builds**, on both feeds and at a chunk that ends nowhere in particular:
 /// the plaintext whole, the extent open until the read that meets the end and
-/// exact from it, one worker recommended, and the complete index, every
+/// exact from it, one worker recommended to a run passing its rows by and a ceiling to
+/// one gathering them off a local file, and the complete index, every
 /// checkpoint's window read through the provider beside it, equal to
 /// `pgdt_zstd_seek`'s own pass's.
 #[tokio::test]
@@ -103,7 +104,16 @@ async fn a_first_pass_reads_the_file_and_builds_its_index() {
     for feed_name in FEEDS {
         let pass = spaced(feed_name, compressed.path());
         assert_eq!(pass.extent().await.unwrap(), Extent::Open { at_least: 0 }, "{feed_name}");
-        assert_eq!(pass.default_workers(), Recommendation::Workers(1), "{feed_name}");
+        assert_eq!(
+            pass.default_workers(crate::RowWork::Passed),
+            Recommendation::Workers(1),
+            "{feed_name}"
+        );
+        let shared = match feed_name {
+            "pulled" => Recommendation::Ceiling(crate::cores::given()),
+            _ => Recommendation::Workers(1),
+        };
+        assert_eq!(pass.default_workers(crate::RowWork::Recorded), shared, "{feed_name}");
         let half = pass.read_range(0, payload.len() / 2).await.unwrap();
         assert!(half[..] == payload[..payload.len() / 2], "{feed_name}");
         let Extent::Open { at_least } = pass.extent().await.unwrap() else {

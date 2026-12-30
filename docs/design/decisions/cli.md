@@ -34,9 +34,9 @@ reads. The CLI announces flags and limit before the open, the arrangement after 
 limit read once, so announced as carved; a pass says what it did as it does it. Status goes to one stderr subscriber, no
 terminal detection; its durations are no figures. An index build is announced by its source: at `info` where its cost is
 the scan's (a local walk; a first pass, saying how it decodes), at `warn` before one beyond it (a fetched `.xz` walk). A
-probed pass says its ceiling on `scan arrangement`, never as `jobs=`, what was asked, and each shape's settled width on
-`scan complete` (D201). Rejected: a first pass's decode in the arrangement's lines (codec knowledge); `pgdt` saying a
-pass's lines from what it hands back, the ceiling only at its end.
+pass under a ceiling says it on `scan arrangement`, never as `jobs=`, and each shape's width a probe settled on `scan
+complete` (D201). Rejected: a first pass's decode in the arrangement's lines (codec knowledge); `pgdt` saying a pass's
+lines from what it hands back, the ceiling only at its end.
 
 ### D66 Typed output is what `pg_dump` writes under UTC, `hex` and `extra_float_digits = 3`, byte for byte, but for a value its type cannot hold
 Every value renders back to its `*_out` text under those settings, which is what `pg_dump` wrote under them (I4) and

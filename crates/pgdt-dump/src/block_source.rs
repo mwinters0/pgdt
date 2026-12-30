@@ -5,7 +5,7 @@ use std::sync::Arc;
 use pgdt_core::{ChunkPlace, EntryName, Error, Result};
 use pgdt_io::{
     ByteRangeSource, CompressedEntry, EntryCharge, EntryCodec, EntryFileSource, EntrySource,
-    MemberSource, OwnedSource,
+    Extent, FirstRead, MemberSource, OwnedSource,
 };
 use pgdt_model::{
     Archive, ArchiveEntry, ArchiveFormat, ArchiveMethod, BlockStart, DumpIndex, EntryData,
@@ -158,9 +158,9 @@ pub fn entry_codec(entry: &ArchiveEntry) -> Option<EntryCodec> {
 /// the most any codec takes that its entries holding rows are under, each sized
 /// by its first whose place is known, read over the archive's owner; and the
 /// framed bytes a custom archive's uncompressed one is taken out of ("D335").
-/// Nothing, where every one is a run of a file's own bytes. A directory's
-/// compressed files are told beside it, each by its first pass's reaches, for how
-/// many workers their first reads allow ("D336").
+/// Nothing, where every one is a run of a file's own bytes. Each compressed entry
+/// is told beside it, by the bytes it is stored in and a directory's file by its
+/// first pass's reaches too, for how many workers their first reads allow ("D336").
 pub(crate) async fn announce_entry_charge(file: &OwnedSource, index: &DumpIndex) {
     let Some(archive) = index.archive.as_deref() else { return };
     let frontier = Frontier::of(index);
@@ -194,17 +194,22 @@ pub(crate) async fn announce_entry_charge(file: &OwnedSource, index: &DumpIndex)
         let own = start.map(|start| entry_source(file, archive, &entry.name, start));
         most = most.most(match own {
             Some(Ok(EntryRead::Compressed(own))) => {
-                let longest = match archive.format {
+                let (entries, longest) = match archive.format {
                     ArchiveFormat::Directory => {
                         let files = stored(file, archive, codec).await;
                         let longest = files.iter().map(|(_, stored)| *stored).max();
-                        let reaches = |(name, stored)| (name, codec.pass_reaches(stored));
-                        file.dump().expect_passes(files.into_iter().map(reaches));
-                        longest.unwrap_or(0)
+                        (files, longest.unwrap_or(0))
                     }
-                    // Nothing states one's length, and no pass over it asks.
-                    ArchiveFormat::Custom | ArchiveFormat::Tar => 0,
+                    // No pass over one asks how long it is.
+                    ArchiveFormat::Custom => (within_chunks(file, index, codec).await, 0),
+                    ArchiveFormat::Tar => (Vec::new(), 0),
                 };
+                let first_read = |(name, stored)| {
+                    let own_file = archive.format == ArchiveFormat::Directory;
+                    let reaches = if own_file { codec.pass_reaches(stored) } else { 1 };
+                    (name, FirstRead { stored, reaches })
+                };
+                file.dump().expect_first_reads(entries.into_iter().map(first_read));
                 own.charge(longest).await.unwrap_or_default()
             }
             // Of one that does not open, the read of its rows says why, and the
@@ -233,6 +238,39 @@ async fn stored(
     let files = directory.find(names).await.unwrap_or_default();
     let found = entries.into_iter().zip(files);
     found.filter_map(|(name, found)| Some((Arc::clone(name), found?.stored_size))).collect()
+}
+
+/// Each entry of rows under `codec` of the custom archive `file` reads, whose map is
+/// `index`, and how many bytes of it hold the entry, its chunks' framing among them:
+/// from where it starts to where the next placed one does, or to the file's end. **One
+/// not placed is anywhere past those that are**, so could be all of that.
+async fn within_chunks(
+    file: &OwnedSource,
+    index: &DumpIndex,
+    codec: EntryCodec,
+) -> Vec<(Arc<EntryName>, u64)> {
+    let Some(archive) = index.archive.as_deref() else { return Vec::new() };
+    let size = file.extent().await.ok().and_then(Extent::exact).unwrap_or(u64::MAX);
+    let unplaced = Frontier::of(index).map(|frontier| frontier.start(index));
+    let placed = archive.entries.iter().filter_map(|entry| match entry.data {
+        EntryData::At(start) => Some(start),
+        EntryData::Unplaced | EntryData::None | EntryData::Cut => None,
+    });
+    let mut starts: Vec<u64> = placed.chain(unplaced).collect();
+    starts.sort_unstable();
+    let held = |entry: &ArchiveEntry| {
+        let (start, end) = match entry.data {
+            EntryData::At(start) => {
+                let next = starts.partition_point(|other| *other <= start);
+                (start, starts.get(next).copied().unwrap_or(size))
+            }
+            EntryData::Unplaced => (unplaced?, size),
+            EntryData::None | EntryData::Cut => return None,
+        };
+        Some((Arc::clone(&entry.name), end.saturating_sub(start)))
+    };
+    let rows = archive.entries.iter().filter(|entry| entry.name.table.is_some());
+    rows.filter(|entry| entry_codec(entry) == Some(codec)).filter_map(held).collect()
 }
 
 /// **Whether the file `source` reads, a directory's entry's holding

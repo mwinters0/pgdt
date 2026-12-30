@@ -138,7 +138,8 @@ async fn a_directory_announces_a_first_pass_over_its_files() {
 
 /// **A directory's files are told with the charge**, each as long as it is
 /// stored: a gzip archive's readers are recommended by its longest
-/// (`docs/design/decisions.md`, "D336"), one where every one is short.
+/// (`docs/design/decisions.md`, "D336"), one where every one is short, and
+/// a gathering run's a ceiling where it is not.
 #[tokio::test]
 async fn a_directory_is_recommended_by_its_longest_file() {
     let path = pgdt_fixtures::directory_fixture(16, "edge_cases", "directory");
@@ -150,15 +151,58 @@ async fn a_directory_is_recommended_by_its_longest_file() {
         let archive = index.archive.clone().unwrap();
         let last = archive.entries.iter().rfind(|entry| entry.name.table.is_some()).unwrap();
         let last = path.join(found(last));
-        (file.default_workers(), last)
+        let gathering = file.default_workers(pgdt_io::RowWork::Recorded);
+        (file.default_workers(pgdt_io::RowWork::Passed), gathering, last)
     };
-    let (short, last) = recommended().await;
-    assert_eq!(short, Recommendation::Workers(1));
+    let (short, gathering, last) = recommended().await;
+    assert_eq!([short, gathering], [Recommendation::Workers(1); 2]);
     // Holes behind it: only its length is asked.
     std::fs::OpenOptions::new().write(true).open(last).unwrap().set_len(1 << 40).unwrap();
     let whole = LocalFileSource::open(path.join("toc.dat")).unwrap();
-    let Recommendation::Ceiling(given) = whole.default_workers() else { panic!("a plain file") };
-    let (long, _) = recommended().await;
+    let Recommendation::Ceiling(given) = whole.default_workers(pgdt_io::RowWork::Passed) else {
+        panic!("a plain file")
+    };
+    let (long, gathering, _) = recommended().await;
+    assert_eq!(gathering, Recommendation::Ceiling(given));
     let Recommendation::Workers(jobs) = long else { panic!("{long:?}") };
     assert!(jobs <= given && (jobs > 1 || given <= 2), "{jobs} of {given}");
+}
+
+/// **A custom archive's entries are told by the bytes between where one starts and the
+/// next does**, the last by the file's end, and one not placed by all that is left of
+/// the file past those that are: so one gathering its rows is recommended a ceiling
+/// only where some entry is not short (`docs/design/decisions.md`, "D336").
+#[tokio::test]
+async fn a_custom_archive_is_recommended_by_its_longest_entry() {
+    for flag_set in ["custom", "custom-lz4", "custom-zstd"] {
+        let (file, index) = opened(flag_set).await;
+        let codec = index.archive.as_ref().unwrap().entries.iter().find_map(entry_codec).unwrap();
+        let size = file.extent().await.unwrap().exact().unwrap();
+        let told = within_chunks(&file, &index, codec).await;
+        assert!(told.len() > 1, "{flag_set}");
+        let entries = &index.archive.as_ref().unwrap().entries;
+        for (name, stored) in &told {
+            let EntryData::At(start) = entries[name.place as usize].data else { panic!("placed") };
+            // Read to its end, which is where the next one's data starts.
+            let own = entry_source(&file, index.archive.as_ref().unwrap(), name, start).unwrap();
+            own.source().read_at_most(0, 1 << 20).await.unwrap();
+            assert_eq!(own.data_end().unwrap() - start, *stored, "{flag_set}: {name}");
+        }
+
+        let gathering = async |index: &DumpIndex| {
+            let (file, _) = opened(flag_set).await;
+            announce_entry_charge(&file, index).await;
+            file.default_workers(pgdt_io::RowWork::Recorded)
+        };
+        assert_eq!(gathering(&index).await, Recommendation::Workers(1), "{flag_set}");
+        // The first moved a megabyte ahead of the rest, as a long one would be.
+        let (mut long, first) = (index.clone(), told[0].0.place as usize);
+        for entry in &mut archive(&mut long).entries[first + 1..] {
+            if let EntryData::At(start) = &mut entry.data {
+                *start += 1 << 20;
+            }
+        }
+        assert!(matches!(gathering(&long).await, Recommendation::Ceiling(_)), "{flag_set}");
+        assert!(size < 1 << 20);
+    }
 }

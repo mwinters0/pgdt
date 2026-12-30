@@ -10,9 +10,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use pgdt_core::{ChunkPlace, EntryName};
 
 pub use self::charge::EntryCharge;
+pub use self::streams::FirstRead;
 use self::streams::{Row, Streams};
 use crate::cores;
 use crate::parallelism::{RowWork, WorkerMemory};
+use crate::source::Recommendation;
 use crate::source::compressed::{Codec, CompressionIndex, WindowStore, codec_over, parcel_slot};
 use crate::source::directory::DirectoryFiles;
 use crate::source::identity::Identity;
@@ -255,25 +257,31 @@ impl OpenedDump {
         parcel_slot(self.windows().spacing().get())
     }
 
-    /// **Tell how many reaches a first pass over each of `entries` is cut into**
-    /// ([`EntryCodec::pass_reaches`](crate::EntryCodec::pass_reaches)), before a
-    /// run over the archive is carved: what a first read of one allows is then
-    /// part of what its file's source recommends, until that read has indexed
+    /// **Tell what a first read of each of `entries` meets**, before a
+    /// run over the archive is carved: what it allows is then
+    /// part of what the archive's file's source recommends, until that read has indexed
     /// it (`docs/design/decisions.md`, "D336").
-    pub fn expect_passes(&self, entries: impl IntoIterator<Item = (Arc<EntryName>, u64)>) {
-        for (name, reaches) in entries {
-            self.known.streams.expect_pass(name, reaches);
+    pub fn expect_first_reads(
+        &self,
+        entries: impl IntoIterator<Item = (Arc<EntryName>, FirstRead)>,
+    ) {
+        for (name, read) in entries {
+            self.known.streams.expect(name, read);
         }
     }
 
-    /// **How many workers the widest of its entries' compressed streams
-    /// allows**, each recommended what a dump compressed so is: an indexed one
-    /// its pallets, a gzip file no read has finished its reaches
-    /// ([`Self::expect_passes`]), any other one (`docs/design/decisions.md`,
-    /// "D336").
-    pub(in crate::source) fn entry_workers(&self) -> usize {
-        let (pallets, reaches) = self.known.streams.widest();
-        cores::reading(pallets).max(cores::passing(reaches))
+    /// **What the widest of its entries' compressed streams allows a run doing
+    /// `work` with their rows**, each recommended what a dump compressed so is: an
+    /// indexed one its pallets; one no read has finished a ceiling at the cores
+    /// where rows are gathered or checked, if it is stored in enough to be shared
+    /// (`cores::SHARED_ENTRY`), and elsewhere a gzip file's reaches and any
+    /// other's one ([`Self::expect_first_reads`]; `docs/design/decisions.md`, "D336").
+    pub(in crate::source) fn entry_workers(&self, work: RowWork) -> Recommendation {
+        let (pallets, unread) = self.known.streams.widest();
+        if work == RowWork::Recorded && unread.stored >= cores::SHARED_ENTRY {
+            return Recommendation::Ceiling(cores::given());
+        }
+        Recommendation::Workers(cores::reading(pallets).max(cores::passing(unread.reaches)))
     }
 
     /// **Where a first pass over one of its entries keeps its windows**, told

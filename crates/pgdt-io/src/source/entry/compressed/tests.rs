@@ -157,7 +157,11 @@ async fn a_read_of_an_entry_read_before_enters_at_its_rows() {
         let (_dir, archive) = directory(&[(7, &stream)]);
         let first = entry(&archive, 7, codec).await;
         assert!(advice(&first, WIDE).is_one_readers(), "{codec:?}");
-        assert_eq!(first.default_workers(), Recommendation::Workers(1), "{codec:?}");
+        assert_eq!(
+            first.default_workers(crate::RowWork::Passed),
+            Recommendation::Workers(1),
+            "{codec:?}"
+        );
         assert_eq!(first.extent().await.unwrap(), Extent::Open { at_least: 0 }, "{codec:?}");
         assert_eq!(first.parcel_decode_bytes(64 << 10), None, "{codec:?}");
         assert!(whole(&first, 1 << 20).await.unwrap() == plain, "{codec:?}");
@@ -179,8 +183,8 @@ async fn a_read_of_an_entry_read_before_enters_at_its_rows() {
             let split = advice(&later, WIDE);
             assert!(!split.is_one_readers() && split.max_partitions() != Some(1), "{at}");
             let workers = Recommendation::Workers(crate::cores::reading(index.pallet_count()));
-            assert_eq!(archive.default_workers(), workers, "{at}");
-            assert_eq!(later.default_workers(), workers, "{at}");
+            assert_eq!(archive.default_workers(crate::RowWork::Passed), workers, "{at}");
+            assert_eq!(later.default_workers(crate::RowWork::Passed), workers, "{at}");
             let from = WIDE - 1000;
             let rows = later.read_at_most(from as u64, 5000).await.unwrap();
             assert!(rows[..] == plain[from..], "{at}");
@@ -633,8 +637,8 @@ async fn a_reader_is_charged_a_first_pass() {
     let chunk = SCAN_CHUNK_DEFAULT_SIZE_BYTES;
     let memory = archive.default_worker_memory(chunk, crate::RowWork::Replayed).unwrap();
     assert!(memory.bytes_per_worker() >= chunk as u64 + wide.bytes_per_worker());
-    assert_eq!(archive.default_workers(), Recommendation::Workers(1));
-    assert_eq!(entry.default_workers(), Recommendation::Workers(1));
+    assert_eq!(archive.default_workers(crate::RowWork::Passed), Recommendation::Workers(1));
+    assert_eq!(entry.default_workers(crate::RowWork::Passed), Recommendation::Workers(1));
     assert_eq!(entry.default_worker_memory(chunk, crate::RowWork::Replayed), Some(memory));
     let advice = entry.partitions(0..10, chunk, DEFAULT_MEMORY_BUDGET);
     assert!(advice.max_partitions() == Some(1) && advice.is_one_readers());

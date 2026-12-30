@@ -295,8 +295,8 @@ impl ByteRangeSource for EntrySource {
         self.file.parcel_decode_bytes(chunk)
     }
 
-    fn default_workers(&self) -> super::Recommendation {
-        self.file.default_workers()
+    fn default_workers(&self, work: RowWork) -> super::Recommendation {
+        self.file.default_workers(work)
     }
 
     fn default_worker_memory(&self, chunk: usize, work: RowWork) -> Option<WorkerMemory> {

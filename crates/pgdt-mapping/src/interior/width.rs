@@ -15,11 +15,14 @@
 //!
 //! **A count stated, or recommended as a count, is read at it**, or at the
 //! readers the budget affords where fewer, and at one fewer where a first pass's
-//! thread is one of them: the probe measures and never steers. **A ceiling is probed**
-//! (`pgdt_io::Jobs::Ceiling`): each lap's rate is read, and the width is
+//! thread is one of them: the probe measures and never steers. **Under a ceiling**
+//! (`pgdt_io::Jobs::Ceiling`) how many read is the source's kind to say
+//! ([`Under`]). A plain file's is probed: each lap's rate is read, and the width is
 //! the one [`Climb`] reads, from one up to the readers the budget affords at
 //! the ceiling, the readers above it parked (`docs/design/decisions.md`,
-//! "D162", "D201"). Either way each lap is a `debug` event under
+//! "D162", "D201"). A stream still being indexed is read as wide as its pass has
+//! parcels ready, the readers no piece is out for parked. Either way each lap is a
+//! `debug` event under
 //! [`PROBE_TARGET`], the instrument the probe's margin and span were read
 //! off at fixed widths, in the shipped build, which `pgdt` raises to `debug`
 //! under `PGDT_LOG` (`docs/design/decisions.md`, "D200").
@@ -29,7 +32,9 @@ use std::sync::Arc;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use pgdt_io::{Arrangement, OwnedSource, ParkedReader};
+use pgdt_io::{
+    Arrangement, OwnedSource, ParkedReader, PartitionRead, Partitioning, UnseatedReaders,
+};
 
 /// The target each lap's event is emitted under, so a subscriber raises
 /// it alone: what `PGDT_LOG` names to read the probe.
@@ -205,6 +210,30 @@ pub async fn laps_timed_by<F: std::future::Future>(clock: StatedClock, future: F
     STATED.scope(clock, future).await
 }
 
+/// **What a ceiling leaves to the source a block or run is cut of**, by its
+/// advice ([`Under::of`]; `docs/design/decisions.md`, "D2", "D201").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Under {
+    /// A plain file's, whose best width is its device's and its rows': the climb's.
+    Climb,
+    /// A stream's still being indexed: a reader for each parcel its pass has ready,
+    /// which the fold cuts a piece of as it comes, so no width is tried.
+    Parcels,
+    /// An indexed stream's, whose every reader decodes for itself: all of them.
+    Count,
+}
+
+impl Under {
+    /// What `advice` says of its source.
+    pub(crate) fn of(advice: &Partitioning) -> Self {
+        match (advice.placing(), advice.partition_read()) {
+            (Some(_), _) => Self::Parcels,
+            (None, PartitionRead::Chunked) => Self::Climb,
+            (None, PartitionRead::Whole { .. } | PartitionRead::Holding) => Self::Count,
+        }
+    }
+}
+
 /// **How a pass sets each lap's width, and the width it carries from one
 /// block to the next**: one a pass, which every block and run its interior
 /// split reads takes its probe from (`Width::probe`).
@@ -216,7 +245,8 @@ pub async fn laps_timed_by<F: std::future::Future>(clock: StatedClock, future: F
 /// cost curve, and the shape decides it.
 #[derive(Debug)]
 pub struct Width {
-    probes: bool,
+    /// Whether its count is a ceiling.
+    ceiling: bool,
     /// What the pass carries for each shape: `None` until a lap of one is
     /// probed.
     carried: Mutex<[Option<Ladder>; 2]>,
@@ -226,19 +256,18 @@ impl Width {
     /// A pass reading every lap at the readers the budget affords at its
     /// count: a stated count, or one recommended as a count.
     pub const fn fixed() -> Self {
-        Self { probes: false, carried: Mutex::new([None, None]) }
+        Self { ceiling: false, carried: Mutex::new([None, None]) }
     }
 
-    /// A pass probing, from one until a block keeps a width, as a ceiling
-    /// makes it.
+    /// A pass under a ceiling, no block having kept a width yet.
     #[cfg(test)]
     pub(crate) const fn probed() -> Self {
-        Self { probes: true, carried: Mutex::new([None, None]) }
+        Self { ceiling: true, carried: Mutex::new([None, None]) }
     }
 
-    /// Whether the pass probes: its count a ceiling.
-    pub(crate) fn probes(&self) -> bool {
-        self.probes
+    /// Whether the pass's count is a ceiling.
+    pub(crate) fn is_ceiling(&self) -> bool {
+        self.ceiling
     }
 
     /// What the pass carries for `shape`: one alone before any is probed.
@@ -264,48 +293,56 @@ impl Width {
         carried[shape.carry()].as_ref().map(Ladder::width)
     }
 
-    /// A pass under `arrangement`: probed where its count is a ceiling
-    /// ([`Arrangement::probes`]), fixed otherwise.
+    /// A pass under `arrangement`, its count a ceiling
+    /// ([`Arrangement::is_ceiling`]) or fixed.
     pub fn of(arrangement: &Arrangement) -> Self {
-        Self { probes: arrangement.probes(), ..Self::fixed() }
+        Self { ceiling: arrangement.is_ceiling(), ..Self::fixed() }
     }
 
     /// **The probe one block or run is read under**, reading at most
     /// `ceiling` pieces at once, the readers its arrangement seats at the
-    /// pass's count: at `ceiling` where the pass is fixed, and from what the
-    /// pass carries for `shape` where it probes, the readers of `source`
-    /// above each lap's width parked while it is read, with the owner of
+    /// pass's count: at `ceiling` where the pass is fixed. Where that count is a
+    /// ceiling, as `under` says: from what the pass carries for `shape`, the
+    /// readers of `source` above each lap's width parked while it is read, or at
+    /// `ceiling`, those no piece is out for parked, with the owner of
     /// what its dump's readers hold ([`ParkedReader`]).
     pub(crate) fn probe<'a>(
         &'a self,
         source: &'a OwnedSource,
         ceiling: usize,
-        shape: Shape,
+        (shape, under): (Shape, Under),
     ) -> Probe<'a> {
         let ceiling = ceiling.max(1);
-        if !self.probes {
-            return Probe { shape, width: ceiling, steering: None, parked: Vec::new() };
-        }
-        let climb = Climb::entered(&self.carried(shape), ceiling);
-        let mut probe = Probe {
-            shape,
-            width: climb.width(),
-            steering: Some(Steering { climb, carried: self, source, ceiling }),
-            parked: Vec::new(),
+        let (width, seats) = match under {
+            _ if !self.ceiling => (ceiling, None),
+            Under::Count => (ceiling, None),
+            Under::Parcels => (ceiling, Some(Seated::ByPiece(UnseatedReaders::none(source)))),
+            Under::Climb => {
+                let climb = Climb::entered(&self.carried(shape), ceiling);
+                (climb.width(), Some(Seated::Climbing { climb, carried: self }))
+            }
         };
+        let steering = seats.map(|seats| Steering { seats, source, ceiling });
+        let mut probe = Probe { shape, width, steering, parked: Vec::new() };
         probe.park(0);
         probe
     }
 }
 
-/// What a probed pass's probe steers by: its climb, the pass carrying what it
-/// keeps, and the source whose readers above the width it parks, with its
-/// dump's owner.
+/// What a probe under a ceiling parks readers by: which of them are seated, and
+/// the source whose others it parks, with its dump's owner.
 struct Steering<'a> {
-    climb: Climb,
-    carried: &'a Width,
+    seats: Seated<'a>,
     source: &'a OwnedSource,
     ceiling: usize,
+}
+
+/// Which readers under a ceiling are seated.
+enum Seated<'a> {
+    /// Those of the width a climb reads at, the pass carrying what it keeps.
+    Climbing { climb: Climb, carried: &'a Width },
+    /// Those a piece is out for ([`Under::Parcels`]), the others counted.
+    ByPiece(UnseatedReaders<'a>),
 }
 
 /// The width each lap of one block or run is read at, and what it
@@ -346,9 +383,11 @@ impl Probe<'_> {
             closes,
             "scan lap",
         );
-        if let Some(steering) = &mut self.steering {
-            self.width = steering.climb.lap(&lap);
-            steering.carried.carry(self.shape, steering.climb.kept());
+        if let Some(Steering { seats: Seated::Climbing { climb, carried }, .. }) =
+            &mut self.steering
+        {
+            self.width = climb.lap(&lap);
+            carried.carry(self.shape, climb.kept());
         }
         self.park(out);
         self.width
@@ -357,13 +396,20 @@ impl Probe<'_> {
     /// Hold the readers above the width parked, and no others, but for one
     /// that has a piece of the `out` still out: a narrower width parks each
     /// as its piece is folded, a parked reader holding nothing
-    /// (`docs/design/decisions.md`, "D162").
+    /// (`docs/design/decisions.md`, "D162"). Over a stream still being indexed,
+    /// every reader no piece is out for.
     fn park(&mut self, out: usize) {
-        let Some(steering) = &self.steering else { return };
-        let above = steering.ceiling.saturating_sub(self.width.max(out));
-        self.parked.truncate(above);
-        while self.parked.len() < above {
-            self.parked.push(ParkedReader::park(steering.source));
+        let Some(Steering { seats, source, ceiling }) = &mut self.steering else { return };
+        let above = |seated: usize| ceiling.saturating_sub(seated);
+        match seats {
+            Seated::Climbing { .. } => {
+                let above = above(self.width.max(out));
+                self.parked.truncate(above);
+                while self.parked.len() < above {
+                    self.parked.push(ParkedReader::park(source));
+                }
+            }
+            Seated::ByPiece(unseated) => unseated.set(above(out)),
         }
     }
 }
@@ -418,6 +464,12 @@ impl<'a> Laps<'a> {
     /// How many readers are seated: the width the probe reads at.
     pub(crate) fn seated(&self) -> usize {
         self.probe.width()
+    }
+
+    /// **A piece is cut, `out` then out with it**: a reader is seated for it where
+    /// they are seated by the piece.
+    pub(crate) fn cut(&mut self, out: usize) {
+        self.probe.park(out);
     }
 
     /// **A piece is folded, carrying the block to `through`, `out` more still

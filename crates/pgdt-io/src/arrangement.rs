@@ -110,11 +110,10 @@ pub enum Jobs {
     /// lowered to what the allowance affords (`docs/design/roadmap.md`, "A
     /// default runs as fast as the allocation permits").
     Recommended(usize),
-    /// **A ceiling a mapping pass's interior split probes up to from one**,
-    /// lowered to what the allowance affords as a recommendation is: the
-    /// readers are carved at it, and how many of them read each lap is
-    /// the probe's ([`Arrangement::probes`]; `docs/design/decisions.md`,
-    /// "D201").
+    /// **A ceiling**, lowered to what the allowance affords as a
+    /// recommendation is: the readers are carved at it, and how many of them
+    /// read at a time is the mapping pass's interior split's
+    /// ([`Arrangement::is_ceiling`]; `docs/design/decisions.md`, "D2", "D201").
     Ceiling(usize),
 }
 
@@ -208,15 +207,15 @@ impl ArrangementRequest {
     /// What `source` recommends to a mapping pass reading `chunk` bytes at a
     /// time and doing `work` with its rows, with `stated` in place of its worker count where somebody stated
     /// one — the source's answer is used only where none was (`docs/design/decisions.md`, "D64") — and a ceiling it
-    /// recommends asked as [`Jobs::Ceiling`], which the pass's interior split
-    /// probes ("D201").
+    /// recommends asked as [`Jobs::Ceiling`], under which the pass's interior
+    /// split says how many read ("D2", "D201").
     pub fn of(
         source: &dyn ByteRangeSource,
         chunk: usize,
         work: RowWork,
         stated: Option<usize>,
     ) -> Self {
-        let jobs = match (stated, source.default_workers()) {
+        let jobs = match (stated, source.default_workers(work)) {
             (Some(jobs), _) => Jobs::Stated(jobs),
             (None, Recommendation::Workers(jobs)) => Jobs::Recommended(jobs),
             (None, Recommendation::Ceiling(jobs)) => Jobs::Ceiling(jobs),
@@ -270,7 +269,7 @@ pub struct Arrangement {
     parallelism: Parallelism,
     allowance: Allowance,
     recommended_jobs: Option<usize>,
-    probes: bool,
+    ceiling: bool,
     statistics_allowance: Option<u64>,
     ledger: Ledger,
 }
@@ -466,7 +465,7 @@ impl Arrangement {
             parallelism,
             allowance: allowance.clone(),
             recommended_jobs,
-            probes: matches!(jobs, Jobs::Ceiling(_)),
+            ceiling: matches!(jobs, Jobs::Ceiling(_)),
             statistics_allowance,
             ledger,
         })
@@ -489,11 +488,11 @@ impl Arrangement {
     }
 
     /// **Whether the count is a ceiling** ([`Jobs::Ceiling`]): a mapping
-    /// pass's interior split probes how many of its readers read each lap,
-    /// from one up to it, where a stated or recommended count reads every
-    /// lap at the count (`docs/design/decisions.md`, "D201").
-    pub fn probes(&self) -> bool {
-        self.probes
+    /// pass's interior split says how many of its readers read at a time, up to
+    /// it, where a stated or recommended count reads at the count
+    /// (`docs/design/decisions.md`, "D201").
+    pub fn is_ceiling(&self) -> bool {
+        self.ceiling
     }
 
     /// **What a gathering pass's statistics may hold**: what the margin
@@ -559,7 +558,7 @@ pub fn arrangement_of(parallelism: Parallelism) -> Arrangement {
         parallelism,
         allowance: Allowance::NoneFound,
         recommended_jobs: None,
-        probes: false,
+        ceiling: false,
         statistics_allowance: None,
         ledger: Ledger::unlimited(),
     }

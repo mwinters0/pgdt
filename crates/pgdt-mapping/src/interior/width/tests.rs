@@ -226,7 +226,7 @@ fn block(
     ceiling: usize,
     rate: impl Fn(usize) -> f64,
 ) -> Vec<usize> {
-    let mut probe = width.probe(source, ceiling, shape);
+    let mut probe = width.probe(source, ceiling, (shape, Under::Climb));
     let mut widths = vec![probe.width()];
     for _ in 0..200 {
         let next = probe.lap(steady(probe.width(), rate(probe.width())), 0);
@@ -258,7 +258,7 @@ fn a_pass_of_many_blocks_keeps_the_width_a_pass_through_reached() {
         _ => 140.0,
     };
     let noisy = |width: usize| if width < 4 { curve(width) * 1.25 } else { curve(width) };
-    let width = Width { probes: true, ..Width::fixed() };
+    let width = Width { ceiling: true, ..Width::fixed() };
     let (_dir, source) = one_byte();
     assert_eq!(block(&width, &source, Shape::Run, 4, curve), vec![1, 2, 4]);
     for _ in 0..50 {
@@ -281,7 +281,7 @@ fn a_step_narrower_kept_stands_on_the_rung_it_beat() {
         _ => 400.0,
     };
     let after = |width: usize| if width == 8 { 240.0 } else { first(width) };
-    let width = Width { probes: true, ..Width::fixed() };
+    let width = Width { ceiling: true, ..Width::fixed() };
     let (_dir, source) = one_byte();
     assert_eq!(block(&width, &source, Shape::Run, 8, first), vec![1, 2, 4, 8]);
     assert_eq!(width.carried(Shape::Run), ladder(&[1, 4, 8]));
@@ -299,7 +299,7 @@ fn a_step_narrower_kept_stands_on_the_rung_it_beat() {
 #[test]
 fn a_falling_ceiling_enters_at_the_widest_rung_under_it() {
     let cpu = |width: usize| 100.0 * width as f64;
-    let width = Width { probes: true, ..Width::fixed() };
+    let width = Width { ceiling: true, ..Width::fixed() };
     let (_dir, source) = one_byte();
     assert_eq!(block(&width, &source, Shape::Rows, 8, cpu), vec![1, 2, 4, 8]);
     assert_eq!(block(&width, &source, Shape::Rows, 6, cpu), vec![4, 6]);
@@ -315,7 +315,7 @@ fn a_falling_ceiling_enters_at_the_widest_rung_under_it() {
 fn each_shape_enters_at_its_own_shapes_width() {
     let cpu = |width: usize| 100.0 * width as f64;
     let device = |width: usize| 100.0 / width as f64;
-    let width = Width { probes: true, ..Width::fixed() };
+    let width = Width { ceiling: true, ..Width::fixed() };
     let (_dir, source) = one_byte();
     assert_eq!(block(&width, &source, Shape::Rows, 4, cpu), vec![1, 2, 4]);
     assert_eq!(block(&width, &source, Shape::Run, 4, device), vec![1, 2, 1]);
@@ -386,9 +386,9 @@ fn a_steps_slow_first_lap_does_not_judge_it() {
 #[test]
 fn a_block_ending_mid_step_carries_the_width_kept() {
     let width =
-        Width { probes: true, carried: Mutex::new([Some(doublings(2)), Some(doublings(2))]) };
+        Width { ceiling: true, carried: Mutex::new([Some(doublings(2)), Some(doublings(2))]) };
     let (_dir, source) = one_byte();
-    let mut probe = width.probe(&source, 8, Shape::Rows);
+    let mut probe = width.probe(&source, 8, (Shape::Rows, Under::Climb));
     assert_eq!(probe.parked.len(), 6, "the readers above the width parked");
     assert_eq!(probe.width(), 2, "entered at the width carried");
     probe.lap(steady(2, 1.0), 0);
@@ -403,7 +403,7 @@ fn a_block_ending_mid_step_carries_the_width_kept() {
     assert_eq!(width.carried(Shape::Run), doublings(2), "a run's untouched");
 
     let fixed = Width::fixed();
-    let mut probe = fixed.probe(&source, 8, Shape::Run);
+    let mut probe = fixed.probe(&source, 8, (Shape::Run, Under::Climb));
     assert_eq!(probe.width(), 8, "a fixed pass reads at its ceiling");
     assert!(probe.parked.is_empty());
     assert_eq!(probe.lap(steady(8, 1.0), 0), 8);
@@ -415,7 +415,7 @@ fn a_block_ending_mid_step_carries_the_width_kept() {
 #[test]
 fn a_pass_settles_a_width_for_each_shape_it_probed() {
     let cpu = |width: usize| 100.0 * width as f64;
-    let width = Width { probes: true, ..Width::fixed() };
+    let width = Width { ceiling: true, ..Width::fixed() };
     let (_dir, source) = one_byte();
     assert_eq!((width.settled(Shape::Rows), width.settled(Shape::Run)), (None, None));
     assert_eq!(block(&width, &source, Shape::Rows, 4, cpu), vec![1, 2, 4]);
@@ -443,12 +443,12 @@ const A_BYTE: Duration = Duration::from_nanos(1);
 #[test]
 fn a_lap_across_a_step_holds_the_pieces_out_as_it_was_taken() {
     const PIECE: u64 = 1 << 20;
-    let width = Width { probes: true, ..Width::fixed() };
+    let width = Width { ceiling: true, ..Width::fixed() };
     let (_dir, source) = one_byte();
     width.carry(Shape::Rows, &doublings(4));
     let clock: StatedClock = Arc::new(|through| A_BYTE * u32::try_from(through).unwrap());
     let (read, bytes) = STATED.sync_scope(clock, || {
-        let mut laps = Laps::new(width.probe(&source, 4, Shape::Rows), 0, false);
+        let mut laps = Laps::new(width.probe(&source, 4, (Shape::Rows, Under::Climb)), 0, false);
         let (mut out, mut at) = (laps.width(), 0u64);
         // The width each lap was read at, the pieces it held, and its bytes.
         let (mut read, mut bytes) = (Vec::new(), 0u64);
@@ -505,4 +505,62 @@ fn a_block_is_entered_at_one_and_widens_by_one_or_at_its_width() {
         assert_eq!(read, wanted, "{ceiling} readers, stated {stated}");
         assert_eq!(opened, Some(opening), "{ceiling} readers, stated {stated}");
     }
+}
+
+/// **Under a ceiling a stream still being indexed has a reader seated for each piece
+/// out and every other parked** (`docs/design/decisions.md`, "D2"): read at the
+/// ceiling with no width tried or settled, one seated as a piece is cut and parked as
+/// it is folded, over the count by the piece past the width at none. An indexed
+/// stream's are all seated, and a fixed count parks none of either's.
+#[test]
+fn a_ceiling_seats_a_reader_for_each_piece_of_an_open_stream() {
+    let (width, (_dir, source)) = (Width::probed(), one_byte());
+    let mut laps = Laps::new(width.probe(&source, 4, (Shape::Rows, Under::Parcels)), 0, true);
+    let parked = |laps: &Laps<'_>| match &laps.probe.steering {
+        Some(Steering { seats: Seated::ByPiece(unseated), .. }) => unseated.count(),
+        _ => 0,
+    };
+    assert_eq!((laps.width(), parked(&laps)), (4, 4), "none is out");
+    for out in 1..=5 {
+        laps.cut(out);
+        assert_eq!(parked(&laps), 4_usize.saturating_sub(out), "{out} out");
+    }
+    for out in (0..5).rev() {
+        laps.folded(5 - out as u64, out);
+        assert_eq!((laps.width(), parked(&laps)), (4, 4 - out), "{out} out");
+    }
+    laps.cut(1);
+    laps.closed(6);
+    assert_eq!(width.settled(Shape::Rows), None, "no width was tried");
+
+    for (width, under) in [
+        (Width::probed(), Under::Count),
+        (Width::fixed(), Under::Count),
+        (Width::fixed(), Under::Parcels),
+    ] {
+        let mut laps = Laps::new(width.probe(&source, 4, (Shape::Run, under)), 0, true);
+        laps.cut(1);
+        assert_eq!((laps.width(), laps.probe.parked.len()), (4, 0), "{under:?}");
+        assert!(laps.probe.steering.is_none(), "{under:?}");
+    }
+}
+
+/// **What a ceiling leaves to a source is its advice's to say**: a plain file's width
+/// is climbed to, and an indexed stream's readers are all seated. A stream still being
+/// indexed is `tests/first_pass_ahead.rs`'s.
+#[test]
+fn a_ceiling_reads_an_indexed_stream_at_its_count() {
+    let (dir, plain) = one_byte();
+    assert_eq!(Under::of(&plain.partitions(0..1, 1 << 10, u64::MAX)), Under::Climb);
+
+    let rows = "a row of text\n".repeat(100_000);
+    let file = pgdt_fixtures::compressed_as(rows.as_bytes(), ".zst");
+    let path = dir.path().join("rows.zst");
+    std::fs::write(&path, &file).unwrap();
+    let index = pgdt_io::internal::zstd_indexed_in_memory(&file, 1, 2 << 20);
+    let index = pgdt_io::CompressionIndex::Zstd(index);
+    let indexed = pgdt_io::CompressedFileSource::with_index(&path, index).unwrap();
+    let indexed = OwnedSource::built(std::sync::Arc::new(indexed));
+    let whole = 0..rows.len() as u64;
+    assert_eq!(Under::of(&indexed.partitions(whole, 1 << 10, u64::MAX)), Under::Count);
 }

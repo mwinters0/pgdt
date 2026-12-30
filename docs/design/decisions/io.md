@@ -11,30 +11,30 @@ these entries rest on are `measurements.md`'s `scan-throughput-*`, `reserve` and
 `ScanBudget` unless built with an allowance (`ScanBudget::new`). Rejected: a pass reading `default_workers` for a caller
 who resolved no arrangement, so silence means concurrency.
 
-### D2 A local plain file recommends a ceiling at its CPU quota; a local compressed one that quota as a count
-A local plain file recommends a ceiling at `available_parallelism`, which a mapping pass probes from one (D201) and a
-query's replay takes at one (`ArrangementRequest::planned`): a run's pieces gain on solid state and lose on the HDD: no
-count suits all (D10), and a replay's sub-streams are held flat by `KD57` (D25). A local compressed one recommends it as
-a count capped at its pallets, a gzip first pass at its reaches (`RT7`) and its affinity's physical cores (`RT27`); a
-fetched one, one: more connects to a third party unasked. Rejected: a plain count of one, a run read serially unasked
-(`KD9`); a plain count of the quota, a replay's too; a compressed ceiling, no `.xz` curve being read since a block's
-waiting piece frees its reader (D340); a fetched first pass's cores, its tasks fetching no more; a first pass's logical
-count or one less, neither beating the physical. Reopens: `KD57` closing (D7); a compressed curve a probe settles.
+### D2 A local plain file, and a local stream still being indexed, recommend a ceiling at the CPU quota; an indexed one that quota as a count
+Under a ceiling a mapping pass reads as its source says (`Under`): a plain file from one, probed (D201), no count
+suiting every device (D10); a stream still being indexed, its rows gathered or checked, a reader seated for each parcel
+its pass has ready, the rest parked (D162). A replay takes one (`KD57`, D25). An indexed file recommends a count capped
+at its pallets; a first pass over rows passed by one, a gzip's its reaches (`RT7`) up to its affinity's physical cores
+(`RT27`); a fetched one, one: more connects to a third party unasked. Rejected: a plain count of one (`KD9`) or of the
+quota; an indexed ceiling, no `.xz` curve being read since a block's waiting piece frees its reader (D340); an open
+stream's width climbed, or a first pass's physical cores where it scans; a fetched pass's cores. Its price: statistics
+(D85), where the quota's carve leaves too little. Reopens: `KD57` closing (D7); a compressed curve a probe settles.
 Evidence: `scan-throughput-*`, `parallel-scan-throughput`, `gzip-first-pass`.
 
-### D336 An archive with a compressed entry recommends a compressed dump's count, capped at what its widest stream allows
-Each compressed stream of an archive allows what a dump compressed so does (D2): one indexed its pallets, a gzip file
-unread its reaches and the physical cores, any other unread one. The archive's source recommends the most of them, asked
-again at each run, so a first parse's one becomes a count once an entry is indexed. The dump is told each gzip file's
-reaches as it opens, where the first does, which leave the count as its index is filed. An uncompressed file beside
-compressed ones adds nothing and is read at their count; an archive of none compressed keeps its file's ceiling. Why:
-one arrangement serves every entry (D299), and a block whose stream allows fewer is cut by its own advice. Rejected: a
-count an entry, the arrangement carved once; the CPUs uncapped, each reader billed and none seated; a ceiling, as D2
-refuses a compressed dump one. Reopens: P52's readers across entries. Code: `OpenedDump::entry_workers`,
-`Streams::widest`. Evidence: `an_archive_is_recommended_what_its_widest_stream_allows`.
+### D336 An archive with a compressed entry recommends what a dump compressed so does, by the widest of its streams
+Each stream allows what a dump of it does (D2): one indexed its pallets, a gzip file unread its reaches and the physical
+cores, any other unread one. The archive's source recommends the most, asked again at each run; where rows are gathered
+or checked, a ceiling at the quota while an entry unread is stored in `SHARED_ENTRY` or more. The dump is told each
+one's bytes as it opens (`FirstRead`), which leave the count as its index is filed. An uncompressed file beside
+compressed ones adds nothing, probed under a ceiling, read at a count; an archive of none compressed keeps its file's
+ceiling. Why: one arrangement serves every entry (D299), and short tables gain nothing from the carve that would take
+their statistics. Rejected: a count an entry, the arrangement carved once; the CPUs uncapped, each reader billed and
+none seated. Reopens: P52's readers across entries. Code: `OpenedDump::entry_workers`, `Streams::widest`. Evidence:
+`an_archive_is_recommended_what_its_widest_stream_allows`, `runs/cid/51.10.2-ceiling/`.
 
 ### D201 A ceiling is probed from one, a wider width kept only past the margin over the width kept
-Under `Jobs::Ceiling` the split's climb sets each lap's width (`Climb`), a lap that many pieces folded: a step wider
+Under `Jobs::Ceiling` a plain file's climb sets each lap's width (`Climb`), a lap that many pieces folded: a step wider
 kept past `PROBE_MARGIN` over the width kept, one short of it and no loss passed through once; with none kept, the rung
 under the width entered at kept at no loss; each width kept a rung on the one it beat, a shape's ladder carried across
 the pass (`Ladder`), a block entered at its widest rung under the ceiling; the readers above the width parked (D162).
@@ -196,14 +196,14 @@ at the run's start, its earliest line all run long. Code: `draw_absorbed`, `Scan
 
 ### D162 A parked reader's pool share is given back as it parks; the budget and the arm stand
 A reader parks holding no read or parcel (`ParkedReader`), and its dump's owner sizes its pools for the readers still
-reading (`Seats`): the parcel pool's depth, with a first pass's parcels ahead (D344), and a plain source's chunk
-pool's are theirs (but `KD203`), retained parcels drained to one below it at the park, and any pool's free buffers over
-a lowered limit dropped then. Why: a ledger lending a parked reader's term needs its bytes gone now, not at the next
+reading (`Seats`): the parcel pool's depth, with a first pass's parcels ahead (D344), and a plain source's chunk pool's
+are theirs (but `KD203`), retained parcels drained to one below it at the park, and any pool's free buffers over a
+lowered limit dropped then. One with no piece of an open stream ready parks holding nothing, so drains none
+(`UnseatedReaders`). Why: a ledger lending a parked reader's term needs its bytes gone now, not at the next
 decode. Rejected: registering a narrower run (D324), which moves the budget `parcel_path` and the cut read mid-run; the
 decode budget's chunk pool shrinking per reader, its depth flat in the count, its readers seated by the parcel pool
-(`KD24`); a count the pass sets, which concurrent parkers overwrite; giving up its carry, a line under its chunk term
-sitting in a buffer the per-worker term bills. Code: `Holdings::park`, `ParcelCache::give_back`. Evidence:
-`parcels/tests.rs`, `local/tests.rs`, `pool/tests.rs`.
+(`KD24`); a count the pass sets, which concurrent parkers overwrite; giving up its carry, billed under its chunk term.
+Code: `Holdings::park`, `ParcelCache::give_back`. Evidence: `parcels/tests.rs`, `pool/tests.rs`.
 
 ### D324 A run registers its readers with its dump's owner, which sums the runs reading
 A scan of a table, or a mapping pass, is one `ReadingRun`, its reader count and budget together, which each reader

@@ -429,7 +429,7 @@ impl Recording {
         file.holdings().tap(move |told| match told {
             Told::ReadSize(len) => heard_chunks.lock().unwrap().push(len),
             Told::Run(run, reading) => heard_runs.lock().unwrap().push((run, reading)),
-            Told::Parked(_) | Told::Policy(_) | Told::Scanning => {}
+            Told::Parked(_) | Told::Unseated(_) | Told::Policy(_) | Told::Scanning => {}
         });
         file.wrapped(|inner| {
             let (threads, floors) = (Arc::default(), Arc::default());

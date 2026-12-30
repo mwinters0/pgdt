@@ -309,6 +309,30 @@ fn a_parked_reader_under_the_pool_depth_gives_back_its_last_block() {
     assert_eq!(cache.pool.slots(), POOL_DEPTH);
 }
 
+/// **A reader with nothing to read yet lowers the slots and drops no parcel**
+/// (`docs/design/decisions.md`, "D162"), however far under what is retained they
+/// come: each is a sibling's, where a park's drain would take one from it.
+#[test]
+fn a_reader_not_seated_yet_gives_back_no_block() {
+    let (owner, stream) = (bare_holdings(), index());
+    let (budget, _) = budget_of(&owner);
+    owner.set_read_size(1024);
+    owner.hear(ReadingRun::new(Parallelism::workers(8, 1 << 20)), true);
+    decode_through(&budget, &stream, 0, 8);
+    assert_eq!(held(&budget), (8, 0));
+
+    owner.unseat(0, 3);
+    assert_eq!((budget.parcels.pool.slots(), budget.seats.parked()), (5, 3));
+    assert_eq!(held(&budget), (8, 0), "kept past the slots of the readers seated");
+    owner.park(true);
+    assert_eq!(held(&budget).0, POOL_DEPTH - 1, "a park drops what is over");
+    owner.unseat(3, 1);
+    assert_eq!((budget.parcels.pool.slots(), budget.seats.parked()), (6, 2), "beside the parked");
+    owner.park(false);
+    owner.unseat(1, 0);
+    assert_eq!((budget.parcels.pool.slots(), budget.seats.parked()), (8, 0));
+}
+
 /// **Two runs reading one source share its pools as one run of both would,
 /// and take the arm the larger of their budgets affords**
 /// (`docs/design/decisions.md`, "D324"): a run afforded no parcel reads by

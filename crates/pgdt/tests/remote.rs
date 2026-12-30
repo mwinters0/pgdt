@@ -242,7 +242,7 @@ async fn the_source_declines_every_advisory_answer_it_has_no_reading_for() {
     let size = source.extent().await.unwrap().exact().unwrap();
 
     assert_eq!(
-        source.default_workers(),
+        source.default_workers(pgdt_io::RowWork::Passed),
         pgdt_io::Recommendation::Workers(1),
         "no block structure to cut at"
     );
@@ -1455,7 +1455,10 @@ async fn a_remote_gzip_member_is_downloaded_once_by_a_first_pass_inflating_ahead
     assert!(bytes.len() > 12 << 20, "{} bytes, a few of the pass's reaches", bytes.len());
     let oracle = Oracle::serving(bytes.clone()).start();
     let source = source_of(&oracle.url_for("dump.sql.gz")).await;
-    assert_eq!(source.default_workers(), pgdt_io::Recommendation::Workers(1));
+    assert_eq!(
+        source.default_workers(pgdt_io::RowWork::Passed),
+        pgdt_io::Recommendation::Workers(1)
+    );
     let _run = ReadingRun::new(Parallelism::workers(4, 4 << 30)).register(&source);
     let mut plaintext = 0;
     loop {

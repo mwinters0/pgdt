@@ -7,14 +7,14 @@
 
 use std::num::NonZeroU64;
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::{CacheMode, Held, Opened};
 use pgdt_fixtures::{EntryMethod, WIDE_TABLE, WideRows, WideStored, wide_archive};
 use pgdt_io::internal::{Told, gzip_first_pass_cut, zstd_first_pass_spaced};
-use pgdt_io::{Allowance, Arrangement, ArrangementRequest, Origin, RowWork, WaitPolicy};
+use pgdt_io::{Allowance, Arrangement, ArrangementRequest, Jobs, Origin, RowWork, WaitPolicy};
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_mapping::{MapRun, map_file};
 use pgdt_model::{EntryData, PostgresInvalidValues};
@@ -44,11 +44,13 @@ fn dump() -> String {
 }
 
 /// What a parse was heard to do: the blocks and runs that said their rows were
-/// being gathered, and those several readers took pieces of.
+/// being gathered, those several readers took pieces of, and how many readers had no
+/// piece to read, each time that was told.
 #[derive(Debug, Default)]
 struct Heard {
     gathered: AtomicUsize,
     shared: AtomicUsize,
+    unseated: Mutex<Vec<usize>>,
 }
 
 /// The file at `path` mapped at `jobs` as `request` asks, and what was heard of
@@ -73,6 +75,24 @@ async fn opened(path: &Path, mode: &CacheMode) -> Opened {
     mode.open_source(gzip_first_pass_cut(path, spacing, reach)).await.unwrap()
 }
 
+/// What the owner of the dump `opened` is told from here on.
+fn hearing(opened: &Opened) -> Arc<Heard> {
+    let heard = Arc::new(Heard::default());
+    let ear = Arc::clone(&heard);
+    opened.source.holdings().tap(move |told| {
+        if let Told::Unseated(count) = told {
+            ear.unseated.lock().unwrap().push(count);
+        }
+        let count = match told {
+            Told::Scanning => &ear.gathered,
+            Told::Policy(WaitPolicy::MayWait) => &ear.shared,
+            _ => return,
+        };
+        count.fetch_add(1, Ordering::Relaxed);
+    });
+    heard
+}
+
 /// [`parsed`] of what is `opened` already, each read as `read` says.
 async fn read_as(
     opened: Opened,
@@ -80,13 +100,7 @@ async fn read_as(
     jobs: usize,
     request: &StatisticsRequest,
 ) -> (pgdt_core::Result<MapRun>, usize, usize) {
-    let heard = Arc::new(Heard::default());
-    let ear = Arc::clone(&heard);
-    opened.source.holdings().tap(move |told| match told {
-        Told::Scanning => _ = ear.gathered.fetch_add(1, Ordering::Relaxed),
-        Told::Policy(WaitPolicy::MayWait) => _ = ear.shared.fetch_add(1, Ordering::Relaxed),
-        _ => {}
-    });
+    let heard = hearing(&opened);
     // The count's own bill, as a command under an allowance states it.
     let (chunk, work) = (read.chunk_size_bytes, RowWork::Recorded);
     let resolved = ArrangementRequest::of(&*opened.source, chunk, work, Some(jobs));
@@ -512,4 +526,76 @@ async fn a_back_fill_says_where_it_gathers() {
     let (_, mapped, _) = parsed(&path, &mode, 1, &StatisticsRequest::METADATA).await;
     let (_, gathered, _) = parsed(&path, &mode, 1, &StatisticsRequest::DATA).await;
     assert_eq!((mapped, gathered), (0, 4));
+}
+
+/// **A parse stating no count shares its first pass as one stating it does**, by a
+/// ceiling at the cores: its map one worker's, over a dump of any codec, one of a
+/// single short stream among them, and over an archive's entry, each reader parked
+/// but while a piece is out for it (`docs/design/decisions.md`, "D2", "D336"). One
+/// passing its rows by parks none, and one stating a count none either.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_parse_stating_no_count_seats_a_reader_a_parcel() {
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
+    let held = tempfile::tempdir().unwrap();
+    let mut paths = Vec::new();
+    let text = one(true, 1_000_000, "\\.\n");
+    let dumps = [".gz", ".zst", ".lz4"].map(|suffix| written(text.as_bytes(), suffix));
+    paths.extend(dumps.iter().map(|(_, path)| path.clone()));
+    for (at, stored) in ENTRIES.into_iter().enumerate() {
+        let dir = held.path().join(at.to_string());
+        std::fs::create_dir(&dir).unwrap();
+        paths.push(wide_archive(&dir, stored, WIDE[0], |stream| stream).await);
+    }
+    for path in paths {
+        for request in [StatisticsRequest::DATA, StatisticsRequest::METADATA] {
+            let what = format!("{}, {request:?}", path.display());
+            let gathers = request == StatisticsRequest::DATA;
+            let work = if gathers { RowWork::Recorded } else { RowWork::Passed };
+            let (serial, ..) = parsed(&path, &CacheMode::DISABLED, 1, &request).await;
+            for stated in [None, Some(4)] {
+                let what = format!("{what}, {stated:?}");
+                let (run, heard, asked) = unstated(&path, stated, work, &request).await;
+                assert!(run.unwrap().index == serial.as_ref().unwrap().index, "{what}");
+                let ceiling = matches!(asked, Jobs::Ceiling(_));
+                assert_eq!(ceiling, gathers && stated.is_none(), "{what}: {asked:?}");
+                let count = |of: &AtomicUsize| of.load(Ordering::Relaxed);
+                let told = heard.unseated.lock().unwrap().clone();
+                if !ceiling || cores == 1 {
+                    assert!(told.is_empty(), "{what}: {told:?}");
+                    continue;
+                }
+                // The pass's own thread is one of the count. Every reader is off its
+                // seat as a block opens, one takes it as the first piece is cut, and
+                // none is left off as the block ends.
+                let seats = cores - 1;
+                assert_eq!((told.iter().max(), told.last()), (Some(&seats), Some(&0)), "{what}");
+                let opens = |at: &usize| told[*at] == seats && (*at == 0 || told[*at - 1] == 0);
+                for at in (0..told.len()).filter(opens) {
+                    assert_eq!(told[at + 1], seats - 1, "{what}: {told:?}");
+                }
+                if ceiling {
+                    assert_eq!(asked, Jobs::Ceiling(cores), "{what}");
+                    assert_eq!(count(&heard.shared) > 0, cores > 2, "{what}");
+                }
+            }
+        }
+    }
+}
+
+/// The dump at `path` mapped as `request` asks at the count `stated`, or at the one its
+/// source recommends a run doing `work`, with what was heard of it and the count asked.
+async fn unstated(
+    path: &Path,
+    stated: Option<usize>,
+    work: RowWork,
+    request: &StatisticsRequest,
+) -> (pgdt_core::Result<MapRun>, Arc<Heard>, Jobs) {
+    let opened = opened(path, &CacheMode::DISABLED).await;
+    let heard = hearing(&opened);
+    let read = ReadOptions::default();
+    let resolved = ArrangementRequest::of(&*opened.source, read.chunk_size_bytes, work, stated);
+    let arranged = Arrangement::resolve(&Allowance::Stated(4480 << 20), resolved).unwrap();
+    let (invalid, cancel) = (PostgresInvalidValues::Default, CancellationToken::new());
+    let run = map_file(opened, read, &arranged, invalid, request, &cancel).await;
+    (run, heard, resolved.jobs)
 }

@@ -61,7 +61,7 @@ impl ByteRangeSource for Recommends {
     > {
         Box::pin(async { Ok(pgdt_io::Extent::Exact(0)) })
     }
-    fn default_workers(&self) -> pgdt_io::Recommendation {
+    fn default_workers(&self, _work: RowWork) -> pgdt_io::Recommendation {
         self.jobs
     }
     fn default_worker_memory(
@@ -866,15 +866,15 @@ fn a_ceiling_reaches_a_mapping_pass_and_a_replay_takes_its_floor() {
     let found = flagless.found(no_limit());
 
     let parse = found.resolve(&source, CHUNK, pgdt_io::RowWork::Recorded, 0).unwrap();
-    assert!(parse.arrangement().probes());
+    assert!(parse.arrangement().is_ceiling());
     assert_eq!(parse.parallelism().jobs(), 24);
     assert_eq!(parse.jobs_display(), "24 (recommended by the source)");
     let pass = found.resolve_pass(&source, CHUNK, 0).unwrap();
-    assert!(pass.resolved.arrangement().probes());
+    assert!(pass.resolved.arrangement().is_ceiling());
     assert_eq!(pass.resolved.parallelism().jobs(), 24);
 
     let replay = found.resolve_replay(&source, CHUNK, 0, Carve::default()).unwrap();
-    assert!(!replay.resolved.arrangement().probes());
+    assert!(!replay.resolved.arrangement().is_ceiling());
     assert_eq!(replay.resolved.parallelism().jobs(), 1);
     assert_eq!(replay.resolved.jobs_display(), "1 (recommended by the source)");
 
@@ -882,7 +882,7 @@ fn a_ceiling_reaches_a_mapping_pass_and_a_replay_takes_its_floor() {
     let cramped = ParallelArgs { jobs: None, memory: Some(reserve() + (4 << 20)) };
     let lowered =
         cramped.found(no_limit()).resolve(&source, CHUNK, pgdt_io::RowWork::Recorded, 0).unwrap();
-    assert!(lowered.arrangement().probes());
+    assert!(lowered.arrangement().is_ceiling());
     assert!(lowered.parallelism().jobs() < 24, "{:?}", lowered.parallelism());
 
     let stated = ParallelArgs { jobs: Some(4), memory: None };
@@ -891,7 +891,7 @@ fn a_ceiling_reaches_a_mapping_pass_and_a_replay_takes_its_floor() {
         found.resolve(&source, CHUNK, pgdt_io::RowWork::Recorded, 0).unwrap(),
         found.resolve_replay(&source, CHUNK, 0, Carve::default()).unwrap().resolved,
     ] {
-        assert!(!resolved.arrangement().probes());
+        assert!(!resolved.arrangement().is_ceiling());
         assert_eq!(resolved.parallelism().jobs(), 4);
     }
 }

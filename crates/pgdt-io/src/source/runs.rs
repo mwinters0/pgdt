@@ -155,6 +155,17 @@ impl Seats {
         self.change(count, settle);
     }
 
+    /// The readers one caller keeps off their seats go `from` one count `to`
+    /// another, counted among those parked, and `settle` sizes what their source
+    /// holds.
+    pub(super) fn unseat(&self, from: usize, to: usize, settle: impl FnOnce()) {
+        let count = |heard: &mut Heard| {
+            heard.parked = heard.parked.saturating_sub(from) + to;
+            from != to
+        };
+        self.change(count, settle);
+    }
+
     /// `settle` what a source holds for another reason than its readers, so
     /// that no change to them is settled half past it.
     pub(super) fn settle(&self, settle: impl FnOnce()) {

@@ -81,7 +81,7 @@ fn an_xz_source_recommends_the_cores_it_was_given_capped_at_its_block_count() {
     let compressed = xz_compress(&wide, &["--block-size=4096"]);
     let source = CompressedFileSource::open(compressed.path()).unwrap();
     assert!(source.codec.pallet_count() > cores, "{} blocks", source.codec.pallet_count());
-    assert_eq!(source.default_workers(), Recommendation::Workers(cores));
+    assert_eq!(source.default_workers(crate::RowWork::Passed), Recommendation::Workers(cores));
 
     // A handful of blocks: the *file* binds on any machine wider than it,
     // which is the half that was missing.
@@ -89,10 +89,13 @@ fn an_xz_source_recommends_the_cores_it_was_given_capped_at_its_block_count() {
     let source = CompressedFileSource::open(narrow.path()).unwrap();
     let blocks = source.codec.pallet_count();
     assert!((2..64).contains(&blocks), "{blocks} blocks");
-    assert_eq!(source.default_workers(), Recommendation::Workers(cores.min(blocks)));
+    assert_eq!(
+        source.default_workers(crate::RowWork::Passed),
+        Recommendation::Workers(cores.min(blocks))
+    );
     if cores > blocks {
         assert_eq!(
-            source.default_workers(),
+            source.default_workers(crate::RowWork::Passed),
             Recommendation::Workers(blocks),
             "the file is what binds here"
         );

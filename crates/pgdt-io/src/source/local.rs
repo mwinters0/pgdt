@@ -200,13 +200,13 @@ impl ByteRangeSource for LocalFileSource {
     /// one: whether a second reader pays is the device's and the dump's,
     /// never this file's to know (`docs/design/decisions.md`, "D2", "D201").
     ///
-    /// **Of an archive with a compressed entry, a count**, a compressed
-    /// dump's, capped at what the widest of its compressed streams allows
-    /// (`OpenedDump::entry_workers`; `docs/design/decisions.md`, "D336").
-    fn default_workers(&self) -> Recommendation {
+    /// **Of an archive with a compressed entry, a compressed dump's**, a count
+    /// or a first pass's ceiling, by what the widest of its compressed streams
+    /// allows (`OpenedDump::entry_workers`; `docs/design/decisions.md`, "D336").
+    fn default_workers(&self, work: RowWork) -> Recommendation {
         let dump = self.holdings.dump();
         if dump.entry_charge().decodes() {
-            return Recommendation::Workers(dump.entry_workers());
+            return dump.entry_workers(work);
         }
         Recommendation::Ceiling(cores::given())
     }

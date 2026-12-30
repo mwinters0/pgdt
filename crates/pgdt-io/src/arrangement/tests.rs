@@ -177,10 +177,10 @@ fn a_ceiling_is_lowered_as_a_recommendation_and_probed() {
         assert_eq!(ceiling.parallelism(), recommended.parallelism(), "{allowance:?}");
         assert_eq!(ceiling.recommended_jobs(), Some(24));
         assert_eq!(ceiling.statistics_allowance(), recommended.statistics_allowance());
-        assert!(ceiling.probes() && !recommended.probes(), "{allowance:?}");
+        assert!(ceiling.is_ceiling() && !recommended.is_ceiling(), "{allowance:?}");
     }
     let request = ArrangementRequest { jobs: Jobs::Stated(24), ..lowered_request(reader) };
-    assert!(!Arrangement::resolve(&Allowance::NoneFound, request).unwrap().probes());
+    assert!(!Arrangement::resolve(&Allowance::NoneFound, request).unwrap().is_ceiling());
 }
 
 fn lowered_request(memory: Option<WorkerMemory>) -> ArrangementRequest {

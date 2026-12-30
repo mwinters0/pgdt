@@ -127,7 +127,8 @@ async fn advised(path: &Path, at: &str) {
     let index = opened.contents.unwrap().index;
     let compressed = |entry: &ArchiveEntry| entry.method != Some(ArchiveMethod::None);
     let any = rows(&index).into_iter().any(compressed);
-    match opened.source.default_workers() {
+    // Each is too short to be shared, so a run gathering its rows is told no more.
+    match opened.source.default_workers(pgdt_io::RowWork::Recorded) {
         Recommendation::Ceiling(_) => assert!(!any, "{at}"),
         Recommendation::Workers(one) => assert!(any && one == 1, "{at}"),
     }

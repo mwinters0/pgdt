@@ -64,7 +64,7 @@ fn a_source_that_does_not_advise_gets_one_partition() {
 /// `partitions` above answers with (`docs/design/decisions.md`, "D2").
 #[test]
 fn a_source_that_does_not_advise_recommends_the_serial_path() {
-    assert_eq!(BareSource.default_workers(), Recommendation::Workers(1));
+    assert_eq!(BareSource.default_workers(crate::RowWork::Passed), Recommendation::Workers(1));
 }
 
 /// **A plain file recommends a ceiling at the CPUs this process was given**,
@@ -75,7 +75,7 @@ fn a_source_that_does_not_advise_recommends_the_serial_path() {
 fn a_plain_file_recommends_a_ceiling_a_replay_takes_at_one() {
     let cpus = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
     let (_file, source) = source_of(b"0123456789abcdef");
-    assert_eq!(source.default_workers(), Recommendation::Ceiling(cpus));
+    assert_eq!(source.default_workers(crate::RowWork::Passed), Recommendation::Ceiling(cpus));
 
     let pass = ArrangementRequest::of(&source, 1 << 10, crate::RowWork::Recorded, None);
     assert_eq!(pass.jobs, Jobs::Ceiling(cpus));
@@ -83,7 +83,7 @@ fn a_plain_file_recommends_a_ceiling_a_replay_takes_at_one() {
     assert_eq!(replay.jobs, Jobs::Recommended(1));
     assert_eq!(replay.worker_memory, pass.worker_memory, "the floor costs what a reader does");
     let replay = Arrangement::resolve(&Allowance::NoneFound, replay).unwrap();
-    assert!(!replay.probes() && replay.parallelism().is_serial(), "{replay:?}");
+    assert!(!replay.is_ceiling() && replay.parallelism().is_serial(), "{replay:?}");
 
     // A stated count is the caller's at both, never probed.
     let of = ArrangementRequest::of(&source, 1 << 10, crate::RowWork::Recorded, Some(3));

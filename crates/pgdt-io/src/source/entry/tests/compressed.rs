@@ -347,8 +347,8 @@ async fn a_reader_is_charged_a_first_pass_over_the_chunks() {
     let memory = file.default_worker_memory(chunk, crate::RowWork::Replayed).unwrap();
     let charge = file.dump().entry_charge();
     assert_eq!(memory, charge.memory(chunk + FRAMED_READ, 0, crate::RowWork::Replayed));
-    assert_eq!(file.default_workers(), Recommendation::Workers(1));
-    assert_eq!(entry.default_workers(), Recommendation::Workers(1));
+    assert_eq!(file.default_workers(crate::RowWork::Passed), Recommendation::Workers(1));
+    assert_eq!(entry.default_workers(crate::RowWork::Passed), Recommendation::Workers(1));
     assert_eq!(entry.default_worker_memory(chunk, crate::RowWork::Replayed), Some(memory));
     let advice = entry.partitions(0..10, chunk, DEFAULT_MEMORY_BUDGET);
     assert!(advice.max_partitions() == Some(1) && advice.is_one_readers());

@@ -161,8 +161,8 @@ impl ByteRangeSource for Recorded {
     fn parcel_decode_bytes(&self, chunk: usize) -> Option<u64> {
         self.file.parcel_decode_bytes(chunk)
     }
-    fn default_workers(&self) -> Recommendation {
-        self.file.default_workers()
+    fn default_workers(&self, work: pgdt_io::RowWork) -> Recommendation {
+        self.file.default_workers(work)
     }
     fn default_worker_memory(&self, chunk: usize, work: pgdt_io::RowWork) -> Option<WorkerMemory> {
         self.file.default_worker_memory(chunk, work)

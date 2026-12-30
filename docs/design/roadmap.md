@@ -818,7 +818,7 @@ indexed block's pieces have, rebuilt as a rolling fold.
 **Inbox:** [`roadmap-P52-entries-abreast-inbox.md`](roadmap-P52-entries-abreast-inbox.md) — facts earlier phases filed for this one. Drain it when grilling this phase.
 
 **A run spreads its readers across entries under one allowance**, work handed out in file order, each entry saved as it
-closes. Unstated, a compressed archive recommends a count and an uncompressed one a probed ceiling ("D2"). Where offsets
+closes. What an archive recommends with no count stated is its widest stream's ("D336"). Where offsets
 are unset, the walk runs ahead of the readers. *Rejected*: one entry at a time, under which a zstd or lz4 archive's
 first parse is one core's decode ("D295"). *Must pass*: a zstd archive of many tables gains from one worker to four,
 twenty-four no worse a worker; resident stays inside the charge with thousands of entries; a plain dump pays nothing.

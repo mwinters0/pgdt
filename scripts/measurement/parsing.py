@@ -280,8 +280,8 @@ def parse_probe_status(text: str) -> dict[str, int]:
     off the last `scan complete` line.
 
     `{}` where the run said none of them — a pass at a stated count, or one
-    whose source recommends a count rather than a ceiling (a compressed
-    one's). **A rep's widths are readings, not a fact alike across reps**,
+    whose source recommends a count rather than a ceiling (an indexed
+    compressed one's). **A rep's widths are readings, not a fact alike across reps**,
     the climb steering on what it measures, so the session keeps this per rep
     (`Session.statuses`)."""
     out: dict[str, int] = {}

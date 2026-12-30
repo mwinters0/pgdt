@@ -93,8 +93,8 @@ impl ByteRangeSource for EntryFileSource {
         None
     }
 
-    fn default_workers(&self) -> Recommendation {
-        self.archive.default_workers()
+    fn default_workers(&self, work: RowWork) -> Recommendation {
+        self.archive.default_workers(work)
     }
 
     fn default_worker_memory(&self, chunk: usize, work: RowWork) -> Option<WorkerMemory> {

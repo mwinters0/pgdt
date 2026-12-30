@@ -45,7 +45,7 @@ use pgdt_model::internal::{Recorder, RowObserver};
 use tokio::sync::Notify;
 
 use crate::context::ReadContext;
-use width::{Laps, Shape};
+use width::{Laps, Shape, Under};
 
 /// One open `COPY` region, as the leader is offered it: the block it opens,
 /// where its rows begin, and what records them.
@@ -108,8 +108,8 @@ pub(crate) struct RegionOutcome {
 }
 
 /// **What `scan arrangement` says of an arrangement** ([`report_arrangement`]):
-/// what it delivered short of what was asked, and, where the pass probes, the
-/// ceiling its width climbs to.
+/// what it delivered short of what was asked, and, where the pass's count is a
+/// ceiling, the most it may read at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct ArrangementReport {
     /// What the arrangement delivered, where it delivered less than
@@ -119,11 +119,11 @@ pub(crate) struct ArrangementReport {
     /// the source advising it one partition where the file advises more
     /// ([`Shortfall`]).
     pub shortfall: Option<Shortfall>,
-    /// **The readers a probed pass's width may climb to**: the readers the
+    /// **The most readers a pass under a ceiling may read at**: the readers the
     /// budget affords at its count, one fewer where a first pass's thread is one
     /// of them, which no lap is read wider than
-    /// (`docs/design/decisions.md`, "D201"). `None` where the pass reads
-    /// every lap at its count, or where neither a cut nor a shortfall
+    /// (`docs/design/decisions.md`, "D201"). `None` where the pass's count is
+    /// fixed, or where neither a cut nor a shortfall
     /// arranged anything, as [`Shortfall`] stays silent there.
     pub ceiling: Option<usize>,
 }
@@ -201,10 +201,10 @@ pub(crate) struct Shortfall {
 /// a query's mapping pass says it here too, its replay's cut falling short
 /// being a `pgdt_query::PlanNote` on a `TableStream`.
 ///
-/// **A probed pass says its ceiling in `jobs=`'s place**, at the first
+/// **A pass under a ceiling says it in `jobs=`'s place**, at the first
 /// region it arranges, short or not: its count is the most a lap is read
-/// at, not what runs, and the widths it settled at are its `scan complete`'s
-/// (`docs/design/decisions.md`, "D201").
+/// at, not what runs, and the widths a plain file's settled at are its `scan
+/// complete`'s (`docs/design/decisions.md`, "D201").
 ///
 /// What its silence means is [`Shortfall`]'s. A decline is *not* silent: the
 /// shortfall is computed before it and returned with it, so a region left
@@ -374,7 +374,7 @@ pub(crate) async fn arrange(
     // what the shortfall delivers.
     let ceiling = (arrangement.as_ref().map(|arrangement| arrangement.workers))
         .or(shortfall.map(|shortfall| shortfall.delivered))
-        .filter(|_| ctx.width.probes());
+        .filter(|_| ctx.width.is_ceiling());
     Ok((arrangement, ArrangementReport { shortfall, ceiling }))
 }
 
@@ -573,9 +573,10 @@ enum On<Ask> {
 /// decodes it (`docs/design/decisions.md`, "D348").
 ///
 /// **How many are out is the region's probe's** ([`Laps`]): `workers` where
-/// the pass's count is fixed, the probe measuring and never steering, and the
-/// width its climb keeps where the count is a ceiling ([`width`];
-/// `docs/design/decisions.md`, "D201"). **A region whose end nothing states is
+/// the pass's count is fixed, the probe measuring and never steering, and where
+/// the count is a ceiling the width its climb keeps over a plain file, and over a
+/// stream still being indexed as many as its pass has parcels ready for
+/// ([`width`]; `docs/design/decisions.md`, "D2", "D201"). **A region whose end nothing states is
 /// entered one piece wide and widens to it by one**, at each piece folded
 /// without that end, so the pieces out past its end are no more than it
 /// has folded, and the one past the width; one whose end is stated is entered at it, no piece being cut
@@ -590,7 +591,7 @@ async fn run_region<'a, P: Pieces<'a>>(
     let Arrangement { advice, workers, extent } = arrangement;
     let size = extent.exact().unwrap_or(u64::MAX);
     let mut cut_to = end.map_or(size, |end| end.min(size));
-    let probe = ctx.width.probe(ctx.source, *workers, P::SHAPE);
+    let probe = ctx.width.probe(ctx.source, *workers, (P::SHAPE, Under::of(advice)));
     let mut laps = Laps::new(probe, from, end.is_some());
     let own_reads = OwnReads::over(advice);
     // Asked once a piece, on the same argument the mapping loop asks once
@@ -655,6 +656,7 @@ async fn run_region<'a, P: Pieces<'a>>(
                 past.get_or_insert_with(|| ctx.ledger.past_the_count());
             }
             at = end;
+            laps.cut(out.len() + 1);
             out.push_back(read(pieces.cut(start..end, out.len()), false));
         }
         let mut coming = std::pin::pin!(coming);

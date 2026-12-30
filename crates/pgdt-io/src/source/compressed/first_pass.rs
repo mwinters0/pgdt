@@ -387,20 +387,28 @@ impl<C: PassCodec> ByteRangeSource for FirstPass<C> {
         self.done.get().and_then(|done| done.parcel_decode_bytes(chunk))
     }
 
-    /// On a local file, the cores this process was given, no more of them
+    /// **Of a local file whose rows are gathered or checked, a ceiling at the
+    /// cores this process was given**, whatever its codec and however short it
+    /// is: a reader is seated as the pass has a parcel ready for it, so one held
+    /// at its decode seats the few it feeds (`docs/design/decisions.md`, "D2").
+    ///
+    /// Of one whose rows are only passed, those cores as a count, no more of them
     /// than the physical cores its affinity allows, capped at the file's
-    /// count of reaches: every worker past the frontier runs one ahead of it, or
-    /// scans what it decoded. A fetched one, one,
-    /// as the fetched source answers: its tasks run only under a stated
-    /// count, each reading the one download its frontier reads
-    /// (`docs/design/decisions.md`, "D2"). The indexed source's, once the
-    /// pass has handed over to it.
-    fn default_workers(&self) -> Recommendation {
+    /// count of reaches: every worker past the frontier runs one ahead of it.
+    /// A fetched one, one, as the fetched source answers: its tasks run only
+    /// under a stated count, each reading the one download its frontier reads.
+    /// The indexed source's, once the pass has handed over to it.
+    fn default_workers(&self, work: RowWork) -> Recommendation {
         if let Some(done) = self.done.get() {
-            return done.default_workers();
+            return done.default_workers(work);
         }
         match &self.feed {
-            Feed::Pulled { .. } => Recommendation::Workers(cores::passing(self.sizing.reaches)),
+            Feed::Pulled { .. } => match work {
+                RowWork::Recorded => Recommendation::Ceiling(cores::given()),
+                RowWork::Passed | RowWork::Replayed => {
+                    Recommendation::Workers(cores::passing(self.sizing.reaches))
+                }
+            },
             #[cfg(any(feature = "http", test))]
             Feed::Fetched(_) => Recommendation::Workers(1),
         }

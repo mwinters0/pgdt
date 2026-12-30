@@ -134,7 +134,7 @@ impl ByteRangeSource for Watched {
         self.note("parcel_decode_bytes");
         Some(9)
     }
-    fn default_workers(&self) -> crate::Recommendation {
+    fn default_workers(&self, _work: crate::RowWork) -> crate::Recommendation {
         self.note("default_workers");
         crate::Recommendation::Workers(9)
     }
@@ -367,7 +367,7 @@ async fn every_method_of_the_trait_is_answered() {
     entry.hint_floor(None);
     entry.hint_cancellation(CancellationToken::new());
     entry.complete_reads().await.unwrap();
-    assert_eq!(entry.default_workers(), crate::Recommendation::Workers(9));
+    assert_eq!(entry.default_workers(crate::RowWork::Passed), crate::Recommendation::Workers(9));
     assert_eq!(entry.parcel_decode_bytes(1 << 10), Some(9));
     let mut forwarded = vec!["hint_floor", "hint_cancellation", "complete_reads"];
     forwarded.extend(["default_workers", "parcel_decode_bytes"]);

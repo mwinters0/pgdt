@@ -158,40 +158,62 @@ fn a_park_gives_back_the_pass_it_is_credited() {
 }
 
 /// **An archive with a compressed entry is recommended what the widest of its
-/// compressed streams allows** (`docs/design/decisions.md`, "D336"): one
-/// worker where none is indexed and no pass runs ahead, however long a zstd or
-/// lz4 file; the reaches of its longest gzip file until that is indexed, told
-/// again or not; and an indexed one's pallets where they allow more. With
+/// compressed streams allows** (`docs/design/decisions.md`, "D336"). A run passing
+/// its rows by: one worker where none is indexed and no pass runs tasks, however
+/// long a zstd or lz4 file; the reaches of its longest gzip file until that is
+/// indexed, told again or not; and an indexed one's pallets where they allow more.
+/// One gathering or checking them: a ceiling at the cores while any not indexed is
+/// stored in enough to be shared, whatever its codec, and those counts else. With
 /// nothing compressed it keeps a plain file's ceiling.
 #[test]
 fn an_archive_is_recommended_what_its_widest_stream_allows() {
+    use crate::RowWork::{Passed, Recorded, Replayed};
     let given = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
     let physical = cores::physical_cores().map_or(given, |physical| given.min(physical));
     let (_held, file) = source_of(b"0123456789");
     let dump = file.dump();
-    let recommended = |jobs| assert_eq!(file.default_workers(), Recommendation::Workers(jobs));
-    assert_eq!(file.default_workers(), Recommendation::Ceiling(given));
+    let recommended = |jobs, recorded| {
+        for work in [Passed, Replayed] {
+            assert_eq!(file.default_workers(work), Recommendation::Workers(jobs));
+        }
+        assert_eq!(file.default_workers(Recorded), recorded);
+    };
+    let shared = Recommendation::Ceiling(given);
+    assert_eq!(file.default_workers(Passed), shared);
     dump.set_entry_charge(EntryCharge::passing(1, 1));
-    recommended(1);
+    recommended(1, Recommendation::Workers(1));
 
     let told = |codec: EntryCodec, place, stored| {
-        dump.expect_passes([(named(place), codec.pass_reaches(stored))]);
+        let read = FirstRead { stored, reaches: codec.pass_reaches(stored) };
+        dump.expect_first_reads([(named(place), read)]);
     };
-    told(EntryCodec::Zstd, 1, 1 << 40);
-    told(EntryCodec::Lz4, 2, 1 << 40);
+    let widest = |pallets, stored, reaches| {
+        assert_eq!(dump.known.streams.widest(), (pallets, FirstRead { stored, reaches }));
+    };
+    let short = cores::SHARED_ENTRY - 1;
+    told(EntryCodec::Zstd, 1, short);
+    told(EntryCodec::Lz4, 2, 1);
     told(EntryCodec::Gzip, 3, 1);
     told(EntryCodec::Gzip, 4, 10);
-    assert_eq!(dump.known.streams.widest(), (0, 1), "one reach each");
-    recommended(1);
+    widest(0, short, 1);
+    recommended(1, Recommendation::Workers(1));
+    for place in [1, 2] {
+        told(EntryCodec::Zstd, place, 1 << 40);
+        widest(0, 1 << 40, 1);
+        recommended(1, shared);
+        told(EntryCodec::Lz4, place, short + 1);
+        recommended(1, shared);
+        told(EntryCodec::Lz4, place, 1);
+    }
     let long = || {
         told(EntryCodec::Gzip, 3, 9 << 20);
         told(EntryCodec::Gzip, 4, 1 << 40);
     };
     long();
-    let (_, reaches) = dump.known.streams.widest();
-    assert_eq!(reaches, EntryCodec::Gzip.pass_reaches(1 << 40));
+    let reaches = EntryCodec::Gzip.pass_reaches(1 << 40);
     assert!(reaches > physical as u64);
-    recommended(physical);
+    widest(0, 1 << 40, reaches);
+    recommended(physical, shared);
 
     let (indexed, index) = gzip_indexed(&gzip_test_payload(), 64 << 10);
     let stored = std::fs::metadata(indexed.path()).unwrap().len();
@@ -201,11 +223,11 @@ fn an_archive_is_recommended_what_its_widest_stream_allows() {
     long();
     let left = EntryCodec::Gzip.pass_reaches(9 << 20);
     assert!((2..pallets as u64).contains(&left), "{left} reaches, {pallets} pallets");
-    assert_eq!(dump.known.streams.widest(), (pallets, left));
-    recommended(given.min(pallets));
+    widest(pallets, 9 << 20, left);
+    recommended(given.min(pallets), shared);
     dump.file_index(Some(named(3)), codec);
-    assert_eq!(dump.known.streams.widest(), (pallets, 1));
-    recommended(given.min(pallets));
+    widest(pallets, 1, 1);
+    recommended(given.min(pallets), Recommendation::Workers(given.min(pallets)));
 }
 
 /// **A first pass's index is the dump's until the indexed source's takes its

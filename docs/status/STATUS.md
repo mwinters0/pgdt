@@ -164,13 +164,11 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
   of its own inside the run's allowance when it makes one, a run that makes none billed none. A test makes that decode
   happen, over an indexed stream, and another that an open one's is billed already ("D340", "D348",
   [notes](roadmap-P51.10.1-past-the-width-notes.md)).
-- [ ] **51.10.2** An open stream's unstated count, a dump's or an archive's entry's, a ceiling at the CPU quota where rows
-  are gathered or checked, a reader seated as a parcel is ready for it. By default a directory of short `.gz` files, and a
-  custom archive of short tables, are no slower than before it, past their reps' ranges. What a default parse keeps of
-  statistics is read before and after at 1 GiB, over an lz4 dump and a custom archive, and what is lost is said, in the
-  manual too, with the smaller `--jobs` that buys it back. The codecs' counts of decodes begun behind the frontier are
-  run by hand under `introspect`, by the command in `crates/pgdt-core/src/instrument/behind.rs`, unless `M478` has
-  landed.
+- [x] **51.10.2** An open stream's unstated count, a dump's or an archive's entry's, a ceiling at the CPU quota where rows
+  are gathered or checked, a reader seated as a parcel is ready for it: a directory of short `.gz` files and a custom
+  archive of short tables no slower by default, the statistics a small allowance loses to it read and in the manual, and
+  the codecs' counts of decodes begun behind the frontier run by hand ("D2", "D336", "D162",
+  [notes](roadmap-P51.10.2-open-ceiling-notes.md)).
 - [ ] **51.10.3** A run its budget alone keeps from running ahead says `bound_by="budget"`, and seats what it asked for
   when given the `would_hold_bytes` it was told; the manual's account with it, of `bound_by=` and of the count a first
   pass cuts, which name the source for such a run.
@@ -217,4 +215,11 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-Nothing is open.
+- **An archive whose every compressed entry not read yet is stored in under 1 MiB is recommended no ceiling** (51.10.2;
+  "D336", `cores::SHARED_ENTRY`). The spec gives an open stream's unstated count the ceiling wherever rows are gathered
+  or checked, an entry's with it, and names no exception. *Why*: such an entry is one parcel, one reader's, so the
+  readers a ceiling bills read nothing, hold tens of MiB, and under a small allowance take what statistics had; one job
+  and 24 stated read level over 3,000 short tables (`runs/cid/51.10.2-ceiling/before-*.log`). One read chunk is a line
+  drawn by reasoning and read by no sweep, and an archive stating no places is told every entry as long.
+  *Reconsidering*: striking the constant gives every archive the spec's line, no slower by those readings; raising it
+  keeps more archives' statistics and costs the speed of an entry just under it.

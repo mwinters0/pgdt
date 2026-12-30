@@ -77,7 +77,9 @@ async fn a_seekable_file_s_index_is_read_from_its_table() {
                 .unwrap();
         assert_eq!(source.extent().await.unwrap(), Extent::Exact(payload.len() as u64));
         let workers = num_cpus().min(pallets.len());
-        assert!(matches!(source.default_workers(), Recommendation::Workers(n) if n == workers));
+        assert!(
+            matches!(source.default_workers(crate::RowWork::Passed), Recommendation::Workers(n) if n == workers)
+        );
         for range in pallets {
             let got =
                 source.read_range(range.start, (range.end - range.start) as usize).await.unwrap();

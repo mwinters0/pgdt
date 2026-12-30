@@ -122,7 +122,10 @@ async fn every_tar_s_rows_are_its_plain_twin_s() {
 /// the file is, the archive's readers as a plain dump's.
 async fn advised(path: &Path, index: &DumpIndex) {
     let opened = CacheMode::DISABLED.open(&Origin::local(path)).await.unwrap();
-    assert!(matches!(opened.source.default_workers(), Recommendation::Ceiling(_)));
+    assert!(matches!(
+        opened.source.default_workers(pgdt_io::RowWork::Passed),
+        Recommendation::Ceiling(_)
+    ));
     for block in index.unread() {
         let own = block_source(&opened.source, index.archive.as_deref(), &block.start);
         // Every entry is unplaced until a read finds it.

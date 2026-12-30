@@ -240,9 +240,12 @@ async fn every_method_of_the_trait_is_the_file_s() {
     let advice =
         member.partitions(0..9, crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES, crate::DEFAULT_MEMORY_BUDGET);
     assert_eq!(*advice.boundaries(), PartitionBoundaries::Anywhere);
-    assert_eq!(member.default_workers(), file.default_workers());
+    assert_eq!(
+        member.default_workers(crate::RowWork::Passed),
+        file.default_workers(crate::RowWork::Passed)
+    );
     member.dump().set_entry_charge(crate::EntryCharge::passing(1, 1));
-    assert_eq!(file.default_workers(), Recommendation::Workers(1));
+    assert_eq!(file.default_workers(crate::RowWork::Passed), Recommendation::Workers(1));
 }
 
 /// A file noting how far it is told a fold has come.

@@ -23,13 +23,19 @@ pub(crate) struct ParallelArgs {
     /// where that is measurably faster, up to the CPUs this process was
     /// given, and `query` reads its rows serially; a local `.xz`, seekable
     /// zstd or indexed gzip, zstd or lz4 one takes the CPUs this process was
-    /// given, or its own block count where that is smaller, a gzip one's
-    /// first pass its physical cores at most and a zstd or lz4 one's first
-    /// pass one; and a fetched one of any kind a single worker — lowered again
+    /// given, or its own block count where that is smaller; the first pass of a
+    /// local gzip, zstd or lz4 one, or of an archive's compressed table, takes
+    /// up to those CPUs, each worker once there is text ready for it, where
+    /// `parse` gathers statistics or checks rows, and elsewhere a gzip one's
+    /// takes its physical cores at most and a zstd or lz4 one's one; and a
+    /// fetched one of any kind a single worker — lowered again
     /// to the number of readers the memory allowance can pay for, where that is
     /// fewer, whether that allowance was discovered or stated with `--memory`,
     /// or is the library's default where no available memory can be read.
-    /// A count stated here is never lowered that way. A `parse` that reads
+    /// A count stated here is never lowered that way. Under an allowance that
+    /// cannot pay for every reader, those of a first pass may leave a table's
+    /// statistics no room: `--jobs 4` there keeps most of the speed and leaves
+    /// more. A `parse` that reads
     /// wider by trying says on stderr the most it may read at and the
     /// widths it settled at.
     ///
@@ -268,8 +274,9 @@ impl Discovered<'_> {
     ///
     /// **A mapping pass asks what the source recommends to one**
     /// (`pgdt_io::ArrangementRequest::of`): a plain file's ceiling, which its
-    /// interior split probes up to from one (`docs/design/decisions.md`,
-    /// "D2", "D201").
+    /// interior split probes up to from one, and one still being indexed, where
+    /// `work` records its rows, a ceiling it seats a reader a parcel up to
+    /// (`docs/design/decisions.md`, "D2", "D201").
     ///
     /// **A source whose one decode the allowance cannot leave one reader is
     /// refused here**, before a pass reads a byte (`pgdt_io::Arrangement::resolve`;

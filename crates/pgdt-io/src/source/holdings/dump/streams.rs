@@ -39,6 +39,19 @@ impl Row {
     }
 }
 
+/// **What a first read of an archive's entry meets**, as far as is known before
+/// a byte of it is ([`OpenedDump::expect_first_reads`](crate::OpenedDump::expect_first_reads)).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FirstRead {
+    /// How many bytes of the archive it is stored in, or the most it could be
+    /// where nothing says.
+    pub stored: u64,
+    /// How many reaches a pass over it is cut into for tasks ahead of its frontier
+    /// ([`EntryCodec::pass_reaches`](crate::EntryCodec::pass_reaches)): one where it
+    /// runs none.
+    pub reaches: u64,
+}
+
 /// The streams indexed.
 #[derive(Default)]
 pub(super) struct Streams(Mutex<Table>);
@@ -54,9 +67,8 @@ struct Table {
     entries: StreamCost,
     /// How many pallets the indexed entry of the most has.
     pallets: usize,
-    /// How many reaches a first pass is cut into over each entry it can run
-    /// ahead in, more than one, until the entry is indexed.
-    passes: BTreeMap<Arc<EntryName>, u64>,
+    /// What a first read of each entry told of meets, until it is indexed.
+    unread: BTreeMap<Arc<EntryName>, FirstRead>,
 }
 
 impl Streams {
@@ -65,18 +77,17 @@ impl Streams {
         if let (Some(name), Row::Indexed(codec)) = (&stream, &row) {
             table.entries = table.entries.most(StreamCost::pulled(&**codec));
             table.pallets = table.pallets.max(codec.pallet_count());
-            table.passes.remove(name);
+            table.unread.remove(name);
         }
         table.rows.insert(stream, row);
     }
 
-    /// A first pass over the entry `stream` is cut into `reaches`: kept where
-    /// that is more than one and the entry is not indexed yet.
-    pub(super) fn expect_pass(&self, stream: Arc<EntryName>, reaches: u64) {
+    /// A first read of the entry `stream` meets `read`: kept where the entry is
+    /// not indexed yet.
+    pub(super) fn expect(&self, stream: Arc<EntryName>, read: FirstRead) {
         let mut table = self.table();
-        let indexed = table.rows.contains_key(&Some(Arc::clone(&stream)));
-        if reaches > 1 && !indexed {
-            table.passes.insert(stream, reaches);
+        if !table.rows.contains_key(&Some(Arc::clone(&stream))) {
+            table.unread.insert(stream, read);
         }
     }
 
@@ -118,11 +129,18 @@ impl Streams {
         self.table().entries
     }
 
-    /// The most pallets of any entry indexed, and the most reaches a first pass
-    /// is cut into over any that is not: at least one reach.
-    pub(super) fn widest(&self) -> (usize, u64) {
+    /// The most pallets of any entry indexed, and what holds a first read of any
+    /// that is not: the most bytes and the most reaches, at least one.
+    pub(super) fn widest(&self) -> (usize, FirstRead) {
         let table = self.table();
-        (table.pallets, table.passes.values().copied().max().unwrap_or(1))
+        let unread =
+            table.unread.values().fold(FirstRead { stored: 0, reaches: 1 }, |most, read| {
+                FirstRead {
+                    stored: most.stored.max(read.stored),
+                    reaches: most.reaches.max(read.reaches),
+                }
+            });
+        (table.pallets, unread)
     }
 
     fn table(&self) -> MutexGuard<'_, Table> {

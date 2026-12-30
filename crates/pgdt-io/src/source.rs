@@ -81,8 +81,8 @@ pub use self::hold::ParcelHold;
 pub(crate) use self::holdings::Readers;
 pub(crate) use self::holdings::Sealed;
 pub use self::holdings::{
-    BuiltOver, EntryCharge, EntryStored, FoldThreads, Holdings, OpenedDump, OwnedSource, Ownerless,
-    ParkedReader, RegisteredRun, Scanning,
+    BuiltOver, EntryCharge, EntryStored, FirstRead, FoldThreads, Holdings, OpenedDump, OwnedSource,
+    Ownerless, ParkedReader, RegisteredRun, Scanning, UnseatedReaders,
 };
 #[cfg(feature = "test-support")]
 pub use self::holdings::{ThreadsTaken, Told};
@@ -99,9 +99,10 @@ pub use self::tar::{MemberSource, TAR_BLOCK, TarBlock, member_end, tar_ends_whol
 pub enum Recommendation {
     /// This many workers, lowered to what the allowance affords.
     Workers(usize),
-    /// **A ceiling a mapping pass's interior split probes up to from one**,
-    /// lowered to what the allowance affords as a count is: the readers are
-    /// carved at it, and how many read each lap is the probe's. A reader
+    /// **A ceiling**, lowered to what the allowance affords as a count is: the
+    /// readers are carved at it, and how many read at a time is the mapping
+    /// pass's interior split's. A plain file's it probes up to from one; a stream
+    /// still being indexed seats one for each parcel its pass has ready. A reader
     /// planning its cut before it reads, a query's replay, takes its floor,
     /// one ([`ArrangementRequest::planned`](crate::ArrangementRequest::planned);
     /// `docs/design/decisions.md`, "D2", "D201").
@@ -251,8 +252,13 @@ pub trait ByteRangeSource: Send + Sync {
 
     /// How many concurrent readers this source recommends to a caller that has
     /// stated no count of its own — a **recommendation**, never a bound: a
-    /// count, or a ceiling a mapping pass probes up to from one
-    /// ([`Recommendation`]).
+    /// count, or a ceiling ([`Recommendation`]).
+    ///
+    /// **It is asked for `work`, what the run does with the rows it reads**, as
+    /// [`ByteRangeSource::default_worker_memory`] is: a stream still being indexed
+    /// is shared among readers where they are gathered or checked and nowhere
+    /// else, so there alone it recommends a ceiling. Every other source answers
+    /// all three alike.
     ///
     /// **The default is one worker, which is the serial path**, the same
     /// convention [`ByteRangeSource::partitions`] follows. The library uses
@@ -264,10 +270,10 @@ pub trait ByteRangeSource: Send + Sync {
     /// **It is a raw count, not a budgeted one**: what the byte budget affords
     /// is `worker_count`'s question, asked of every count alike. The remote
     /// source inherits the default; [`LocalFileSource`](crate::LocalFileSource)
-    /// answers a ceiling, but a count where it holds an archive with a
-    /// compressed entry, as the compressed sources and a gzip first pass
-    /// do. See `docs/design/decisions.md`, "D1" and "D2".
-    fn default_workers(&self) -> Recommendation {
+    /// answers a ceiling, and where it holds an archive with a compressed
+    /// entry what the widest of those allows, a count as the indexed
+    /// compressed sources do, or a first pass's. See `docs/design/decisions.md`, "D1" and "D2".
+    fn default_workers(&self, _work: RowWork) -> Recommendation {
         Recommendation::Workers(1)
     }
 

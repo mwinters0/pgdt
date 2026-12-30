@@ -200,8 +200,8 @@ impl ByteRangeSource for MemberSource {
         self.file.parcel_decode_bytes(chunk)
     }
 
-    fn default_workers(&self) -> Recommendation {
-        self.file.default_workers()
+    fn default_workers(&self, work: RowWork) -> Recommendation {
+        self.file.default_workers(work)
     }
 
     fn default_worker_memory(&self, chunk: usize, work: RowWork) -> Option<WorkerMemory> {

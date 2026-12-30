@@ -742,7 +742,7 @@ impl ByteRangeSource for FetchedCompressedSource {
     /// server for a command that carries no flag saying so. So a later reading
     /// showing the link underused does not raise this number — it argues for
     /// raising `--jobs`, which is the caller's to type.
-    fn default_workers(&self) -> Recommendation {
+    fn default_workers(&self, _work: RowWork) -> Recommendation {
         Recommendation::Workers(1)
     }
 

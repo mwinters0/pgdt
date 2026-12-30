@@ -25,9 +25,11 @@ pub(crate) use self::division::TaskSeat;
 #[cfg(any(test, feature = "test-support"))]
 pub use self::division::ThreadsTaken;
 pub use self::division::{FoldThreads, Scanning};
-pub use self::dump::{EntryCharge, EntryStored, OpenedDump};
+pub use self::dump::{EntryCharge, EntryStored, FirstRead, OpenedDump};
 pub(crate) use self::owned::sealed::{Readers, Sealed};
-pub use self::owned::{BuiltOver, OwnedSource, Ownerless, ParkedReader, RegisteredRun};
+pub use self::owned::{
+    BuiltOver, OwnedSource, Ownerless, ParkedReader, RegisteredRun, UnseatedReaders,
+};
 
 /// **The owner of what the readers of one opened dump hold**: made beside the
 /// root source by [`open`](crate::open), and every plain and archive source of
@@ -117,6 +119,9 @@ pub enum Told {
     Run(ReadingRun, bool),
     /// One reader parks (`true`), or resumes ([`ParkedReader`](crate::ParkedReader)).
     Parked(bool),
+    /// How many readers have nothing to read yet
+    /// ([`UnseatedReaders`](crate::UnseatedReaders)).
+    Unseated(usize),
     /// The read length a loop is about to repeat ([`Holdings::set_read_size`]).
     ReadSize(usize),
     /// What the read loop about to start permits ([`Holdings::set_policy`]).
@@ -294,10 +299,25 @@ impl Holdings {
     pub(crate) fn park(&self, parked: bool) {
         #[cfg(any(test, feature = "test-support"))]
         self.told(Told::Parked(parked));
-        self.owned.seats.park(parked, || {
-            self.each(|pool| pool.set_depth(self.owned.seats.depth()));
-            self.budgeted(|budget| budget.settle(parked));
-        });
+        self.owned.seats.park(parked, || self.reseat(parked));
+    }
+
+    /// **How many of their readers have nothing to read yet goes `from` one count
+    /// `to` another**, told by the guard counting them
+    /// ([`UnseatedReaders`](crate::UnseatedReaders)): each off its seat as a parked
+    /// one is, but that it held no parcel to give back, so none its siblings are
+    /// still to read is dropped.
+    pub(crate) fn unseat(&self, from: usize, to: usize) {
+        #[cfg(any(test, feature = "test-support"))]
+        self.told(Told::Unseated(to));
+        self.owned.seats.unseat(from, to, || self.reseat(false));
+    }
+
+    /// Each pool's depth as deep as the readers seated now, the parcels retained
+    /// past it dropped where one `gives_back` its own.
+    fn reseat(&self, gives_back: bool) {
+        self.each(|pool| pool.set_depth(self.owned.seats.depth()));
+        self.budgeted(|budget| budget.settle(gives_back));
     }
 
     /// **The read length a loop is about to repeat**, which becomes each

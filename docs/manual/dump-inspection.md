@@ -309,7 +309,9 @@ whatever was asked: it is expected, and says nothing is short. Where the
 wherever none is, so the two keep pace with each other at any count. A
 directory archive's `.gz` files are read so too, and in a file of 4 MiB or less,
 which one worker decompresses, the rest scan. With no `--jobs`, a gzip file on disk
-takes one worker for each physical core among the CPUs this process may run
+takes the CPUs this process was given where the `parse` gathers statistics or
+checks rows. Where it only maps the dump, it takes one worker for each physical
+core among the CPUs this process may run
 on, or as many as its CPU quota allows where that is fewer — on a machine with
 two hardware threads to a core, half its CPUs, the
 second thread of a core having bought nothing measured — and never more than
@@ -435,11 +437,14 @@ place, and a `query` that settles its table before the pass ends says so, both
 as for gzip. What differs:
 
 **The first pass decompresses on one worker.** A zstd or lz4 file gives a second
-one nowhere to start decompressing until the pass has been there, and with no
-`--jobs` the one worker scans too. Where `parse` gathers statistics or checks
-rows, `--jobs 2` lets it decompress ahead of the scan, if the memory allowance
+one nowhere to start decompressing until the pass has been there. Where `parse`
+only maps the dump, that worker scans too. Where it gathers statistics or checks
+rows, a second worker lets it decompress ahead of the scan, if the memory allowance
 holds the text it keeps ready, and each worker past the second scans beside the
-first, until the parse takes about as long as decompressing alone would.
+first, until the parse takes about as long as decompressing alone would. With no
+`--jobs` such a `parse` may use the CPUs this process was given, a worker scanning
+only once there is text ready for it, so a file the decompressing holds back keeps
+few of them busy.
 An archive's data is read so too, in a `--format=tar` archive compressed whole
 and, compressed, in a custom archive or a directory one's `.zst` or `.lz4` file;
 its `.gz` file is read as a gzip dump is (above):
@@ -628,7 +633,9 @@ every table**, from the one that can be split furthest: one worker until a table
 the CPUs this process was given, or fewer where no table read has that many places to begin at. A
 directory's long `.gz` file is the exception, read the first time by a
 worker for each physical core or as many as a CPU quota allows, as a gzip dump is. `parse` reads one
-table at a time. An interrupted one keeps every table it finished and reads the one it
+table at a time, and one that gathers statistics or checks rows takes those CPUs from
+the start wherever a table not read yet is stored in 1 MiB or more, a worker scanning only
+once there is text ready for it. An interrupted one keeps every table it finished and reads the one it
 was in again. An uncompressed table's data in a
 directory or a tar is read as a plain dump's is, by as many readers, and in a tar
 compressed whole by as many as a plain dump compressed the same way.
@@ -637,7 +644,7 @@ compressed whole by as many as a plain dump compressed the same way.
 under, as `pg_restore` reads it: one compressed by `pg_dump` or by hand — `gzip
 mydb.dir/*`, `toc.dat` and all — is decompressed as it is read, and one decompressed by
 hand is read as it is. Where any table's file is compressed, an uncompressed one beside it is
-read by up to as many readers as `--jobs` says, or as the compressed ones choose with none
+read by up to as many readers as `--jobs` says, or as the compressed ones take with none
 stated, each reader holding what a decompression takes besides. The cache records
 the name and size of `toc.dat` and of each table's file, and one that differs, is gone or
 is new refuses it, naming the file ("When `info` says it cannot answer", below). Their
@@ -1397,9 +1404,10 @@ blocks reads with at most six workers however wide the machine — and with
 fewer on a machine narrower than that, the count being the smaller of the two.
 That is what `parse` gains: a typed `query` reads a compressed dump's rows back
 no faster with more workers than with one, and a plain one about a tenth
-faster. A gzip dump on disk takes its CPUs too once its index is built, and
-its first pass no more than one worker for each physical core (above, "gzip files: the
-first pass builds the index"), and a zstd or lz4 dump's first pass one (above,
+faster. A gzip, zstd or lz4 dump on disk takes its CPUs too once its index is
+built, and in its first pass where that gathers statistics or checks rows; a first
+pass that only maps takes no more than one worker for each physical core over gzip
+(above, "gzip files: the first pass builds the index"), and one over zstd or lz4 (above,
 "zstd and lz4 files"). A compressed dump read over HTTP takes one worker. **How many of those workers actually read is then bounded by
 `--memory`**: one reader of an ordinary 24 MiB-block file wants about
 106 MiB once the pool's four slots are counted, so a read-buffer budget of
@@ -1425,6 +1433,15 @@ says so and says what would buy them back. The ceiling on a plain file, below,
 is one of those, and says `bound_by="budget"`. A plain file's `parse` with no
 `--jobs` says on that line how wide it may read, and on its `scan complete`
 how wide it settled.
+
+**In a small container, a compressed dump's first `parse` with no `--jobs` may keep no
+statistics for a table.** Its workers are paid for before statistics are
+(`resolved the arrangement` names both, as `memory_bytes=` and `statistics_bytes=`), and
+where the allowance cannot pay for all the CPUs this process was given, the workers it
+does pay for leave statistics little. A table whose statistics do not fit is still mapped,
+and stderr names it. `--jobs 4` leaves them more, at about the same speed for a zstd or lz4 dump or a
+custom archive, whose decompressing one worker does; `--jobs 1` leaves them the most. A
+larger `--memory`, past what those CPUs cost, leaves them room too.
 
 For `query` it cuts the row reading up: the parts of the file holding the rows
 you asked for are split into at most this many pieces and printed back in the
@@ -1764,14 +1781,16 @@ above). On a dump of many small tables one reader reads each block and the rest
 have nothing to do, so the scan is no faster than `--jobs 1`, with nothing
 printed to say so. See `--jobs` above.
 
-**A `parse` of a plain file with no `--jobs` prints this line at the first
+**A `parse` with no `--jobs` of a plain file, or one gathering statistics or checking
+rows in a compressed file's first pass, prints this line at the first
 block it splits, whether or not anything was cut**, because its count is not
-what runs: it is the most the scan may widen to, and the scan starts each kind
+what runs: it is the most the scan may widen to. Over a compressed file's first
+pass a worker scans once there is text ready for it; over a plain file the scan starts each kind
 of data on one worker and reads wider only where that is measurably faster
 (above, `--jobs`). So the line says `ceiling=` where a stated count's says
 `jobs=` — the readers the budget affords at that count, followed by `asked=`
-and `bound_by=` as above where the budget affords fewer than asked — and the
-pass's `scan complete` says how wide it settled, `copy_width=` over the dump's
+and `bound_by=` as above where the budget affords fewer than asked — and a plain file's
+`scan complete` says how wide it settled, `copy_width=` over the dump's
 `COPY` blocks and `insert_width=` over its `INSERT` runs, each only where the
 scan split one:
 

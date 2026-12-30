@@ -164,8 +164,8 @@ impl ByteRangeSource for DirectorySource {
         Box::pin(std::future::ready(Ok(Extent::Exact(extent))))
     }
 
-    fn default_workers(&self) -> Recommendation {
-        self.contents.default_workers()
+    fn default_workers(&self, work: RowWork) -> Recommendation {
+        self.contents.default_workers(work)
     }
 
     fn default_worker_memory(&self, chunk: usize, work: RowWork) -> Option<WorkerMemory> {
