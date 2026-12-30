@@ -161,7 +161,9 @@ first, and each thing it takes on rests on a named finding, cited where it is se
   stays there too: "D295".
 - **A run its budget alone keeps from running ahead says so**: `scan arrangement` names the budget and the bytes that seat
   what was asked, a run given them seating it, and names the source only where the source holds the run to one reader. A
-  stream held by both, a fetched one under a small allowance, names the source.
+  stream held by both, a fetched one under a small allowance, names the source. **It names bytes only where an allowance
+  seats what was asked**: a table first read after the run's own pass has ended goes unsaid, the budget having been carved
+  for a pass that is gone, and blocks read again after it name the budget without them.
 - **The bill is what is held.** The pass, once: its forward decode, the decode behind it and its scratch, as one pass is
   charged today, and the parcels it holds ahead of the scan. A seated reader: the parcel it scans and its carry. A
   reader not seated: nothing, credited as a parked reader is. A piece out past the width: the line it carries, once a
@@ -315,8 +317,8 @@ uses it. **Slice 1 exists to produce evidence**, and slices 13 and 14 are the tw
    **the reach**, a rename.
 10. **Gzip's first pass billed what it holds**, a dump's and an entry's, a file of one reach among them; and where each
     codec's bill leaves a run one worker, worked out. Then 51.10.1, **a piece out past the width billed**; 51.10.2, **the
-    ceiling**; 51.10.4, **that ceiling capped by what a stream's length can feed**; and after it 51.10.3, **a run its budget
-    holds to one reader saying so**.
+    ceiling**; 51.10.4, **that ceiling capped by what a stream's length can feed**; after it 51.10.3, **a run its budget
+    holds to one reader saying so**; and 51.10.5, **no bytes named that no allowance provides**.
 11. **A fetched source under a stated count.**
 12. **The figure re-taken**, one build: the archive's trigger read.
 13. **The sitting and its reading.**

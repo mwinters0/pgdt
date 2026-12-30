@@ -1780,9 +1780,13 @@ for readers it could not afford, a first pass's among them — and
 `would_hold_bytes=` is what the arrangement that was refused would have held,
 which is the read-buffer budget to raise `--memory` past: under `budget`, what pays for
 every worker asked for. A first pass that no budget would give more readers names no
-bytes. A line after `first pass complete` is of the few tables left to read as a
-zstd or lz4 dump's pass ended, which are read in the budget the pass was given, whatever
-more `--memory` allows; the next run over the cache is not held to it. **No such line means the
+bytes. The line comes once the block it is about has been read, so a long table's may
+follow `first pass complete`. One of a zstd or lz4 dump's there may instead be about
+the few tables left to read as the pass ended, or blocks read again for statistics
+after it, which are read in the budget the pass was given: `--memory` buys those no
+more readers, and where raising it leaves `memory_bytes=` on `resolved the arrangement`
+as it was, that is what the line is about. The next run over the cache is not held to
+that budget. **No such line means the
 count was started as announced**, or that the block was left to one reader for
 its own sake: a file's tail shorter than one reader's share, a block the
 source advises reading as one piece, or one ending in the megabyte pgdt read its

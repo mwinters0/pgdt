@@ -56,6 +56,24 @@ statistics are lost.
 
 ---
 
+## A run whose first pass has ended reads on in that pass's budget
+
+**Fact.** A run is carved once, by the bill of the first pass it opens with, and what it reads of a zstd or lz4 dump
+after that pass has ended it reads in the same budget, by fewer readers than the finished index's bill would seat
+(`KD267`). A second carve as the pass ends has its precedent: `pgdt query` carves its replay after its mapping pass,
+around what is held ("D85"). Under an ample allowance it would take nothing anything holds. Under a tight one it takes
+the workers first, and declines statistics the pass's own carve would have left room for. P51 did not take it: the
+tables left as a pass ends lose next to nothing, and blocks read again after one are a run's finishing a map stopped at
+another level, or the two rarer cases at the entry's marker.
+
+**Why P22 cares.** Who has first claim on a tight allowance is this phase's to say, and a second carve asks it again in
+the middle of a run, with statistics already held.
+
+**Origin.** The review of 51.10.3, 2026-12-30 (`runs/cid/51.10.3-review/README.txt`). *Contingent on* "D85", "D344" and
+`KD267`.
+
+---
+
 ## A query bills its loaded statistics rather than reserving them
 
 **Fact.** *A remainder that grows with the statistics volume is billed, not

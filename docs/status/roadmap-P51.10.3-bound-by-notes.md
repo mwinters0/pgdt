@@ -18,7 +18,10 @@ arrangement`, with what the pass and the count asked would hold; one its source 
 
 - **Tables read after the pass has ended are arranged inside its bill**, so a zstd or lz4 dump with several in its last few
   parcels says `jobs=3 asked=4 bound_by="budget"` at its end though the pass ran at the count, and no `--memory` raises
-  that budget. It was so in 51.10.4's build; found here, it widens `KD267`, and the manual says how to read it.
+  that budget. It was so in 51.10.4's build; found here, it widens `KD267`. **A one-table dump whose budget is short says
+  its line there too**, a block's being said once it is read, and more `--memory` seats what it asked for
+  (`runs/cid/51.10.3-review/order.log`); the manual says how to tell the two apart. 51.10.5
+  is to leave the first unsaid, and to name no bytes for blocks read again after the pass; the readers stay `KD267`'s.
 
 ## Evidence
 
@@ -31,8 +34,13 @@ arrangement`, with what the pass and the count asked would hold; one its source 
 
 ## What the next slices inherit
 
+- **51.10.5**: `streams`, in `crates/pgdt-mapping/tests/first_pass_shortfall.rs`, makes its tar's last member long so that
+  no table is first read after the pass has ended. That case becomes a test, and the comment there goes. The manual's
+  sentences on a line after `first pass complete` ("Status on stderr") are of the tree before it.
 - **51.11**: once a fetched pass is shared under a stated count, its budget may be what holds it back:
   `Shared::open_partitions` leaves `is_fetched` out of what may be short, and
-  `a_fetched_pass_never_runs_ahead_of_its_readers` holds it to that.
-- **51.13**: a leg over a compressed dump of several tables may say `scan arrangement` at its end (`KD267`), which
-  `parsing.parse_arrangement` reads as a run short of its count.
+  `a_fetched_pass_never_runs_ahead_of_its_readers` holds it to that. Its tables left as the pass ends are to go unsaid
+  by 51.10.5's rule, which lands first for it.
+- **51.13 cannot meet the line at a pass's end**: its first parses above one job read a file of one table, or a gzip one,
+  and `cache-written`'s 32-table dumps are read at one. `control_zst_long_tail` is read by one cold query at one job.
+  Neither check reading `arranged_jobs` covers a first pass (`parse_reader_problems`, `strict_cell_problems`).

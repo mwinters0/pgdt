@@ -177,10 +177,16 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
 - [x] **51.10.3** A run its budget alone keeps from running ahead says `bound_by="budget"`, and its first pass seats what
   was asked when given the `would_hold_bytes` it was told; the manual's account with it, of `bound_by=` and of the count a
   first pass cuts ("D64", [notes](roadmap-P51.10.3-bound-by-notes.md)).
+- [ ] **51.10.5** `scan arrangement` names bytes only where some allowance seats what was asked, by a stated count or
+  under a ceiling, which is still said (`KD267`, its line). A table first read after the run's own first pass has ended
+  goes unsaid, in a dump and in a tar's member inside a compressed one; blocks read again after it name the budget and no
+  bytes; a file or an archive's entry indexed before the run says its line as now, and so does an entry this run indexed
+  and reads again where a larger allowance would seat more. A test for each, what an embedder stating its budget outright
+  is told said, and the manual ([why](history/2026-12-30.md), "What a run says once its pass has ended, reviewed").
 - [ ] **51.11** A fetched compressed dump shared under a stated count, its pass billed once (`KD235`); and an `INSERT`
   run's piece over one holding the parcel it is in from one chunk to the next, or why it is left to decode and download
-  some again said (`KD270`). The decodes begun behind the frontier are counted by hand as 51.10.2's are, unless `M478`
-  has landed.
+  some again said (`KD270`). What such a run says of tables left as its pass ends is 51.10.5's rule. The decodes begun
+  behind the frontier are counted by hand as 51.10.2's are, unless `M478` has landed.
 - [ ] **51.12** `first-parse-readers` re-taken, one build: the archive's trigger read.
 - [ ] **51.13** The phase's sitting, and its reading; `measurements.md`'s prose of a first pass's bill and heaptrack's
   account of it with the tables they stand under ([what is stale](history/2026-12-30.md), "`measurements.md`'s prose").
@@ -220,13 +226,4 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **51.10.3 was ticked on its first pass alone, its row having said the run** (`KD267`,
-  [notes](roadmap-P51.10.3-bound-by-notes.md), "Left"). The row asked that a run told `would_hold_bytes` seat what it
-  asked for when given it. A zstd or lz4 dump's run reads the tables of its last few parcels after the pass has ended,
-  inside the pass's bill, so it can still say `jobs=3 asked=4 bound_by="budget"`, and no `--memory` raises that budget.
-  The round narrowed the row's words to the first pass, widened `KD267`, unowned, and had the manual say how to read the
-  line. *Why it is a call*: the slice was to make that line true and actionable, here it is neither, and by the notes
-  51.13's harness reads it as a run short of its count. *Recommended*: keep the tick, the pass being what the row was
-  written for and the line older than it, and settle before 51.13 whether its sitting can meet the line and who owns
-  `KD267`. *Reconsidering*: carving the run again as its pass ends is a slice of its own before 51.13, and moves what
-  every such run's last tables are read with.
+Nothing is open.
