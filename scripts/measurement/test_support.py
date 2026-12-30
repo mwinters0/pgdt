@@ -32,6 +32,7 @@ from types import ModuleType
 
 import measurement
 from measurement import config
+from measurement import memory_model
 from measurement import runspec
 from measurement.builds import image
 from measurement.figures import declaration
@@ -97,6 +98,23 @@ def read_path_source() -> str:
     what a check reading the library's own constants and arithmetic off the
     source reads, whichever of the module's files holds the line."""
     return "\n".join((config.REPO / path).read_text() for path in declaration.READ)
+
+
+def margin_ceiling(allowance: int) -> int:
+    """The most a shipped run stating `allowance` may bill its readers:
+    `margin_allowance` less the shipped allocator's `RETAINED_BOUND`, which
+    `Parallelism::fit` solves a count against beside the budget. Mirrored for a
+    test asking whether a registered count is seated, `RETAINED_BOUND` held to
+    the source's own here."""
+    retained = 320 << 20
+    line = f"pub const RETAINED_BOUND: u64 = {retained >> 20} << 20;"
+    if line not in (config.REPO / "crates/pgdt/src/alloc.rs").read_text():
+        raise AssertionError(f"`alloc.rs` states another bound than `{line}`")
+    return (
+        (allowance // 100) * (100 - memory_model.LIBRARY_MEMORY_MARGIN_PERCENT)
+        - memory_model.LIBRARY_MEMORY_UNPOOLED_BOUND
+        - retained
+    )
 
 
 def without_the_release_image(test: unittest.TestCase) -> None:

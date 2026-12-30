@@ -467,11 +467,12 @@ GZPASS_BUDGET = 5 << 30
 #: 1 is the serial path this project ships, 12 is the machine's physical cores,
 #: 24 is every hardware thread.
 #:
-#: **A plain `parse` leg's leader runs no more readers than `PARSE_READER_CAP`
-#: states**, where it states any, so the rows above it keep that arrangement in
-#: the table; its chunk pool seats each reader it announces, `POOL_DEPTH` the
-#: floor, and the interior split grants `MayWait`, so a reader waits only for
-#: a slot the budget does not afford (`docs/design/decisions.md`, "D4", "D5").
+#: **A `parse` leg's leader runs no more readers than `PARSE_READER_CAP`
+#: states** for its input, where it states any, so the rows above it keep that
+#: arrangement in the table. A plain leg's chunk pool seats each reader it
+#: announces, `POOL_DEPTH` the floor, and the interior split grants `MayWait`,
+#: so a reader waits only for a slot the budget does not afford
+#: (`docs/design/decisions.md`, "D4", "D5").
 PARALLEL_JOBS: tuple[int, ...] = (1, 2, 4, 8, 12, 16, 24)
 
 #: The row every other parallel row is a ratio against: `--jobs 1`, which the
@@ -586,11 +587,19 @@ PARALLEL_SCAN_PREBUILT = "dfcli-query-typed-prebuilt"
 #: publishes an apparatus decision wearing a library ceiling's clothes, and
 #: nothing in the table distinguishes the two. So the annotation that suffices
 #: for `POOL_DEPTH` does not discharge a budget clamp — the budget is sized so
-#: that the clamp does not happen, and where it cannot be, what the figure
-#: measures has to be restated rather than footnoted.
+#: that the clamp does not happen, and where it does in
+#: `parallel-scan-throughput`, the cell states the readers it ran and the run
+#: is held to them.
+#:
+#: **It does in one row there**, a `parse` of `control_xz` at twenty-four
+#: (`PARSE_READER_CAP`): the margin's ceiling under this allowance seats
+#: twenty-four parcel readers and is short of the read chunk a parse is billed
+#: besides. `parallel-peak-rss` runs that row at the same count, its cell
+#: saying nothing. *Rejected:* a budget that holds it, which moves every other
+#: row of both figures, and every figure stating this one, for one reader.
 PARALLEL_BUDGET = 2 << 30
 
-#: The readers the leader actually runs on a plain `parse` leg of
+#: The readers the leader actually runs on a `parse` leg of
 #: `parallel-scan-throughput`, keyed by input — `pgdt_mapping`'s
 #: `interior::arrange`, `worker_count` over the source's advice — **where it
 #: runs fewer than the row asks for inside `PARALLEL_JOBS`**; a leg absent
@@ -610,12 +619,13 @@ PARALLEL_BUDGET = 2 << 30
 #:           the axis, so no entry. A `COPY` block's interior and an `INSERT`
 #:           run's are both cut by `arrange` (`docs/design/decisions.md`,
 #:           "D199"), so both plain inputs are read alike.
-#:  `.xz`:   solved against the stated budget as `QUERY_SUBSTREAM_CAP`'s is,
-#:           and billed once the last line of a piece out past the width
-#:           (`docs/design/decisions.md`, "D340"), a read chunk, which seats
-#:           twenty-three where twenty-four are asked for. **No entry says so
-#:           yet**, so a sitting's twenty-four row refuses until one does.
-PARSE_READER_CAP: dict[str, int] = {}
+#:  `.xz`:   solved against the stated allowance as `QUERY_SUBSTREAM_CAP`'s
+#:           is, and billed once, besides, the last line of a piece out past
+#:           the width (`docs/design/decisions.md`, "D340"), a read chunk:
+#:           `24 x 34.03 + 23 x 24 + 1 MiB` = `1,369.8 MiB` against
+#:           `1,369.6`, so twenty-three are seated where twenty-four are
+#:           asked for (`figures.test_parallel.ParseReaders`).
+PARSE_READER_CAP: dict[str, int] = {"control_xz": 23}
 
 #: The fixed room the two `parallel-*` figures' containers hold *above* the
 #: budget they state: the decoder dictionaries, the batches in flight and the

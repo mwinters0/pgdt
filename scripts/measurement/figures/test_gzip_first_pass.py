@@ -25,6 +25,7 @@ from measurement.builds import leg_binaries
 from measurement.figures import declaration
 from measurement.figures import gzip_first_pass
 from measurement.figures import register
+from measurement.test_support import margin_ceiling
 from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
 
@@ -155,17 +156,8 @@ class GzipFirstPass(unittest.TestCase):
         # `first-parse-readers` and `gzip-resident`, whose top row is
         # twenty-four and whose passes gather, state this budget too. The
         # shipped allocator's `RETAINED_BOUND` comes off the margin besides.
-        retained = 320 << 20
-        self.assertIn(
-            f"pub const RETAINED_BOUND: u64 = {retained >> 20} << 20;",
-            (config.REPO / "crates/pgdt/src/alloc.rs").read_text(),
-        )
-
         def affords(budget: int, reach: int, gathers: bool) -> bool:
-            allowance = memory_model.stated_allowance(budget)
-            ceiling = (allowance // 100) * (
-                100 - memory_model.LIBRARY_MEMORY_MARGIN_PERCENT
-            ) - memory_model.LIBRARY_MEMORY_UNPOOLED_BOUND - retained
+            ceiling = margin_ceiling(memory_model.stated_allowance(budget))
             billed = gzip_charge.gzip_first_pass_charge(shapes.GZPASS_LOGICAL, 1 << 30, gathers, reach)
             return billed <= min(budget, ceiling)
 

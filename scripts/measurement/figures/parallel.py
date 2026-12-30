@@ -864,10 +864,10 @@ def run_parallel_scan_throughput(session: Session) -> str:
             nbytes = session.input_size(PARALLEL_PLAINTEXT[inp], WARM)
             cell = f"{formatting.fmt_median_spread(values)} · {formatting.fmt_rate(nbytes, got)} · {base / got:.2f}×"
             # A budget clamp is not `POOL_DEPTH`'s to footnote once — see
-            # `QUERY_SUBSTREAM_CAP` and `shapes.PARSE_READER_CAP`, both empty
-            # today. A clamped `parse` leg states, on every row above its cap,
-            # the count it actually ran, and a clamped provider leg on every
-            # row past four; a leg absent from those dicts carries nothing.
+            # `QUERY_SUBSTREAM_CAP` and `shapes.PARSE_READER_CAP`. A clamped
+            # `parse` leg states, on every row above its cap, the count it
+            # actually ran, and a clamped provider leg on every row past four;
+            # a leg absent from those dicts carries nothing.
             if family == shapes.PARALLEL_SCAN and jobs > 4 and inp in QUERY_SUBSTREAM_CAP:
                 achieved = min(jobs, QUERY_SUBSTREAM_CAP[inp])
                 cell += f" · {achieved} sub-stream{'s' if achieved != 1 else ''}"
@@ -987,13 +987,13 @@ def run_parallel_scan_throughput(session: Session) -> str:
         "container of its own, and mounted read-only beside the dump, so the dump and the "
         "cache both come off the device inside the timer; a `parse` reads the dump alone. "
         "Every other column reads tmpfs.\n\n"
-        f"**`PARALLEL_BUDGET` is {formatting._fmt_bytes(shapes.PARALLEL_BUDGET)} so that no `.xz` row is "
-        "budget-clamped;** a plain reader is charged the chunk it holds "
+        f"**`PARALLEL_BUDGET` is {formatting._fmt_bytes(shapes.PARALLEL_BUDGET)} so that it clamps no "
+        "cell but one that says so;** a plain reader is charged the chunk it holds "
         '(`docs/design/decisions.md`, "D163"), which seats every count the axis reads. '
         "A compressed reader is charged its parcel, the chunk buffer and the "
         "decoder's own retention, and the readers together the parcel pool's retention list "
         '(`docs/design/decisions.md`, "I/O, memory and parallelism"), so a smaller '
-        "budget would hold the widest `.xz` rows below the twenty-four they are labelled.\n"
+        "budget would hold more of the widest `.xz` rows below the count they are labelled.\n"
     )
     return (
         table
@@ -1077,28 +1077,31 @@ def _unstated_note() -> str:
 
 
 def _reader_note() -> str:
-    """What the plain `parse` columns say about the readers their leader ran.
+    """What the `parse` columns say about the readers their leader ran.
 
     Read off `shapes.PARSE_READER_CAP`, as `_substream_note` is off its
     dict, so the paragraph cannot assert a clamp the renderer did not print."""
-    tail = (
+    plain = (
+        "**A plain leg's count is what is asked for, not what is delivered.** "
         "A plain source's chunk pool seats every reader announced, `POOL_DEPTH` its "
         "floor, and the interior split lets a reader wait for a slot, so a reader waits "
         "only for one the budget does not afford "
         '(`docs/design/decisions.md`, "D4", "D5").\n\n'
     )
     if not shapes.PARSE_READER_CAP:
-        return "**A plain leg's count is what is asked for, not what is delivered.** " + tail
+        return plain
     clamped = ", ".join(
         f"`{count}` over `{inp}`" for inp, count in sorted(shapes.PARSE_READER_CAP.items())
     )
-    return (
-        "**A plain `parse` leg's readers are solved against the library's default budget**, "
-        "the source recommending no cost, and not against the stated one "
-        '(`docs/design/decisions.md`, "D83"), so the rows above that count state the readers '
-        f"the leader actually ran: {clamped}. Each run said so on its own `scan arrangement` "
-        "line, and every other `parse` row said nothing, its leader having run every reader "
-        "asked for. At any count, " + tail[0].lower() + tail[1:]
+    return plain + (
+        "**A `parse` row asking for more readers than the stated allowance seats says in its "
+        f"cell the readers its leader ran**: {clamped}. The allowance is the *harness's*, not a "
+        "ceiling the library ships, and a parse of two readers or more is billed a read chunk a "
+        "provider's scan is not, for the last line of a piece out past its width "
+        '(`docs/design/decisions.md`, "D340"), so the two can be seated differently at one '
+        "count. Each such row's last rep was held to having said so on its `scan arrangement` "
+        "line, and every other stated `parse` row's to having said nothing, its leader having "
+        "run every reader asked for.\n\n"
     )
 
 

@@ -20,6 +20,7 @@ from measurement.figures import parallel
 from measurement.figures import register
 from measurement.figures import stand_ins
 from measurement.figures import throughput
+from measurement.test_support import margin_ceiling
 from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
 
@@ -987,33 +988,70 @@ class ParseReaders(unittest.TestCase):
     run fewer than they are labelled. The cells state it, and every run is
     held to it by what its own `scan arrangement` line said.
 
-    **The cap is supplied to the renderer's tests rather than read off the
-    shipped constant**, which is empty at today's bill, for
+    **The cap is supplied to the renderer's tests of a plain leg rather than
+    read off the shipped constant**, which caps none at today's bill, for
     `SubstreamAnnotationLandsOnTheRightColumn`'s reason."""
 
     CAP = {"control": 8, "insert_run": 8}
 
-    def _capped(self):
-        return unittest.mock.patch.object(shapes, "PARSE_READER_CAP", self.CAP)
+    def _capped(self, cap=None):
+        return unittest.mock.patch.object(
+            shapes, "PARSE_READER_CAP", self.CAP if cap is None else cap
+        )
 
     def test_no_plain_leg_is_capped_at_the_default_budget_over_a_plain_readers_bill(self):
         # `LocalFileSource` recommends a reader the one chunk it holds (`D8`),
         # fitted to the stated allowance (`D83`): 1 MiB at the shipped chunk,
         # so even `DEFAULT_MEMORY_BUDGET` would seat sixty-four, past the top
-        # of the axis. `.xz` is solved against
-        # the stated budget and affords past the axis too.
+        # of the axis.
         reader = throughput.CHUNK_DEFAULT
         self.assertGreater(memory_model.LIBRARY_DEFAULT_BUDGET // reader, shapes.PARALLEL_JOBS[-1])
-        self.assertEqual(shapes.PARSE_READER_CAP, {})
+        for inp in shapes.PARSE_READER_CAP:
+            self.assertNotEqual(inputs.INPUTS[inp].suffix, ".sql")
         for cap in self.CAP.values():
             self.assertIn(cap, shapes.PARALLEL_JOBS)
             self.assertLess(cap, shapes.PARALLEL_JOBS[-1])
 
+    def test_the_xz_cap_is_what_the_stated_allowance_seats(self):
+        # The most readers whose charge the budget and the margin's ceiling
+        # both hold, off the mirrored bill, so a term that moves fails here
+        # and not at a sitting's top row. The line a parse is billed besides
+        # ("D340") is what the last reader is short of: a provider's scan,
+        # billed none, is seated at the top of the axis.
+        parcel, top = 24 * config.MIB, shapes.PARALLEL_JOBS[-1]
+        ceiling = min(
+            shapes.PARALLEL_BUDGET,
+            margin_ceiling(memory_model.stated_allowance(shapes.PARALLEL_BUDGET)),
+        )
+        self.assertEqual(
+            shapes.PARSE_READER_CAP, {"control_xz": memory_model.afforded_readers(parcel, ceiling)}
+        )
+        self.assertLess(shapes.PARSE_READER_CAP["control_xz"], top)
+        self.assertLessEqual(
+            memory_model.charge_bytes(parcel, top) - memory_model.line_bytes(top), ceiling
+        )
+
     def test_an_uncapped_axis_states_no_readers(self):
-        body = render(parallel._parallel_specs())
+        with self._capped({}):
+            body = render(parallel._parallel_specs())
         for row in axis_rows(body)[2:]:
             self.assertNotIn("readers", row)
         self.assertIn("A plain leg's count is what is asked for", body)
+        self.assertNotIn("than the stated allowance seats", body)
+
+    def test_the_shipped_cap_is_stated_in_the_xz_parse_columns_top_row_alone(self):
+        body = render(parallel._parallel_specs())
+        rows = axis_rows(body)
+        header = [c.strip() for c in rows[0].strip("|").split("|")]
+        stating = {
+            (int(cells[0].split()[0]), header[i], cell.rpartition(" · ")[2])
+            for cells in ([c.strip() for c in row.strip("|").split("|")] for row in rows[2:])
+            for i, cell in enumerate(cells)
+            if "readers" in cell
+        }
+        self.assertEqual(stating, {(24, "`.xz`, `parse`", "23 readers")})
+        self.assertIn("A plain leg's count is what is asked for", body)
+        self.assertIn("the readers its leader ran**: `23` over `control_xz`", body)
 
     def test_the_insert_leg_is_a_plain_parse_at_every_count(self):
         inp, family, _ = parallel.PARALLEL_INSERT_LEG
@@ -1083,14 +1121,20 @@ class ParseReaders(unittest.TestCase):
                     render(specs, {spec.key(parallel.FIGURE): said})
                 self.assertIn(spec.label, str(caught.exception))
 
-    def test_an_xz_parse_row_is_held_to_silence(self):
-        specs = parallel._parallel_specs()
-        xz = next(s for s in specs if s.input == "control_xz" and s.command == "parse-jobs-24")
-        problems = parallel.parse_reader_problems(
-            [xz], {xz.key(parallel.FIGURE): {"arranged_jobs": "20", "arranged_asked": "24"}}
-        )
-        self.assertEqual(len(problems), 1)
-        self.assertEqual(parallel.parse_reader_problems([xz], {}), [])
+    def test_an_xz_parse_row_is_held_to_its_cap_and_to_silence_below_it(self):
+        def problems(jobs, *arranged):
+            spec = next(
+                s
+                for s in parallel._parallel_specs()
+                if s.input == "control_xz" and s.command == f"parse-jobs-{jobs}"
+            )
+            said = dict(zip(("arranged_jobs", "arranged_asked"), arranged))
+            return parallel.parse_reader_problems([spec], {spec.key(parallel.FIGURE): said})
+
+        self.assertEqual(problems(24, "23", "24"), [])
+        self.assertEqual(problems(16), [])
+        for bad in (problems(24), problems(24, "20", "24"), problems(16, "15", "16")):
+            self.assertEqual(len(bad), 1, bad)
 
 
 class UnstatedRow(unittest.TestCase):
