@@ -239,9 +239,28 @@ impl Holdings {
     /// `docs/design/decisions.md`, "D295", "D344"). Asked by the pass, and ahead
     /// of one begun over an archive's entry ("D345").
     pub(in crate::source) fn decodes_ahead(&self, bill: WorkerMemory, passes: usize) -> bool {
-        let budget = self.together().memory_bytes().map(|budget| budget / passes as u64);
+        self.spares_a_decode(passes) && self.holds_a_decode(bill, passes)
+    }
+
+    /// **Whether the budget alone keeps a first pass from going ahead of its
+    /// readers**: [`Self::decodes_ahead`] in all but what `bill` holds, which is what
+    /// its advice then says the run is short of
+    /// ([`Partitioning::unafforded`](crate::Partitioning::unafforded)).
+    pub(in crate::source) fn short_of_a_decode(&self, bill: WorkerMemory, passes: usize) -> bool {
+        self.spares_a_decode(passes) && !self.holds_a_decode(bill, passes)
+    }
+
+    /// Whether rows are scanned and a thread is spare beside those scanning them,
+    /// for each of `passes` first passes.
+    fn spares_a_decode(&self, passes: usize) -> bool {
         self.spare_threads(passes).is_some_and(|spare| spare > 0)
-            && budget.is_some_and(|budget| bill.at(self.scanned_each(passes) + 1) <= budget)
+    }
+
+    /// Whether the share of the budget each of `passes` first passes has holds
+    /// `bill`, at the readers scanning what it decodes.
+    fn holds_a_decode(&self, bill: WorkerMemory, passes: usize) -> bool {
+        let budget = self.together().memory_bytes().map(|budget| budget / passes as u64);
+        budget.is_some_and(|budget| bill.at(self.scanned_each(passes) + 1) <= budget)
     }
 
     /// How many first passes run over this owner now.

@@ -819,12 +819,13 @@ than reading as a phase nobody has sliced.
   it and `pg_restore` restores them all. **(c) unowned**; promoted by a user with
   such a file. Detail: `crates/pgdt-dump/src/block_source.rs`.
 
-- **KD267** — a run that finishes a zstd dump's first pass and then back-fills
-  blocks its cache mapped without statistics does so inside the pass's bill, so
-  it reads them with fewer workers than the next run over the finished index
-  would, by the more the wider the frame's window, `--compress=zstd:long`'s the
-  widest. **(c) unowned**; promoted by a run carved again as its pass ends,
-  or by a user resuming such a dump's `parse` at another level. Detail:
+- **KD267** — what a run reads of a zstd or lz4 dump once its own first pass has
+  ended, the blocks of its last few parcels and any it back-fills, it reads inside
+  the pass's bill, with fewer workers than the next run over the finished index
+  would, by the more the wider the frame's window, and `scan arrangement` then says
+  so of a budget no larger `--memory` raises. **(c) unowned**; promoted by a run
+  carved again as its pass ends, or by a user resuming such a dump's `parse` at
+  another level. Detail:
   `crates/pgdt-mapping/src/whole_file.rs`.
 
 - **KD268** — an `INSERT` run already mapped is read again by one reader whatever

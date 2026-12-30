@@ -174,9 +174,9 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
   the most of the cap and of what its indexed entries allow, keeps the statistics a whole ceiling's bill took from it,
   and is no slower; what the cap costs a stream packed past 24 times said ("D2", "D336",
   [notes](roadmap-P51.10.4-short-stream-notes.md)).
-- [ ] **51.10.3** A run its budget alone keeps from running ahead says `bound_by="budget"`, and seats what it asked for
-  when given the `would_hold_bytes` it was told; the manual's account with it, of `bound_by=` and of the count a first
-  pass cuts, which name the source for such a run.
+- [x] **51.10.3** A run its budget alone keeps from running ahead says `bound_by="budget"`, and its first pass seats what
+  was asked when given the `would_hold_bytes` it was told; the manual's account with it, of `bound_by=` and of the count a
+  first pass cuts ("D64", [notes](roadmap-P51.10.3-bound-by-notes.md)).
 - [ ] **51.11** A fetched compressed dump shared under a stated count, its pass billed once (`KD235`); and an `INSERT`
   run's piece over one holding the parcel it is in from one chunk to the next, or why it is left to decode and download
   some again said (`KD270`). The decodes begun behind the frontier are counted by hand as 51.10.2's are, unless `M478`

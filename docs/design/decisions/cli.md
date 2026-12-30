@@ -30,13 +30,13 @@ the map); a `--restart` flag.
 ### D64 An omitted `--jobs` asks the source; provenance is the CLI's fact
 Absence recommends (the source's `default_workers`), a stated count is never lowered at resolution, zero is refused;
 whether a count was typed or found rides the `Arrangement` (`recommended_jobs`), never `Parallelism`, which every pool
-reads. The CLI announces flags and limit before the open, the arrangement after (a fresh `.xz` walks footers first), the
-limit read once, so announced as carved; a pass says what it did as it does it. Status goes to one stderr subscriber, no
-terminal detection; its durations are no figures. An index build is announced by its source: at `info` where its cost is
-the scan's (a local walk; a first pass, saying how it decodes), at `warn` before one beyond it (a fetched `.xz` walk). A
-pass under a ceiling says it on `scan arrangement`, never as `jobs=`, and each shape's width a probe settled on `scan
-complete` (D201). Rejected: a first pass's decode in the arrangement's lines (codec knowledge); `pgdt` saying a pass's
-lines from what it hands back, the ceiling only at its end.
+reads. The CLI announces flags and limit before the open, the arrangement after (a fresh `.xz` walks footers first); a
+pass says what it did as it does it. Status goes to one stderr subscriber; its durations are no figures. An index build
+is announced by its source: at `info` where its cost is the scan's (a local walk; a first pass), at `warn` before one
+beyond it (a fetched `.xz` walk). `scan arrangement` corrects the count, a ceiling never as `jobs=`: a first pass its
+budget alone keeps from running ahead (D295) names the budget and the bytes that seat what was asked, one its source
+leaves to one reader the source. A probe's widths are `scan complete`'s (D201). Rejected: a first pass's decode in the
+arrangement's lines; `pgdt` saying a pass's lines from what it hands back.
 
 ### D66 Typed output is what `pg_dump` writes under UTC, `hex` and `extra_float_digits = 3`, byte for byte, but for a value its type cannot hold
 Every value renders back to its `*_out` text under those settings, which is what `pg_dump` wrote under them (I4) and

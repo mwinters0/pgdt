@@ -1758,14 +1758,14 @@ says — is refused for memory, naming where it starts, and an `INSERT` run's ro
 its table too, the bytes it needs and, in one figure, what the statistics, the
 other reads and the allocator hold: by `query` before it reads a byte where the map
 records it, and by any pass as it meets it. Two
-things can still cut the count: a compressed dump whose largest block the
+things can still cut the count. The file can: a compressed dump whose largest block the
 budget cannot hold is read through the streaming decoder, **serial whatever `--jobs`
 said**, and a gzip, lz4 or zstd dump with no complete index is scanned by one
-reader through its first pass wherever it does not decompress ahead of the scan
-for several (above, "gzip files: the first pass builds the index" and "zstd and
-lz4 files"): where nothing is gathered or checked, over HTTP, or where the
-budget does not hold the text it would keep ready; and a budget too small for
-the readers asked for buys fewer of them.
+reader through its first pass where nothing is gathered or checked, or over HTTP
+(above, "gzip files: the first pass builds the index" and "zstd and lz4 files").
+And the budget can: one too small for the readers asked for buys fewer of them,
+and one too small for the text a first pass keeps ready for several leaves that
+pass one reader.
 Either prints one line, once per scan:
 
 ```
@@ -1775,10 +1775,14 @@ Either prints one line, once per scan:
 
 `jobs=` is what is running, `asked=` is what `scan started` announced,
 `bound_by=` is which of the two cut it — `source` for a container path the
-budget could not afford or a first pass one reader scans, `budget` for readers it could
-not afford — and
+budget could not afford or a first pass one reader scans whatever the budget, `budget`
+for readers it could not afford, a first pass's among them — and
 `would_hold_bytes=` is what the arrangement that was refused would have held,
-which is the read-buffer budget to raise `--memory` past. **No such line means the
+which is the read-buffer budget to raise `--memory` past: under `budget`, what pays for
+every worker asked for. A first pass that no budget would give more readers names no
+bytes. A line after `first pass complete` is of the few tables left to read as a
+zstd or lz4 dump's pass ended, which are read in the budget the pass was given, whatever
+more `--memory` allows; the next run over the cache is not held to it. **No such line means the
 count was started as announced**, or that the block was left to one reader for
 its own sake: a file's tail shorter than one reader's share, a block the
 source advises reading as one piece, or one ending in the megabyte pgdt read its

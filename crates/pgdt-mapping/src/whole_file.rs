@@ -487,9 +487,14 @@ async fn map_file_watched(
     // readers' parcels, where an indexed file's bill is a decode a reader. So a
     // zstd file seats fewer readers than a run opening it indexed, by the more the
     // wider its window. A run
-    // finishing a map a cache holds without statistics meets it, and one whose
+    // finishing a map a cache holds without statistics meets it, one whose
     // own pass left a block to re-read, gathered too coarsely for a stated
-    // maximum or a run a read could contradict (`KD193`). **(c) unowned**.
+    // maximum or a run a read could contradict (`KD193`), and one of a zstd or lz4
+    // dump whose last few parcels hold several blocks, those the pass ended ahead
+    // of, which the forward scan above reads in the same budget. `scan arrangement`
+    // then names that budget and the bytes an indexed file's readers would hold,
+    // which a larger allowance does not buy, the count's own bill being all the run
+    // was carved. **(c) unowned**.
     let backfill =
         backfill_statistics(&at_end, gathering, &mut index, loaded, Backfill::Lacking).await?;
     let checked = checked_before + backfill.checked;

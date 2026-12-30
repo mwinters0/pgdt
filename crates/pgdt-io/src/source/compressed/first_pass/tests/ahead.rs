@@ -252,6 +252,14 @@ async fn a_fetched_pass_never_runs_ahead_of_its_readers() {
         assert_eq!(passed.at(4), passed.at(1) + (3 << 20), "{}", passes.codec);
         assert_eq!(passed.at(1), bill(&local, crate::RowWork::Recorded).at(1), "{}", passes.codec);
 
+        // Short of memory too, it is still its source that leaves it one reader.
+        for (pass, short) in [(&fetched, false), (&local, true)] {
+            let run = ReadingRun::new(Parallelism::workers(8, 1));
+            let _registered = run.register(pass);
+            let _scanning = pass.holdings().scanning();
+            let advice = pass.partitions(0..payload.len() as u64, chunk, 1);
+            assert_eq!(advice.unafforded().is_some(), short, "{}", passes.codec);
+        }
         let _reading = gathering(&fetched, 8);
         let advice = fetched.partitions(0..payload.len() as u64, chunk, 1 << 30);
         assert_eq!(advice.worker_memory(), recorded, "{}: as it is billed", passes.codec);

@@ -296,7 +296,9 @@ async fn an_advice_is_answered_as_a_pass_hands_over() {
 
 /// **An advice places pieces where the pass a read then begins goes ahead**, and at
 /// not a byte less: the two ask one bill of one budget
-/// (`docs/design/decisions.md`, "D344").
+/// (`docs/design/decisions.md`, "D344"). **A byte less, and both say the bill the
+/// budget is short of**, which one no run reads, whose rows nothing records, or
+/// with no thread for the pass says nothing of.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_advice_and_the_pass_it_awaits_go_ahead_alike() {
     let plain = plaintext(WIDE);
@@ -307,15 +309,30 @@ async fn an_advice_and_the_pass_it_awaits_go_ahead_alike() {
         let own = OwnedSource::built(Arc::clone(&entry));
         own.holdings().set_read_size(chunk);
         let ahead = archive.dump().entry_filing(chunk, codec == EntryCodec::Gzip);
+        let unafforded = |jobs| {
+            let _reading = ReadingRun::new(Parallelism::workers(jobs, 1)).register(&own);
+            entry.partitions(0..WIDE as u64, chunk, 1).unafforded()
+        };
+        assert_eq!(unafforded(2), None, "{codec:?}: rows only passed");
+        let scanning = own.holdings().scanning();
+        assert_eq!(unafforded(1), None, "{codec:?}: one worker");
+        assert_eq!(unafforded(2), Some(ahead), "{codec:?}");
+        let elsewhere = ReadingRun::new(Parallelism::workers(2, 1)).register(&archive);
+        let unread = entry.partitions(0..WIDE as u64, chunk, 1).unafforded();
+        assert_eq!(unread, None, "{codec:?}: a plan's asking, as a run reads another");
+        drop((elsewhere, scanning));
         for (bytes, goes) in [(ahead.at(2) - 1, false), (ahead.at(2), true)] {
             let _reading = ReadingRun::new(Parallelism::workers(2, bytes)).register(&own);
             let _scanning = own.holdings().scanning();
             let advice = entry.partitions(0..WIDE as u64, chunk, bytes);
             assert_eq!(advice.placing().is_some(), goes, "{codec:?}");
+            assert_eq!(advice.unafforded(), (!goes).then_some(ahead), "{codec:?}");
             entry.read_at_most(0, 1000).await.unwrap();
             let pass = entry.entry.passing().pass.clone().expect("a read begins it");
-            let placing = pass.partitions(0..WIDE as u64, chunk, bytes).placing().is_some();
-            assert_eq!(placing, goes, "{codec:?}: the pass");
+            let advice = pass.partitions(0..WIDE as u64, chunk, bytes);
+            assert_eq!(advice.placing().is_some(), goes, "{codec:?}: the pass");
+            let short = advice.unafforded().map(|bill| bill.at(2));
+            assert_eq!(short, (!goes).then_some(ahead.at(2)), "{codec:?}: the pass");
         }
     }
 }

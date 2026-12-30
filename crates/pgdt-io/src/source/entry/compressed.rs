@@ -296,9 +296,18 @@ impl Reading {
     /// them ([`Holdings::decodes_ahead`]): one running, or one a
     /// first read begins. One handing over as this is asked is counted no longer.
     fn decodes_ahead(&self, bill: WorkerMemory) -> bool {
+        self.holdings.decodes_ahead(bill, self.passes())
+    }
+
+    /// Whether the budget alone keeps one from it ([`Holdings::short_of_a_decode`]).
+    fn short_of_a_decode(&self, bill: WorkerMemory) -> bool {
+        self.holdings.short_of_a_decode(bill, self.passes())
+    }
+
+    /// How many first passes run over the archive with one over it among them.
+    fn passes(&self) -> usize {
         let running = self.passing().pass.is_some();
-        let passes = self.holdings.passes() + usize::from(!running);
-        self.holdings.decodes_ahead(bill, passes.max(1))
+        (self.holdings.passes() + usize::from(!running)).max(1)
     }
 
     /// Up to `len` bytes at `offset`, on the calling thread, a pass's tasks
@@ -511,14 +520,17 @@ impl ByteRangeSource for CompressedEntry {
     /// (`Cuts`; `docs/design/decisions.md`, "D345"): asking begins no pass, the
     /// first piece's read does, a plan asking as much of an entry it may never read
     /// ("D7"). Elsewhere a single partition, all of it one reader's,
-    /// each more passing over it from its start, priced as the archive's reader is.
+    /// each more passing over it from its start, priced as the archive's reader is,
+    /// and saying what the budget is short of where that alone keeps the pass from
+    /// going ahead ([`Partitioning::unafforded`]).
     fn partitions(&self, range: Range<u64>, chunk: usize, budget: u64) -> Partitioning {
         if let Some(indexed) = self.entry.indexed() {
             return indexed.partitions(range, self.read_into(chunk), budget);
         }
         let dump = self.entry.holdings.dump();
         let bill = dump.entry_filing(chunk, self.entry.runs_tasks());
-        if self.entry.seats.reading() > 0 && self.entry.decodes_ahead(bill) {
+        let read = self.entry.seats.reading() > 0;
+        if read && self.entry.decodes_ahead(bill) {
             return Partitioning::at(Vec::new(), 0)
                 .costing(bill)
                 .retaining(RetainedUnit::Partition)
@@ -526,7 +538,11 @@ impl ByteRangeSource for CompressedEntry {
                 .placed_by(Placing::of(self.entry.cuts(range, chunk, budget)));
         }
         let memory = self.archive.default_worker_memory(chunk, RowWork::Replayed);
-        Partitioning::single(0).costing(memory.unwrap_or_default()).by_one_reader()
+        let one = Partitioning::single(0).costing(memory.unwrap_or_default()).by_one_reader();
+        match read && self.entry.short_of_a_decode(bill) {
+            true => one.short_of(bill),
+            false => one,
+        }
     }
 
     fn parcel_decode_bytes(&self, chunk: usize) -> Option<u64> {

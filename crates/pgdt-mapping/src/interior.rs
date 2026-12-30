@@ -135,11 +135,13 @@ pub(crate) enum BoundBy {
     /// declines to be split at all — the shape a compressed source whose
     /// largest block the budget cannot hold reaches
     /// ([`pgdt_io::ByteRangeSource::parcel_decode_bytes`]) — or cannot be cut
-    /// at all, its end not known yet and no pass placing its pieces
-    /// ([`Partitioning::placing`]).
+    /// at all, its end not known yet and no pass to place its pieces
+    /// ([`Partitioning::placing`]) whatever the budget.
     Source,
     /// The source would be split, and the caller's memory budget affords fewer
-    /// readers of it than were asked for (`pgdt_io::internal::worker_count`).
+    /// readers of it than were asked for (`pgdt_io::internal::worker_count`): one,
+    /// of a stream whose first pass it does not hold ahead of its readers
+    /// ([`Partitioning::unafforded`]).
     Budget,
 }
 
@@ -161,7 +163,8 @@ impl BoundBy {
 /// answers for a block.** Both are read off the source's advice over *the rest
 /// of the file* — the source's over the whole file too — and the caller's
 /// budget, so one line stands for the whole scan; a file whose extent is not
-/// known reports the source bound where no pass places its pieces. [`scan_region`]'s floor,
+/// known reports the source bound where no pass places its pieces and no budget
+/// would have one place them. [`scan_region`]'s floor,
 /// a region the source advises one partition of where the file advises
 /// more, and a block or run ending in the chunk its caller holds are the other
 /// ways to be left serial and are deliberately not reported: the first two are
@@ -187,7 +190,9 @@ pub(crate) struct Shortfall {
     /// **What the arrangement that was refused would have held resident** —
     /// the source's own arithmetic in both arms, never re-derived here. Under
     /// [`BoundBy::Budget`] it is what `asked` readers of the advice in force
-    /// would hold (`Partitioning::mapping_memory`); under
+    /// would hold (`Partitioning::mapping_memory`), or of the advice a larger
+    /// budget would have had ([`Partitioning::unafforded`]), so a run whose budget
+    /// is that many bytes has the readers `asked` for; under
     /// [`BoundBy::Source`], what one reader of the container path costs
     /// ([`pgdt_io::ByteRangeSource::parcel_decode_bytes`]). `None` for a
     /// source with no such path to name.
@@ -431,7 +436,10 @@ pub(crate) async fn granting_wait<T>(ctx: &ReadContext<'_>, leading: impl Future
 /// **The source arm is asked about the whole file**, not about the region the
 /// leader stands on: a parcel-path source past its last boundary advises a
 /// single partition too. One whose end is not known has none to ask about, and
-/// is short of every reader but one unless its pass says where it is cut. **Both numbers come off the source**
+/// is short of every reader but one unless its pass says where it is cut, and by
+/// the budget where that alone keeps the pass from it: a stream the source leaves to
+/// one reader at any budget, a fetched one, says nothing of a budget
+/// ([`Partitioning::unafforded`]). **Every number comes off the source**
 /// ([`pgdt_io::ByteRangeSource::parcel_decode_bytes`]), so a second copy of
 /// that arithmetic cannot part company with the first.
 fn shortfall(ctx: &ReadContext<'_>, advice: &Partitioning, workers: usize) -> Option<Shortfall> {
@@ -439,6 +447,15 @@ fn shortfall(ctx: &ReadContext<'_>, advice: &Partitioning, workers: usize) -> Op
     let asked = parallelism.jobs();
     if asked <= 1 {
         return None;
+    }
+    let short = |delivered, bound_by, would_hold_bytes| Shortfall {
+        asked,
+        delivered,
+        bound_by,
+        would_hold_bytes,
+    };
+    if let Some(bill) = advice.unafforded() {
+        return Some(short(1, BoundBy::Budget, Some(bill.at(asked))));
     }
     // The source's refusal is reported ahead of the budget's, and the two are
     // routinely both true: a budget too small for one block of a compressed
@@ -451,18 +468,11 @@ fn shortfall(ctx: &ReadContext<'_>, advice: &Partitioning, workers: usize) -> Op
         (None, Some(size)) => one(advice) && one(&source.partitions(0..size, chunk, budget)),
     };
     if uncut {
-        return Some(Shortfall {
-            asked,
-            delivered: 1,
-            bound_by: BoundBy::Source,
-            would_hold_bytes: source.parcel_decode_bytes(chunk),
-        });
+        return Some(short(1, BoundBy::Source, source.parcel_decode_bytes(chunk)));
     }
-    (workers < asked).then(|| Shortfall {
-        asked,
-        delivered: workers.max(1),
-        bound_by: BoundBy::Budget,
-        would_hold_bytes: Some(advice.mapping_memory(chunk).at(asked)),
+    (workers < asked).then(|| {
+        let bill = advice.mapping_memory(chunk);
+        short(workers.max(1), BoundBy::Budget, Some(bill.at(asked)))
     })
 }
 

@@ -322,6 +322,9 @@ pub struct Partitioning {
     placing: Option<Placing>,
     /// Which of its parcels are in memory ([`Partitioning::decoded`]).
     decoded: Option<Decoded>,
+    /// What several readers of it would hold, where the budget alone leaves it to
+    /// one ([`Partitioning::unafforded`]).
+    unafforded: Option<WorkerMemory>,
 }
 
 impl Partitioning {
@@ -338,6 +341,7 @@ impl Partitioning {
             one_reader: false,
             placing: None,
             decoded: None,
+            unafforded: None,
         }
     }
 
@@ -356,6 +360,7 @@ impl Partitioning {
             one_reader: false,
             placing: None,
             decoded: None,
+            unafforded: None,
         }
     }
 
@@ -412,6 +417,24 @@ impl Partitioning {
     /// ([`Partitioning::worker_memory`]), the pass's decode being the other's.
     pub fn placing(&self) -> Option<&Placing> {
         self.placing.as_ref()
+    }
+
+    /// State that the stream is still being indexed, and left to one reader because
+    /// the budget of the runs reading it does not hold `bill`, what its pass and the
+    /// readers beside it would.
+    pub(crate) fn short_of(mut self, bill: WorkerMemory) -> Self {
+        self.unafforded = Some(bill);
+        self
+    }
+
+    /// **What a stream's first pass and its readers would hold, where the budget
+    /// alone keeps the pass from decoding ahead of them**, so that one reader is
+    /// advised: a run holding [`WorkerMemory::at`] a count of it has that many
+    /// workers, the pass's own among them. `None` where the pass does go ahead
+    /// ([`Partitioning::placing`]), and where the source would leave the stream to one
+    /// reader whatever the budget (`docs/design/decisions.md`, "D64").
+    pub fn unafforded(&self) -> Option<WorkerMemory> {
+        self.unafforded
     }
 
     /// This advice, asked of the stretch of a file holding an entry's bytes among

@@ -315,7 +315,9 @@ impl<C: PassCodec> Shared<C> {
     /// leader's pieces a parcel each, wherever the pass comes to file them
     /// ([`Placing`]; `docs/design/decisions.md`, "D345"), and a query's at the
     /// pallets filed of it as it asks. A single one where it does not, two readers
-    /// behind the frontier each beginning the one decode there again.
+    /// behind the frontier each beginning the one decode there again, saying what the
+    /// budget is short of where that alone keeps the pass from it
+    /// ([`Partitioning::unafforded`]).
     ///
     /// **What its readers cost is what the run was carved by**
     /// ([`Shared::open_memory`]), the pass a worker of the count it is solved for.
@@ -326,7 +328,14 @@ impl<C: PassCodec> Shared<C> {
     ) -> Partitioning {
         if self.runs_ahead().is_none() {
             self.ahead.in_hand.let_go();
-            return Partitioning::single(0).costing(self.open_memory(chunk, RowWork::Replayed));
+            let one = Partitioning::single(0).costing(self.open_memory(chunk, RowWork::Replayed));
+            let passes = self.holdings.passes().max(1);
+            let short =
+                !self.is_fetched() && self.holdings.short_of_a_decode(self.recorded(), passes);
+            return match short {
+                true => one.short_of(self.open_memory(chunk, RowWork::Recorded)),
+                false => one,
+            };
         }
         let starts = self.ahead.parcels.starts_inside(&range);
         let pallets = starts.iter().filter(|(_, opens)| *opens).map(|(start, _)| *start);
