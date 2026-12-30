@@ -5,6 +5,7 @@ from __future__ import annotations
 import release
 import unittest
 import unittest.mock
+from pathlib import Path
 
 from measurement import config
 from measurement import shapes
@@ -81,6 +82,17 @@ class KojiRecipe(unittest.TestCase):
         for fragment in (f"{config.Config().container} stop", "info --cache", "--detail", "cmp "):
             with self.subTest(fragment=fragment):
                 self.assertIn(fragment, wrap)
+
+    def test_what_it_writes_on_the_host_is_the_harness_s_directory(self):
+        # `/out` is that directory, so a log or a listing named elsewhere is
+        # looked for where nothing wrote it.
+        cfg = config.Config(out_dir=Path("/elsewhere/he"))
+        for wrap in (False, True):
+            recipe = koji.koji_recipe(cfg, "pgdt-koji", wrap)
+            with self.subTest(wrap=wrap):
+                self.assertIn("mkdir -p /elsewhere/he", recipe)
+                self.assertNotIn("runs/", recipe)
+        self.assertIn("cmp /elsewhere/he/wrap.json /elsewhere/he/full.json", recipe)
 
     def test_the_wrap_resumes_the_identical_command(self):
         wrap = self._recipe(wrap=True)

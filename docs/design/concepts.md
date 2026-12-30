@@ -831,7 +831,8 @@ Every check a round ends on, run once, logged whole and summarized short, the
 tree it tested stamped beside it ([`decisions.md`](decisions.md), "D110").
 
 - **scripts** — `check.py`: `mise run check`, and the suite the release
-  image runs.
+  image runs; `run_output.py`: where this machine writes its logs, the round's
+  and the harness's alike.
 
 ## The release
 

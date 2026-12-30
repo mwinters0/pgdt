@@ -153,8 +153,8 @@ A job expected to run **over 30 minutes** outlives its subagent, whose side is
 this shape**; do not widen the interval to "save" fires, and the subagents stay
 bound by the rule as written.
 
-**1. Validate the handoff doc**: read only the frontmatter and run `check`,
-`progress` and `exit` verbatim now. Each must give output readable against the
+**1. Validate the handoff doc**: read only the frontmatter and, its `machine` being this
+one, run `check`, `progress` and `exit` verbatim now. Each must give output readable against the
 `running`/`done`/`failed` lines without guessing; one needing a path fixed, a
 variable filled in, or a code the frontmatter never names is not validated —
 `SendMessage` that subagent once to fix the line, re-run, and if it still does
@@ -193,7 +193,7 @@ never a fork:
 `model`, never a fork) captures the volatile evidence and *only* captures it:
 read the handoff doc in full, leave a still-running job running, **change nothing
 else** — no retry, no fix, no cleanup, no source tree — and write
-`runs/<job>-<stamp>/FAILURE.md` beside it with what `check` and `exit` say now,
+`FAILURE.md` beside it with what `check` and `exit` say now,
 enough log to show the failure, the state of everything the frontmatter's
 `volatile` line names, whatever else the machine will soon stop being able to
 tell you, a diagnosis with its confidence, and the list of what is left to clean

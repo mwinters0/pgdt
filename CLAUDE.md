@@ -9,7 +9,7 @@ decisions the code cannot explain, nothing more.
 ## Commands
 
 ```sh
-mise run check [--affected] [--rerun]             # the round's checks, once a tree: a pass is reused, a run in progress waited for; logs in runs/check/
+mise run check [--affected] [--rerun]             # the round's checks, once a tree: a pass is reused, a run in progress waited for; logs in `check/` under `runs/<machine>/`
 cd scripts && uv run release.py run -- cargo check --workspace   # any cargo build or test: in the image, the tree mounted
 cd scripts && uv run release.py run -- cargo nextest run -p <crate> [--test <target>] [<filter>]   # part of the suite; nextest pinned in mise.toml
 cargo fmt                                         # config: rustfmt.toml
@@ -45,11 +45,11 @@ modules; the harness's own rules are asserted there, not remembered here.
 ## Long-running processes
 
 Anything over ~10 minutes (a `measure.py --all` sweep, a `pgdt` run on the koji
-dump) launches detached with `setsid`, logging under `runs/`, and is watched (a
-`Monitor` until-loop, never a sleep) to its **first timed reading** only: a
-preflight, staging or untimed-builder failure lands before it, while someone can
-act. Past it, **never waited on or monitored** — that expires the prompt cache.
-Then record the launch and its log in today's history entry. Stop it by process
+dump) launches detached with `setsid`, logging under `runs/<machine>/` (`PGDT_MACHINE`;
+`runs/` where unset), and is watched (a `Monitor` until-loop, never a sleep) to its
+**first timed reading** only: a preflight, staging or untimed-builder failure lands
+before it, while someone can act. Past it, **never waited on or monitored** — that expires
+the prompt cache. Then record the launch and its log in today's history entry. Stop it by process
 group (`pkill -g <pgid>`); nothing else builds or tests while a sweep runs.
 `measure.py --koji-recipe` prints the koji invocation with every path filled
 in; its load-bearing details are asserted by `scripts/measurement/recipes/test_koji.py`.
@@ -143,7 +143,7 @@ A citation names a document and a section; `citations.py` resolves every one: ru
   paraphrase: write one short sentence there, and repeat at the end any answer
   given before acting. In `grilling`, a `Stop` hook (`condensed.py`) checks it.
 - **The session scratchpad is not a home.** Before a session or round reports,
-  what a later one needs moves to `runs/` or a data directory
+  what a later one needs moves to `runs/<machine>/` or a data directory
   `CLAUDE.local.md` names, and the record (notes doc, history entry, handoff
   doc) says where; the rest is deleted, a `SessionEnd` hook the backstop.
   Nothing expected past ~100 MiB — another commit's build or target dir, a

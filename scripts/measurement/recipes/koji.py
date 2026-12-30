@@ -50,6 +50,7 @@ def koji_recipe(
     second variable in a check that has one.
     """
     runtime = cfg.container
+    out_dir = shlex.quote(str(cfg.out_dir))
     run = shlex.join(cfg.run_argv())
     mounts = (
         f'  -v "{cfg.bin_pgdt}:/pgdt:ro" \\\n'
@@ -69,7 +70,7 @@ def koji_recipe(
     out = [
         f"(cd scripts && uv run release.py build --target {release.NATIVE_TARGET})"
         "   # the register's build, in the release image",
-        "mkdir -p runs",
+        f"mkdir -p {out_dir}",
         "",
     ]
     if not wrap:
@@ -90,7 +91,7 @@ def koji_recipe(
             f"#   For the SIGINT arm: {runtime} kill -s SIGINT {name}  (exit 130)",
             f"# wall clock:    {runtime} inspect -f "
             "'{{.State.StartedAt}} {{.State.FinishedAt}}' " + name,
-            f"# the log:       runs/{name}-scan.log",
+            f"# the log:       {out_dir}/{name}-scan.log",
         ]
     else:
         out += [
@@ -114,10 +115,10 @@ def koji_recipe(
             # is what each holds.
             *(
                 f"{run} --rm -m {cfg.memory} --memory-swap {cfg.memory} \\\n{mounts}"
-                f"  {cfg.image} /pgdt info --cache '/out/{cache}.pgdt' --json --detail > runs/{side}.json"
+                f"  {cfg.image} /pgdt info --cache '/out/{cache}.pgdt' --json --detail > {out_dir}/{side}.json"
                 for side, cache in (("wrap", f"{name}-wrap"), ("full", "<a previous full run>"))
             ),
-            "cmp runs/wrap.json runs/full.json",
+            f"cmp {out_dir}/wrap.json {out_dir}/full.json",
         ]
     return "\n".join(out)
 

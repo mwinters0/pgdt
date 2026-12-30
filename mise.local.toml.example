@@ -11,6 +11,11 @@
 
 [env]
 
+# --- The machine -------------------------------------------------------------
+
+# This machine's name, and its directory under `runs/`, which everything run here writes in (`run_output.py`); default none, `runs/` itself.
+# PGDT_MACHINE = "name"
+
 # --- Containers and builds (`CONTRIBUTING.md`, "Building and testing") -------
 
 # The container runtime's command line, for every container the scripts start (`container_runtime.py`); default `docker`.
@@ -76,7 +81,7 @@
 # PGDT_MEASURE_WARM_DIR = "/path/to/tmpfs/pgdt"
 # A cap, in GiB, below the warm staging bound the harness sets; unset, no cap.
 # PGDT_MEASURE_TMPFS_BUDGET_GIB = "4"
-# Where a sitting writes its run directories; default `runs/` in the checkout.
+# Where a sitting writes its run directories; default this machine's directory under `runs/` (`PGDT_MACHINE`).
 # PGDT_MEASURE_OUT_DIR = "/path/to/runs"
 # The sweep's container memory limit; default `REGISTER_MEMORY` (2g).
 # PGDT_MEASURE_MEMORY = "2g"

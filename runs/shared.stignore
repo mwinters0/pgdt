@@ -1,22 +1,23 @@
-// Shared by every machine's untracked runs/.stignore, which is one line:
-// #include shared.stignore
+// What of runs/ no other machine is sent, included by the sender's untracked
+// runs/.stignore (CONTRIBUTING.md, "Working from more than one machine"). The
+// first pattern that matches decides.
 /shared.stignore
-!/pgdq-koji-*
+// A machine's own directory, which arrives, if at all, in a folder of its own.
+/he
+// Caches, worktrees registered in one checkout, and a generated dump.
+*.pgdt
+*.dqcache
+*-worktree-*
+worktree-verify-*
+perf-whole-file.sql
+// State one machine's runs share.
 /check
 /*/check
 /nextest
-/*/nextest
-/pgdt-*
-/*/pgdt-*
-/pgdq-*
-/*/pgdq-*
-/callgrind-count-pair
-/*/callgrind-count-pair
-/xzseek-probe.xz
-/*/xzseek-probe.xz
-/perf-whole-file.sql
-/*/perf-whole-file.sql
-*-worktree-*
-worktree-verify-*
-*.pgdt
-*.dqcache
+callgrind-count-pair
+xzseek-probe.xz
+// Binaries, but not a log, a note or a run directory named after one.
+!pgd?-*.{json,log,md,rs,stamp,txt}
+!/pgdq-koji-*
+pgdt
+pgd?-*

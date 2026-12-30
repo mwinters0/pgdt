@@ -92,7 +92,7 @@ was, the entry saying only the readings remain and naming their command.
   <command>`, binaries built in the image by `release.py build`
   (`docs/design/measurements.md`, "The apparatus"). The hook refuses one outside.
 - **Long-running jobs follow `CLAUDE.md`'s protocol**: detached, logging to
-  `runs/`, watched to the first timed reading and no further, the log path
+  `runs/<machine>/`, watched to the first timed reading and no further, the log path
   recorded for a later session.
 
 ## Before you finish

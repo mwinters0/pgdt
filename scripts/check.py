@@ -7,7 +7,7 @@ nextest`, the suite under each feature set offered to an embedder, the doctests,
 `unittest`, `repoint.py` and `file_limits.py` -- and a session reading their raw
 output pipes it through `grep` and `head` to find the lines that matter, then
 re-runs the suite when the pipe cut what it needed. This runs each command
-once, writes its whole output to a log under `runs/check/`, and prints a
+once, writes its whole output to a log under `RUNS`, and prints a
 summary of fixed shape: one line a check carrying its result -- the tool's own
 result line where it prints one, a count read from its output where it does
 not -- and beneath a failing check the lines naming what failed. Everything else is in
@@ -233,10 +233,12 @@ from pathlib import Path
 from typing import Callable, Collection, Iterator, Sequence, TextIO
 
 import memory_limits
+import run_output
 
 REPO = Path(__file__).resolve().parent.parent
-#: Where the runs go, relative to the repository; gitignored with `runs/`.
-RUNS = Path("runs") / "check"
+#: Where the runs go, relative to the repository; gitignored with `runs/`. The
+#: machine's own (`run_output`), so a pass answers only where it ran.
+RUNS = run_output.RUNS / "check"
 #: The file whose bytes are the trees being checked, one lock a tree (`claim`).
 LOCK = RUNS / "lock"
 #: Lines listed under a failing check before the rest is left to its log.

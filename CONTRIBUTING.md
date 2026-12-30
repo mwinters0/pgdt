@@ -167,7 +167,17 @@ is in its `CLAUDE.local.md`.
   `KD<k>` or any other register's number, a ledger row, `STATUS.md`, a history
   entry. Two branches allocating would spend one number twice. What a branch's
   machine must remember before then, a run it launched among it, goes under its
-  own `runs/`.
+  own directory of `runs/`.
+- **A machine writes under `runs/<machine>/` alone**, the name `PGDT_MACHINE`
+  gives in its `mise.local.toml` (`scripts/run_output.py`): `mise run check`,
+  the harness and its recipes write there, and a job directory made by hand goes
+  there too. The rest of `runs/` it only reads: what was written before the rule
+  stays where documents cite it, and another machine's directory is a copy.
+  `runs/` is shared by syncthing from `cid`, whose untracked `runs/.stignore`
+  is the one line `#include shared.stignore`; a machine receiving it names in
+  its own what it wrote outside its directory, which a revert deletes otherwise.
+  Sharing is paused during a sitting, whose readings its disk and CPU use would
+  move.
 - **Work is claimed on `main` before it is started elsewhere**: its checklist
   line or ledger row names the machine that has it, and a session on another
   leaves it.

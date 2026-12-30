@@ -65,13 +65,13 @@ arm64 is a build only: this host runs no arm64 code. The arm64 archive in
 `dist/` is the one step 5 attaches, so nothing touches `dist/` after it.
 
 **It runs long**, so per `CLAUDE.md`, "Long-running processes": detached and
-logging under `runs/`. Unlike a sweep it is watched, by the maintainer's
+logging under `runs/<machine>/`. Unlike a sweep it is watched, by the maintainer's
 choice: the release is the whole of the session's work and step 5 is owed as
 soon as it ends. The log's last line is `REHEARSAL OK <ID>` or
 `REHEARSAL FAILED <ID>`, so its end is read from the log, never from a process.
 
 ```sh
-V=<the version>; mkdir -p runs/release-v$V
+V=<the version>; R=runs${PGDT_MACHINE:+/$PGDT_MACHINE}/release-v$V; mkdir -p $R
 ID=$(git rev-parse HEAD)
 setsid bash -c "set -euo pipefail
 trap 'echo REHEARSAL FAILED $ID' EXIT
@@ -85,7 +85,7 @@ python3 scripts/release_ci.py checksums
 python3 scripts/release_container.py build
 python3 scripts/release_container.py smoke
 trap - EXIT
-echo REHEARSAL OK $ID" > runs/release-v$V/rehearsal.log 2>&1 < /dev/null &
+echo REHEARSAL OK $ID" > $R/rehearsal.log 2>&1 < /dev/null &
 ```
 
 Then `CronCreate` a recurring job every 30 minutes, on off-minutes
@@ -96,8 +96,8 @@ failing step from the log's tail; otherwise report one line of progress and
 stop. Print the log's path and the job's ID, and end the turn: the job carries
 the release from here. It lives only as long as the session, so **on a later
 run,
-with `V` and `ID` computed as above, step 4 is done if
-`runs/release-v<V>/rehearsal.log` ends with `REHEARSAL OK <ID>`**; a log
+with `V`, `R` and `ID` computed as above, step 4 is done if
+`$R/rehearsal.log` ends with `REHEARSAL OK <ID>`**; a log
 without it, or for another commit, is a failure to read or a rehearsal to
 launch again. **A failed rehearsal keeps the `Release v<V>` commit**: the next
 run finds `V` unreleased, skips step 3 and rehearses `HEAD` again, so a fix
@@ -115,7 +115,7 @@ gh workflow run release-build -f ref=<SHA>
 # once the draft exists (gh release view v<V>), from this clean checkout of <SHA>:
 python3 scripts/release_ci.py attach
 # the message is the Release body; either, so a Markdown heading survives:
-git tag -a v<V> <SHA> -F runs/release-v<V>/notes.md --cleanup=whitespace
+git tag -a v<V> <SHA> -F <R>/notes.md --cleanup=whitespace
 git -c core.commentChar=';' tag -a v<V> <SHA>             # or pasted into the editor
 git push origin v<V>
 ```
@@ -175,7 +175,7 @@ has handed the session the release to finish, when it pushes.
 
 ## The release notes
 
-Draft them into `runs/release-v<V>/notes.md` from
+Draft them into `$R/notes.md` (step 4's `R`) from
 [`notes-template.md`](notes-template.md), off `git log v<previous>..<SHA>`,
 before printing step 5. The maintainer's edit of v0.3.0's
 (`https://github.com/mwinters0/pgdt/releases/tag/v0.3.0`) is the reference

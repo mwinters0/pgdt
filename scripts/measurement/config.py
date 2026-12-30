@@ -19,6 +19,7 @@ from pathlib import Path
 
 import container_runtime
 import release
+import run_output
 
 from measurement import machine_state
 
@@ -152,7 +153,7 @@ class Config:
         if "PGDT_MEASURE_TMPFS_BUDGET_GIB" in os.environ
         else None
     )
-    out_dir: Path = Path(_env("PGDT_MEASURE_OUT_DIR", str(REPO / "runs")))
+    out_dir: Path = Path(_env("PGDT_MEASURE_OUT_DIR", str(REPO / run_output.RUNS)))
 
     container: str = field(default_factory=lambda: container_runtime.CONTAINER)
     # **The one image every figure's binary runs in**, the release image's base
