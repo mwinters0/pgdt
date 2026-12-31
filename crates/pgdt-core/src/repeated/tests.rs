@@ -27,6 +27,8 @@ fn an_error_repeated_is_the_one_it_was() {
         Error::file("read the dump at", "/data/a.dump", short()),
         Error::join(short()),
         Error::ArchiveRefused(refusal),
+        Error::Remote { url: "http://h/d.gz".into(), message: "gone".into() },
+        Error::SourceChangedWhileRead { differences: "its size".into() },
         line,
     ] {
         let (variant, said) = (std::mem::discriminant(&error), error.to_string());

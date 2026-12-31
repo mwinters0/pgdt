@@ -110,10 +110,13 @@ pub(super) struct Ahead {
     pub(super) placed: Notify,
 }
 
-/// Where the decode on the kept thread stands.
+/// Where the decode ahead of the readers stands, on the kept thread or as a task.
 #[derive(Default)]
 pub(super) struct Driver {
     pub(super) run: Run,
+    /// The task it last ran as, over a fetched stream.
+    #[cfg(any(feature = "http", test))]
+    task: Option<tokio::task::AbortHandle>,
     /// What stopped it ([`Driver::refusal`]).
     refused: Option<Repeated>,
     /// Whether the pass's source is gone.
@@ -125,8 +128,8 @@ pub(super) enum Run {
     /// No job of it is out.
     #[default]
     Rests,
-    /// A job is queued, behind whatever the thread runs first: **no read waits
-    /// for it**, one running on that very thread among them.
+    /// A job is queued, behind whatever the thread runs first: **no read of a
+    /// pulled stream waits for it**, one running on that very thread among them.
     Sent,
     /// A job files, or is about to.
     Files,
@@ -145,9 +148,24 @@ impl Ahead {
         }
     }
 
-    /// The pass's source is gone: a driver running files no more.
+    /// The pass's source is gone: a driver running files no more, and one that is
+    /// a task ends where it awaits, a fetch in flight dropped.
     pub(super) fn end(&self) {
-        self.driver().over = true;
+        let mut driver = self.driver();
+        driver.over = true;
+        #[cfg(any(feature = "http", test))]
+        let task = driver.task.take();
+        drop(driver);
+        #[cfg(any(feature = "http", test))]
+        if let Some(task) = task {
+            task.abort();
+        }
+    }
+
+    /// The driver runs as `task`.
+    #[cfg(any(feature = "http", test))]
+    pub(super) fn runs_as(&self, task: tokio::task::AbortHandle) {
+        self.driver().task = Some(task);
     }
 
     /// Every one waiting for a parcel, or for the driver to rest, looks again.

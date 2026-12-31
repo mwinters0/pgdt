@@ -31,7 +31,8 @@ pub(crate) struct Sizing {
     /// A fetched download's piece.
     #[cfg(any(feature = "http", test))]
     pub(crate) piece: std::num::NonZeroU64,
-    /// What a fetched download holds a worker.
+    /// What a fetched download holds beside the frontier, and beside each task run
+    /// ahead of it ([`Sizing::fetching`]).
     #[cfg(any(feature = "http", test))]
     pub(crate) download_bytes: u64,
 }
@@ -43,10 +44,13 @@ impl Sizing {
         TasksAhead { taking: self.taking_bytes, each: self.task_bytes, most: self.reaches - 1 }
     }
 
-    /// What each worker of a fetched pass is billed: the pass, or a task where
-    /// that is more and the file has a reach for one.
+    /// The same pass over a fetched stream, whose download holds pieces for the
+    /// frontier and for each task: the pass's bytes and a task's, each with its
+    /// own.
     #[cfg(any(feature = "http", test))]
-    pub(crate) fn each(&self) -> u64 {
-        self.pass_bytes.max(if self.reaches > 1 { self.task_bytes } else { 0 })
+    pub(crate) fn fetching(self) -> Self {
+        let held = |bytes: u64| bytes.saturating_add(self.download_bytes);
+        let task_bytes = if self.task_bytes == 0 { 0 } else { held(self.task_bytes) };
+        Self { pass_bytes: held(self.pass_bytes), task_bytes, ..self }
     }
 }

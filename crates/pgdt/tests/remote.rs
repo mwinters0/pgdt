@@ -1477,22 +1477,29 @@ async fn a_remote_gzip_member_is_downloaded_once_by_a_first_pass_inflating_ahead
     assert_eq!(next, bytes.len() as u64, "the object, once");
 }
 
-/// **A fetched first pass is its source's to leave to one reader, whoever's rows it
-/// reads** (`docs/design/decisions.md`, "D64"): a table a run gathering others passes by
-/// says so, as one gathered does.
+/// **A fetched first pass is left to one reader where a local one is, and says the
+/// same of it** (`docs/design/decisions.md`, "D64"): shared under a stated count its
+/// allowance pays for, and otherwise the budget's; and nothing said of a table a run
+/// gathering others passes by, as nothing would widen that.
 #[test]
-fn a_remote_first_pass_names_its_source_whoever_s_rows_it_reads() {
+fn a_remote_first_pass_says_what_a_local_one_does_of_its_readers() {
     // Longer than its preamble's read, which would otherwise be the whole pass.
     let oracle = Oracle::serving(scattered_gzip_dump(1, 4 << 20)).start();
     let url = oracle.url_for("dump.sql.gz");
-    for level in ["data", "metadata,public.nosuch=data"] {
+    let short = "scan arrangement jobs=1 asked=4 bound_by=\"budget\" would_hold_bytes=";
+    for (level, memory, says) in [
+        ("data", "4GiB", None),
+        ("data", "800MiB", Some(short)),
+        ("metadata,public.nosuch=data", "4GiB", None),
+    ] {
         let dir = tempfile::tempdir().unwrap();
-        let out =
-            run_in(&dir, &["parse", "--source", &url, "--jobs", "4", "--statistics-level", level]);
-        let said = String::from_utf8_lossy(&out.stderr);
-        let line = said.lines().find(|line| line.contains("scan arrangement")).expect(&said);
-        let ends = "scan arrangement jobs=1 asked=4 bound_by=\"source\"";
-        assert!(line.ends_with(ends), "{level}: {line}");
+        let args = ["parse", "--source", &url, "--jobs", "4", "--statistics-level", level];
+        let out = run_in(&dir, &[&args[..], &["--memory", memory]].concat());
+        assert!(out.status.success(), "{level}, {memory}: {}", stderr_of(&out));
+        let said = stderr_of(&out);
+        let line = said.lines().find(|line| line.contains("scan arrangement"));
+        let holds = says.is_none_or(|says| line.is_some_and(|line| line.contains(says)));
+        assert!(holds && line.is_some() == says.is_some(), "{level}, {memory}: {said}");
     }
 }
 

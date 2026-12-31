@@ -400,3 +400,30 @@ async fn a_fetched_source_declines_the_synchronous_read() {
 }
 
 mod parcels;
+
+/// **A read holding the parcel it is in answers what any read does**, exactly or up to
+/// the end, and decodes that parcel for its first read alone; on the piecewise arm it
+/// holds none (`docs/design/decisions.md`, "D343").
+#[tokio::test]
+async fn a_read_holding_its_parcel_answers_what_any_read_does() {
+    let payload = xz_test_payload();
+    let file = xz_compress(&payload, &["--block-size=4096"]);
+    let (source, _) = fetched_xz(file.path()).await;
+    for (budget, holds) in [(1 << 30, true), (1, false)] {
+        let _run = heard(ReadingRun::new(Parallelism::workers(1, budget)), &source);
+        let hold = ParcelHold::default();
+        let held = async |at, len, strict| {
+            source.read_holding(at as u64, len, strict, &hold).unwrap().await
+        };
+        for at in (0..payload.len()).step_by(1000) {
+            let end = payload.len().min(at + 1000);
+            assert_eq!(held(at, 1000, false).await.unwrap(), payload[at..end], "at {at}");
+            assert_eq!(hold.holds(), holds, "at {at}");
+            assert_eq!(held(at, end - at, true).await.unwrap(), payload[at..end], "at {at}");
+        }
+        let near = payload.len() - 10;
+        assert!(held(near, 11, true).await.is_err(), "refused past the end");
+        assert_eq!(held(near, 11, false).await.unwrap(), payload[near..]);
+        assert!(held(payload.len(), 5, false).await.unwrap().is_empty());
+    }
+}

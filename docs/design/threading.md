@@ -116,7 +116,9 @@ shapes that takes:
   `INSERT` run's checkpoint head, each once a segment and neither a chunk the
   scanner reads, stay on the runtime thread, as do a segment's entry and the
   batch's publishing.
-- **A fetched source**'s body arrives on the runtime thread.
+- **A fetched source**'s body arrives on the runtime thread. Its first pass's
+  decode ahead of its readers is a task there, each step of it on a blocking
+  thread and each fetch between two on none ([`decisions.md`](decisions.md), "D295").
 
 **Within a piece the read and the scan are strictly sequential.** A piece
 reads a chunk, draws for it and scans it, and reads the next only once the

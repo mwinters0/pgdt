@@ -66,7 +66,7 @@ fn long(payload: &[u8]) -> Vec<(Passes, Vec<u8>)> {
             "zlib" => written(&zlib_stream(&plaintext)),
             _ => written(&once.repeat(times)),
         };
-        (Passes { codec: passes.codec, file }, plaintext)
+        (Passes { codec: passes.codec, file, fetched: false }, plaintext)
     });
     long.collect()
 }

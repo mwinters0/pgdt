@@ -494,6 +494,17 @@ impl ByteRangeSource for CompressedEntry {
         })
     }
 
+    /// None, its read keeping no parcel between two ([`BlockingRead::holding`]).
+    fn read_holding<'a>(
+        &'a self,
+        _offset: u64,
+        _len: usize,
+        _strict: bool,
+        _hold: &'a ParcelHold,
+    ) -> Option<Pin<Box<dyn Future<Output = Result<Bytes>> + Send + 'a>>> {
+        None
+    }
+
     /// None where its bytes are an archive's that gives none.
     fn blocking_read(&self) -> Option<Arc<dyn BlockingRead>> {
         if self.entry.chunks.is_some() {

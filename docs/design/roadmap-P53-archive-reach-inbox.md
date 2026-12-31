@@ -182,3 +182,18 @@ behind its twin past four workers"). P51 takes it only where its trigger trips
 
 **Origin.** The zlib framing's landing, 2026-12-13, and P51's grilling, 2026-12-27. *Contingent on* each site named,
 and on P51's trigger not having tripped.
+
+---
+
+## An archive's sources hold no parcel over a fetched file
+
+**Fact.** A piece read by chunks over a fetched compressed file holds the parcel it is in by
+`ByteRangeSource::read_holding`, made on the runtime ("D343"). A tar's member, a custom archive's entry and a
+directory's file answer it `None`, no archive being fetched (`archive::met`), so an `INSERT` run read there in pieces
+would decode, and download, some parcels again, and its fold tells no place (`ReaderThread::holds_for`).
+
+**Why P53 cares.** It reads an archive over HTTP. A member's is its file's, at its own offsets, as its other reads are;
+an entry's is its walk's over that file's, which holds one place for all its readers where the file gives no
+synchronous read (`EntrySource::fill`), so it is one reader's until that moves.
+
+**Origin.** The fetched dump's shared first parse, 2026-12-31. *Contingent on* `read_holding`.

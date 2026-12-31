@@ -78,6 +78,8 @@ async fn a_dump_is_recommended_the_workers_its_length_can_feed() {
 struct Passes {
     codec: &'static str,
     file: tempfile::NamedTempFile,
+    /// Whether a pass over a counted stream of it fetches that.
+    fetched: bool,
 }
 
 /// The spacing the budget's tests place checkpoints at: a dozen pallets or so
@@ -86,12 +88,24 @@ const SPACING: NonZeroU64 = NonZeroU64::new(200 * 1024).unwrap();
 
 impl Passes {
     fn all(payload: &[u8]) -> Vec<Passes> {
+        let of = |codec, file| Passes { codec, file, fetched: false };
         vec![
-            Passes { codec: "gzip", file: gzip_compress(payload) },
-            Passes { codec: "zlib", file: written(&zlib_stream(payload)) },
-            Passes { codec: "lz4", file: lz4_indexed(payload, SPACING.get()).0 },
-            Passes { codec: "zstd", file: zstd_indexed(payload, SPACING.get()).0 },
+            of("gzip", gzip_compress(payload)),
+            of("zlib", written(&zlib_stream(payload))),
+            of("lz4", lz4_indexed(payload, SPACING.get()).0),
+            of("zstd", zstd_indexed(payload, SPACING.get()).0),
         ]
+    }
+
+    /// Each codec's, and each again to be fetched.
+    fn fed(payload: &[u8]) -> Vec<Passes> {
+        let fetched = Self::all(payload).into_iter().map(|of| Passes { fetched: true, ..of });
+        Self::all(payload).into_iter().chain(fetched).collect()
+    }
+
+    /// The codec, and how its stream comes, as a failure names it.
+    fn called(&self) -> String {
+        format!("{}, fetched: {}", self.codec, self.fetched)
     }
 
     /// Whether an unfinished index of its is ever resumed over: an archive's
@@ -276,7 +290,7 @@ async fn no_budget_keeps_only_the_checkpoints_needing_no_window() {
             continue;
         }
         let once = std::fs::read(passes.file.path()).unwrap();
-        let twice = Passes { codec, file: written(&[&once[..], &once].concat()) };
+        let twice = Passes { codec, file: written(&[&once[..], &once].concat()), fetched: false };
         let pass = twice.fresh(&store);
         read_out(&*pass, 0, &[&payload[..], &payload].concat(), codec).await;
         let index = pass.dump().compression_index().unwrap();
@@ -395,8 +409,9 @@ fn a_read_overtaken_by_the_hand_over_gives_its_buffer_back_first() {
 
     let len = payload.len() + 1;
     let (job, out) = (Job::Read { offset: 0, len }, pool.obtain_now(len));
-    let (_, filled, ended) = pass.pull(&mut turn, stream, job, Some(out), 0, None).unwrap();
-    assert_eq!((filled, ended), (payload.len(), true));
+    let mut doing = Doing::of(job, Some(out));
+    pass.pull(&mut turn, stream, &mut doing).unwrap();
+    assert_eq!((doing.filled, doing.ended), (payload.len(), true));
     pass.hand_over(&turn).unwrap();
     drop(turn);
     let read =

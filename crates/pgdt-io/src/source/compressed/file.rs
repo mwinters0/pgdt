@@ -23,7 +23,7 @@ use crate::source::{
 
 use super::charge::{StreamCharge, StreamCost};
 use super::deflate::{DeflateCodec, is_bgzf, walk_file};
-use super::parcels::{Claim, DecodedParcel, ParcelCache, ParcelKey};
+use super::parcels::{Claim, DecodedParcel, HeldParcel, ParcelCache, ParcelKey};
 use super::xz::XzCodec;
 use super::zstd::{Table, ZstdCodec, read_table};
 use super::{
@@ -332,8 +332,8 @@ impl CompressedFileSource {
     fn parcel(index: usize, read: &FileRead, cache: &ParcelCache) -> Result<Arc<DecodedParcel>> {
         let Some(hold) = &read.hold else { return Self::claimed(index, read, cache) };
         let key = ParcelKey { stream: (&read.codec).into(), parcel: index };
-        if let Some(held) = hold.take_up(|held: &HeldParcel| held.key.is(&key)) {
-            return Ok(Arc::clone(&held.parcel));
+        if let Some(parcel) = HeldParcel::in_hold(hold, &key) {
+            return Ok(parcel);
         }
         let parcel = Self::claimed(index, read, cache)?;
         hold.keep(HeldParcel { key, parcel: Arc::clone(&parcel) });
@@ -490,12 +490,6 @@ impl CompressedFileSource {
         out.wrote(len, pgdt_core::internal::Wrote::Decode);
         Ok(Bytes::from_owner(out).slice(..len))
     }
-}
-
-/// What this source's read keeps in its reader's [`ParcelHold`].
-struct HeldParcel {
-    key: ParcelKey,
-    parcel: Arc<DecodedParcel>,
 }
 
 /// A read decoding the parcels it lands in, on the calling thread: the one body

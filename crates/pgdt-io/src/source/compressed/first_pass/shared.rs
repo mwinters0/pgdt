@@ -1,7 +1,8 @@
 //! **What a first pass holds and how a read moves it**: the codec's decodes behind
-//! one lock, where its compressed bytes come from, and a job over them, on the
-//! calling thread or fed between fetches, to the hand-over to the indexed source.
-//! How its decode goes ahead of its readers is `ahead.rs`'s, over this.
+//! one lock, where its compressed bytes come from, and a stretch of decoding fed
+//! on the calling thread, to the hand-over to the indexed source. How one is fed
+//! between fetches is `fetching.rs`'s, and how the decode goes ahead of its
+//! readers `ahead.rs`'s, over this.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -9,8 +10,6 @@ use std::sync::{Arc, Mutex, OnceLock};
 use bytes::Bytes;
 use tokio::sync::Notify;
 
-#[cfg(any(feature = "http", test))]
-use pgdt_core::Error;
 use pgdt_core::Result;
 
 use super::codec::{Lift, PassCodec, Reads, Seats};
@@ -18,18 +17,19 @@ use super::codec::{Lift, PassCodec, Reads, Seats};
 use super::download::Download;
 use super::filing::Ahead;
 use super::named::Named;
-use super::pass::{Pass, Route, Served};
+use super::pass::Pass;
 use super::sizing::Sizing;
+use super::stretch::{Doing, Job, Stretch, Wants};
 use crate::kept::Kept;
 use crate::parallelism::{Parallelism, RowWork, WorkerMemory, worker_count};
 use crate::source::ByteRangeSource;
+#[cfg(any(feature = "http", test))]
+use crate::source::compressed::FetchedCompressedSource;
 use crate::source::compressed::parcels::DecodeBudget;
 use crate::source::compressed::{CompressedFileSource, short_read};
-#[cfg(any(feature = "http", test))]
-use crate::source::compressed::{FetchedCompressedSource, INPUT_CHUNK};
 use crate::source::holdings::{Holdings, OpenedDump, PassUnderway};
 use crate::source::local::DumpFile;
-use crate::source::pool::{BufferPool, PooledBuffer};
+use crate::source::pool::PooledBuffer;
 use crate::source::positioned::Positioned;
 
 /// What a [`FirstPass`] holds, shared with the synchronous read it hands out
@@ -44,8 +44,9 @@ pub(crate) struct Shared<C: PassCodec> {
     /// steps and hand-over, a floor heard, the decode behind left as a run's reads
     /// complete, or a snapshot, never across an `await`.
     pub(super) inner: Arc<Mutex<Pass<C>>>,
-    /// Serialises a fetched feed's reads: the frontier goes forward only, and
-    /// the feed releases `inner` while it waits for bytes.
+    /// Serialises a fetched feed's stretches, a read's and a parcel's filed
+    /// ahead: the frontier goes forward only, and the feed releases `inner` while
+    /// it waits for bytes.
     #[cfg(any(feature = "http", test))]
     pub(super) turn: tokio::sync::Mutex<()>,
     /// The decode budget its owner holds, whose chunk pool a read is answered
@@ -73,10 +74,13 @@ pub(crate) struct Shared<C: PassCodec> {
     pub(super) download: Option<Arc<Download>>,
     /// Told each time a task ahead lands, for a fetched read awaiting one.
     pub(super) landed: Arc<Notify>,
-    /// The parcels a pulled pass files ahead of its readers.
+    /// The parcels the pass files ahead of its readers.
     pub(super) ahead: Ahead,
+    /// How the decode ahead of the readers is started on a runtime, once it is
+    /// sent: its feed's.
+    pub(super) starts: fn(&Arc<Self>, &tokio::runtime::Handle),
     /// The thread a pulled pass's every async read runs on, and its decode ahead
-    /// of its readers.
+    /// of its readers: a fetched one's is a task of the runtime.
     pub(super) kept: Kept,
     /// Every thread a pulled read's job has run on.
     #[cfg(test)]
@@ -170,81 +174,81 @@ impl<C: PassCodec> Shared<C> {
         }
         let tasks = runtime.map_or(0, |_| self.ahead_tasks());
         let forward = offset >= pass.stands();
-        let (out, filled, ended) = self.pull(&mut pass, stream, job, out, tasks, runtime)?;
+        if let Some(runtime) = runtime {
+            pass.lift(&self.lift(tasks, None, runtime));
+        }
+        let mut read = Doing::of(job, out);
+        self.pull(&mut pass, stream, &mut read)?;
+        self.read_in_step(&pass, read, (offset, len), forward, strict)
+    }
+
+    /// What `read`, of `len` bytes at `offset` decoded in step with its reader and
+    /// done, is answered with, `pass` handing over where it met the file's end:
+    /// one going `forward` of the frontier kept for a fold begun inside it, where
+    /// the pass may come to run ahead of its readers, one of more workers than one.
+    pub(super) fn read_in_step(
+        &self,
+        pass: &Pass<C>,
+        read: Doing,
+        (offset, len): (u64, usize),
+        forward: bool,
+        strict: bool,
+    ) -> Result<Bytes> {
+        let Doing { out, filled, ended, .. } = read;
         if ended {
-            self.hand_over(&pass)?;
+            self.hand_over(pass)?;
             self.ahead.moves();
         }
         let read = answered(out.expect("a read is answered in a buffer"), filled, len, strict)?;
         // Under the lock, so none is kept once the pass has handed over.
-        if forward && !ended && self.may_run_ahead() {
+        if forward && !ended && self.holdings.together().jobs() > 1 {
             self.ahead.in_hand.keep(offset, read.clone());
         }
-        drop(pass);
         Ok(read)
     }
 
-    /// Whether the pass may come to run ahead of its readers: over a local
-    /// stream, read by more than one worker.
-    fn may_run_ahead(&self) -> bool {
-        !self.is_fetched() && self.holdings.together().jobs() > 1
-    }
-
-    /// `job` over the locked `pass`, its decode pulling its compressed bytes
-    /// from `stream`, `tasks` let run ahead of the frontier on `runtime` where
-    /// there is one, each on a blocking task of its own: what it filled — the
-    /// buffer, how many bytes, and whether the frontier met the file's end. A
-    /// frontier waiting for a task ahead waits where it stands, so this
-    /// returns only once served.
+    /// `stretch` stepped to its end over the locked `pass`, its decode pulling its
+    /// compressed bytes from `stream`. A frontier waiting for a task ahead waits
+    /// where it stands, so this returns only once it is done.
     pub(super) fn pull(
         &self,
         pass: &mut Pass<C>,
         stream: &Arc<dyn Positioned>,
-        job: Job,
-        mut out: Option<PooledBuffer>,
-        tasks: usize,
-        runtime: Option<&tokio::runtime::Handle>,
-    ) -> Result<(Option<PooledBuffer>, usize, bool)> {
+        stretch: &mut impl Stretch<C>,
+    ) -> Result<()> {
         #[cfg(test)]
         self.serves_here();
-        if let Some(runtime) = runtime {
-            pass.lift(&self.lift(stream, tasks, None, runtime));
-        }
-        let Some(mut leg) = job.route(pass)? else {
-            return Ok((None, 0, false));
-        };
-        let mut filled = 0usize;
+        let mut parcel = |at| stream.parcel_begins(at);
         loop {
-            let buffer = job.buffer(&mut out, leg);
-            let mut parcel = |at| stream.parcel_begins(at);
-            let served = pass.serve(leg.route, job.offset(), buffer, &mut filled, &mut parcel)?;
-            #[cfg(feature = "introspect")]
-            heard_filled(&mut out, filled, &served);
-            match served {
-                Served::Full => match job.onward(leg, pass)? {
-                    Some(next) => leg = next,
-                    None => return Ok((out, filled, false)),
-                },
-                Served::Ended => return Ok((out, filled, matches!(leg.route, Route::Frontier))),
-                Served::Needs(at) => pass.refill(leg.route, &**stream, at)?,
-                Served::Waits => unreachable!("a pulled frontier waits where it stands"),
-                Served::Parcel => unreachable!("a read's leg stops at no parcel"),
+            match stretch.step(pass, &mut parcel)? {
+                Wants::Nothing => return Ok(()),
+                Wants::Bytes(route, at) => pass.refill(route, &**stream, at)?,
+                Wants::Landing => unreachable!("a pulled frontier waits where it stands"),
             }
         }
     }
 
-    /// What lets `tasks` run ahead of a pulled frontier, on `runtime`, `among` the
+    /// The one download a fetched feed's frontier and tasks read.
+    #[cfg(any(feature = "http", test))]
+    pub(super) fn download(&self) -> &Arc<Download> {
+        self.download.as_ref().expect("a fetched feed has its download")
+    }
+
+    /// What lets `tasks` run ahead of the frontier, on `runtime`, `among` the
     /// threads they and the readers scanning have between them, where that is
-    /// said.
+    /// said: each reading what the frontier's feed reads.
     pub(super) fn lift(
         &self,
-        stream: &Arc<dyn Positioned>,
         tasks: usize,
         among: Option<usize>,
         runtime: &tokio::runtime::Handle,
     ) -> Lift {
         Lift {
-            reads: Reads::Pulled(Arc::clone(stream)),
+            reads: match &self.feed {
+                Feed::Pulled { stream, .. } => Reads::Pulled(Arc::clone(stream)),
+                #[cfg(any(feature = "http", test))]
+                Feed::Fetched(_) => Reads::Fetched(Arc::clone(self.download())),
+            },
             runtime: runtime.clone(),
             tasks,
             seats: Seats { owner: self.holdings.clone(), among },
@@ -283,34 +287,21 @@ impl<C: PassCodec> Shared<C> {
     /// **What the workers doing `work` hold while the stream is open**, each
     /// reading `chunk` bytes at a time.
     ///
-    /// **A local pass is billed once**, its decodes and the skip scratch, its
-    /// windows being on disk: with the parcels it keeps ahead and a parcel for each
+    /// **The pass is billed once**, its decodes and the skip scratch, its
+    /// windows being on disk, and of a fetched one the pieces its download holds
+    /// ([`Sizing::fetching`]): with the parcels it keeps ahead and a parcel for each
     /// reader where the rows are recorded, and elsewhere, the pass filing nothing,
     /// with a chunk for each; and the tasks it runs ahead beside either
     /// (`docs/design/decisions.md`, "D344"). The frontier's decode alone is the one
     /// no floor shrinks ([`Sizing::decoder_bytes`]; "D288").
-    ///
-    /// Deficiency register: `deficiency: KD235` — a fetched zstd or lz4 file
-    /// bills each worker a stated count names the whole pass and its download's
-    /// pieces, though one pass runs and files nothing ahead: at `N` workers,
-    /// `N - 1` passes nothing holds. Billed once, a run that reads blocks
-    /// again after its pass would do it inside one reader's budget. **(b) owned
-    /// by P51**, slice 51.11, which files its parcels.
     pub(super) fn open_memory(&self, chunk: usize, work: RowWork) -> WorkerMemory {
-        let local = || match work {
+        let memory = match work {
             RowWork::Recorded => self.filing(chunk),
             RowWork::Passed | RowWork::Replayed => {
                 WorkerMemory::one_pass(self.sizing.pass_bytes, chunk as u64)
                     .running(self.sizing.tasks())
             }
         };
-        #[cfg(any(feature = "http", test))]
-        let memory = match self.download {
-            Some(_) => WorkerMemory::per_worker(self.sizing.each() + self.sizing.download_bytes),
-            None => local(),
-        };
-        #[cfg(not(any(feature = "http", test)))]
-        let memory = local();
         memory.decoding(self.sizing.decoder_bytes)
     }
 
@@ -324,11 +315,6 @@ impl<C: PassCodec> Shared<C> {
         };
         WorkerMemory::filing(self.sizing.pass_bytes, self.ahead.slot as u64, read as u64)
             .running(self.sizing.tasks())
-    }
-
-    /// Whether the stream is a fetched object's.
-    pub(super) fn is_fetched(&self) -> bool {
-        !matches!(self.feed, Feed::Pulled { .. })
     }
 
     /// Say the pass has started, once, at the first read, `to` where that ends,
@@ -381,115 +367,6 @@ impl<C: PassCodec> Shared<C> {
         locked(&self.inner)
     }
 
-    /// A fetched feed's read of up to `len` bytes at `offset`, one read at a
-    /// time, handing over where it meets the end.
-    #[cfg(any(feature = "http", test))]
-    pub(super) async fn read_fetched(
-        &self,
-        raw: Arc<dyn ByteRangeSource>,
-        offset: u64,
-        len: usize,
-        strict: bool,
-    ) -> Result<Bytes> {
-        let turn = self.turn.lock().await;
-        if let Some(done) = self.done.get() {
-            drop(turn);
-            return delegated(done, offset, len, strict).await;
-        }
-        let tasks = self.ahead_tasks();
-        self.announce(|| tasks, offset.saturating_add(len as u64));
-        let (out, filled, ended) = self.run_fetched(raw, Job::Read { offset, len }, tasks).await?;
-        let out = out.expect("a read is answered in a buffer");
-        if ended {
-            self.hand_over(&self.lock())?;
-        }
-        drop(turn);
-        answered(out, filled, len, strict)
-    }
-
-    /// `job`, its decode fed bytes fetched through the transport, back on
-    /// the runtime for each fetch and each wait for a task ahead: the
-    /// frontier's out of the download its tasks read, a read behind it
-    /// straight from the transport, the download holding nothing it has
-    /// passed.
-    #[cfg(any(feature = "http", test))]
-    pub(super) async fn run_fetched(
-        &self,
-        raw: Arc<dyn ByteRangeSource>,
-        job: Job,
-        tasks: usize,
-    ) -> Result<(Option<PooledBuffer>, usize, bool)> {
-        let download = Arc::clone(self.download.as_ref().expect("a fetched feed has its download"));
-        let lift = Arc::new(Lift {
-            reads: Reads::Fetched(Arc::clone(&download)),
-            runtime: tokio::runtime::Handle::current(),
-            tasks,
-            seats: Seats { owner: self.holdings.clone(), among: None },
-            landed: Arc::clone(&self.landed),
-        });
-        let mut state: Option<(Option<PooledBuffer>, usize, Leg)> = None;
-        let mut supply: Option<(u64, Bytes)> = None;
-        loop {
-            let (inner, pool) = (Arc::clone(&self.inner), Arc::clone(&self.budget.pool));
-            let given = supply.take();
-            let carried = state.take();
-            let lift = Arc::clone(&lift);
-            let stepped = tokio::task::spawn_blocking(move || {
-                let mut pass = locked(&inner);
-                pass.lift(&lift);
-                let (mut out, mut filled, leg) = match carried {
-                    Some(carried) => carried,
-                    None => {
-                        let out = job.obtain(&pool);
-                        match job.route(&mut *pass)? {
-                            Some(leg) => (out, 0, leg),
-                            None => return Ok(None),
-                        }
-                    }
-                };
-                if let Some((at, bytes)) = given {
-                    pass.supply(leg.route, at, &bytes);
-                }
-                let buffer = job.buffer(&mut out, leg);
-                let served =
-                    pass.serve(leg.route, job.offset(), buffer, &mut filled, &mut |_| ())?;
-                // The last step's thread, which may not be the first's.
-                #[cfg(feature = "introspect")]
-                heard_filled(&mut out, filled, &served);
-                Ok::<_, Error>(Some((out, filled, leg, served)))
-            })
-            .await
-            .map_err(Error::join)??;
-            let Some((out, filled, leg, served)) = stepped else {
-                return Ok((None, 0, false));
-            };
-            match served {
-                Served::Full => match job.onward(leg, &locked(&self.inner))? {
-                    Some(next) => state = Some((out, filled, next)),
-                    None => return Ok((out, filled, false)),
-                },
-                Served::Ended => return Ok((out, filled, matches!(leg.route, Route::Frontier))),
-                Served::Needs(at) => {
-                    let bytes = match leg.route {
-                        Route::Frontier => download.read_frontier(at).await?,
-                        Route::Behind => {
-                            let left = download.stored_size().saturating_sub(at);
-                            let want = INPUT_CHUNK.min(left) as usize;
-                            raw.read_range(at, want).await?
-                        }
-                    };
-                    supply = Some((at, bytes));
-                    state = Some((out, filled, leg));
-                }
-                Served::Parcel => unreachable!("a read's leg stops at no parcel"),
-                Served::Waits => {
-                    self.landed.notified().await;
-                    state = Some((out, filled, leg));
-                }
-            }
-        }
-    }
-
     /// The pass has reached the end, `pass` holding its complete index: the
     /// indexed source over it, its windows still read out of the pass's store,
     /// which every read, partitioning and index answer is from now on, saying
@@ -525,7 +402,11 @@ impl<C: PassCodec> Shared<C> {
                 )?)
             }
             #[cfg(any(feature = "http", test))]
-            Feed::Fetched(raw) => Arc::new(FetchedCompressedSource::with_index(raw, end, index)?),
+            Feed::Fetched(raw) => {
+                Arc::new(FetchedCompressedSource::handed_over(raw, end, index, |codec| {
+                    self.budget.parcels.indexed(&self.ahead.parcels, codec)
+                })?)
+            }
         };
         // Where it said it had started, as every file's has by now.
         if self.started.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
@@ -568,98 +449,6 @@ impl<C: PassCodec> Shared<C> {
 /// `pass`, locked.
 pub(super) fn locked<C: PassCodec>(pass: &Mutex<Pass<C>>) -> std::sync::MutexGuard<'_, Pass<C>> {
     pass.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// A read's buffer filled to `filled` where `served` answers it, which an
-/// instrumented binary hears as a decode on the thread serving it
-/// (`pgdt_core::instrument`'s placement).
-#[cfg(feature = "introspect")]
-fn heard_filled(out: &mut Option<PooledBuffer>, filled: usize, served: &Served) {
-    if matches!(served, Served::Full | Served::Ended)
-        && let Some(out) = out.as_mut()
-    {
-        out.wrote(filled, pgdt_core::internal::Wrote::Decode);
-    }
-}
-
-/// What a run over the pass does: answer a read, or leave the decode behind
-/// the frontier.
-#[derive(Clone, Copy)]
-pub(super) enum Job {
-    Read { offset: u64, len: usize },
-    Leave,
-}
-
-impl Job {
-    /// The buffer a read is answered in.
-    fn obtain(self, pool: &Arc<BufferPool>) -> Option<PooledBuffer> {
-        match self {
-            Job::Read { len, .. } => Some(pool.obtain(len)),
-            Job::Leave => None,
-        }
-    }
-
-    /// The decode the job is routed to first, and how much of it that decode
-    /// serves, or none where there is nothing to do.
-    fn route<C: PassCodec>(self, pass: &mut Pass<C>) -> Result<Option<Leg>> {
-        Ok(match self {
-            Job::Read { offset, len } => {
-                let route = pass.route(offset)?;
-                let until = match route {
-                    Route::Frontier => len,
-                    Route::Behind => {
-                        let behind = pass.stands().saturating_sub(offset);
-                        len.min(usize::try_from(behind).unwrap_or(usize::MAX))
-                    }
-                };
-                Some(Leg { route, until })
-            }
-            Job::Leave => pass.leave().then_some(Leg { route: Route::Behind, until: 0 }),
-        })
-    }
-
-    /// The leg serving the rest of a read once `leg` has filled its part:
-    /// the frontier's, where the decode behind it stopped where it stands,
-    /// refused where it failed there.
-    fn onward<C: PassCodec>(self, leg: Leg, pass: &Pass<C>) -> Result<Option<Leg>> {
-        match self {
-            Job::Read { len, .. } if leg.until < len => {
-                pass.frontier_position()?;
-                Ok(Some(Leg { route: Route::Frontier, until: len }))
-            }
-            _ => Ok(None),
-        }
-    }
-
-    fn offset(self) -> u64 {
-        match self {
-            Job::Read { offset, .. } => offset,
-            Job::Leave => 0,
-        }
-    }
-
-    /// Where the job's plaintext goes: the read's buffer as far as `leg`
-    /// serves it, or nowhere.
-    fn buffer(self, out: &mut Option<PooledBuffer>, leg: Leg) -> &mut [u8] {
-        match (self, out) {
-            (Job::Read { .. }, Some(out)) => &mut out.as_mut()[..leg.until],
-            _ => &mut [],
-        }
-    }
-}
-
-/// The decode serving a read, and how far into the read it serves.
-///
-/// **A read begun behind the frontier and running past it is the decode
-/// behind's to where the frontier stands, and the frontier's from there**, so
-/// each byte past the frontier is decoded once, where the index is built, and
-/// a read meeting the file's end hands over.
-#[derive(Clone, Copy)]
-struct Leg {
-    route: Route,
-    /// The read's bytes this leg fills to: the read's length, or where the
-    /// frontier stands.
-    until: usize,
 }
 
 /// `len` bytes at `offset` from the indexed source, strictly or up to its end.

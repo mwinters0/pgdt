@@ -19,7 +19,7 @@ use crate::partition::Partitioning;
 
 use super::super::holdings::{Holdings, OwnedSource};
 use super::super::local::LocalFileSource;
-use super::super::{BlockingRead, ByteRangeSource, Extent, Recommendation};
+use super::super::{BlockingRead, ByteRangeSource, Extent, ParcelHold, Recommendation};
 
 /// **The file of one entry of a directory archive, its offsets the entry's**:
 /// read from its first byte, never through the place the archive's map lays it
@@ -75,6 +75,17 @@ impl ByteRangeSource for EntryFileSource {
         len: usize,
     ) -> Pin<Box<dyn Future<Output = Result<Bytes>> + Send + '_>> {
         self.file.read_at_most(offset, len)
+    }
+
+    /// None: no archive is fetched, so its reader reads on its own thread.
+    fn read_holding<'a>(
+        &'a self,
+        _offset: u64,
+        _len: usize,
+        _strict: bool,
+        _hold: &'a ParcelHold,
+    ) -> Option<Pin<Box<dyn Future<Output = Result<Bytes>> + Send + 'a>>> {
+        None
     }
 
     fn blocking_read(&self) -> Option<Arc<dyn BlockingRead>> {

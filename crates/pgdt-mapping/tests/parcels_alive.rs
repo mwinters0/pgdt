@@ -28,7 +28,8 @@ use pgdt_fixtures::{WideRows, WideStored, wide_archive};
 use pgdt_io::internal::{most_parcels_alive, parcels_decoded, zstd_indexed_in_memory};
 use pgdt_io::{
     Allowance, Arrangement, ArrangementRequest, ByteRangeSource, CompressedFileSource,
-    CompressionIndex, Extent, LocalFileSource, Origin, OwnedSource, Partitioning,
+    CompressionIndex, Extent, FetchedCompressedSource, LocalFileSource, Origin, OwnedSource,
+    Partitioning,
 };
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
@@ -292,8 +293,8 @@ async fn last_lines_longer_than_a_parcel_wait_for_no_one_for_good() {
     }
 }
 
-/// A source declining the read on a reader's own thread, as a fetched one does,
-/// and all else its inner's, counting the places it is told.
+/// A source declining the read on a reader's own thread and holding no parcel in
+/// its other, all else its inner's, counting the places it is told.
 struct Declining(Arc<dyn ByteRangeSource>, AtomicUsize);
 
 impl ByteRangeSource for Declining {
@@ -320,11 +321,12 @@ impl ByteRangeSource for Declining {
 /// block above has, and holds the parcels it is billed: its pieces read by chunks
 /// from their start, so each holds the parcel it is in from one to the next
 /// (`docs/design/decisions.md`, "D343"). Held by none between two, the fold's
-/// place has it dropped as one nobody wants.
+/// place has it dropped as one nobody wants. A fetched file's are held in the read
+/// made on the runtime (`ByteRangeSource::read_holding`).
 ///
-/// **Over a source declining the read on a reader's thread nothing is held, so no
-/// place is told**, and a parcel is dropped by its use: how many are decoded again is
-/// then the threads' scheduling, and is not held to a count (`KD270`).
+/// **Over a source that holds none nothing is told either**, and a parcel is
+/// dropped by its use: how many are decoded again is then the threads' scheduling,
+/// and is not held to a count.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_run_s_piece_decodes_the_parcel_it_is_in_once() {
     let _census = CENSUS.lock().await;
@@ -344,16 +346,37 @@ async fn a_run_s_piece_decodes_the_parcel_it_is_in_once() {
     let (parcel, chunk) = (index.largest_parcel(), 16 << 10);
     assert!(pallets > 8 && parcels > 14 * pallets, "{parcels} parcels in {pallets} pallets");
     assert!(parcel > 7 * chunk as u64, "a parcel of {parcel} bytes is several chunks");
-    for (jobs, declining) in [(2, false), (4, false), (6, false), (2, true), (4, true)] {
-        let source = CompressedFileSource::with_index(&path, index.clone()).unwrap();
-        let mut source = OwnedSource::built(Arc::new(source));
+    enum Reads {
+        Here,
+        Fetched,
+        Declining,
+    }
+    let legs = [2, 4, 6].map(|jobs| [(jobs, Reads::Here), (jobs, Reads::Fetched)]);
+    for (jobs, reads) in legs.into_iter().flatten().chain([2, 4].map(|n| (n, Reads::Declining))) {
+        let mut source = if matches!(reads, Reads::Fetched) {
+            let stored = OwnedSource::from(LocalFileSource::open(&path).unwrap());
+            let fetched =
+                FetchedCompressedSource::with_index(&stored, file.len() as u64, index.clone());
+            let fetched = OwnedSource::built(Arc::new(fetched.unwrap()));
+            assert!(fetched.blocking_read().is_none(), "it reads on the runtime");
+            fetched
+        } else {
+            let here = CompressedFileSource::with_index(&path, index.clone()).unwrap();
+            OwnedSource::built(Arc::new(here))
+        };
         let mut told = None;
+        let declining = matches!(reads, Reads::Declining);
         if declining {
             let (outer, wrapped) = source.wrapped(|inner| Declining(inner, AtomicUsize::new(0)));
             (told, source) = (Some(outer), wrapped);
         }
         let opened = CacheMode::DISABLED.open_source(source.clone()).await.unwrap();
-        let at = format!("{jobs} readers, declining {declining}");
+        let how = match reads {
+            Reads::Here => "here",
+            Reads::Fetched => "fetched",
+            Reads::Declining => "declining",
+        };
+        let at = format!("{jobs} readers, {how}");
         let index = read_in_pieces(opened, (jobs, chunk), &StatisticsRequest::METADATA, &at).await;
         let read: Vec<u64> = index.blocks().map(|block| block.record.row_count).collect();
         assert_eq!(read, [rows], "{at}");

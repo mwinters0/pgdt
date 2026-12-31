@@ -240,12 +240,12 @@ a smaller run after a wide stream's short of slots. Code: `Holdings::decoding`, 
 ### D343 A piece read by chunks holds the parcel it is in from one to the next, by a read its reader asks for
 An uncompressed custom entry in a file compressed whole is read in chunks copied out of a parcel no view keeps, so its
 advice is `PartitionRead::Holding`, and an `INSERT` run's piece reads by chunks over any source. Its `ReaderThread` has
-the file's read keep that parcel, the one it is billed, let go before another is claimed and where its chunk is dropped
-to wait or park (D5, D162), no framed byte asked for past the chunk's or a block head's. No other's does, nor the
-leader's on a run's piece. Why: unheld it is one gone by, dropped and decoded again (D342). Rejected: the last framed
-read's view kept, each read claiming still; `BlockingRead::holding` a default, a wrapper holding none in silence; an
-entry telling no place; a run read a parcel at a time, every row drawn for (D191). Where a source declines a reader's
-own read (D280) none is held and a run's fold tells no place. Code: `ParcelHold`, `ReaderThread::let_go`,
+the file's read keep that parcel, let go before another is claimed and where its chunk is dropped to wait or park (D5,
+D162), no framed byte asked for past the chunk's or a block head's. No other's does, nor the leader's on a run's piece.
+Why: unheld it is one gone by, dropped and decoded again (D342). Rejected: the last framed read's view kept, each read
+claiming still; `BlockingRead::holding` a default, a wrapper holding none in silence; an entry telling no place; a run
+read a parcel at a time, every row drawn for (D191). A fetched file holds it in its read on the runtime
+(`read_holding`); a source without, none, its fold telling no place. Code: `ParcelHold`, `ReaderThread::let_go`,
 `Pieces::tells`. Evidence: `tests/parcels_alive.rs`, `a_reader_waiting_or_parked_holds_no_parcel`.
 
 ### D342 A fold tells its source how far it has come, and a compressed one keeps the parcels still wanted
@@ -292,14 +292,14 @@ budget affords (`measure.py --slot-recipe`); capping plain mapping readers at th
 Evidence: `reserve`, `parallel-peak-rss`, `local/tests.rs`.
 
 ### D344 A first pass is billed once, its parcels ahead with it, and each worker beside it a parcel and a read
-A mapping pass runs one first pass at a time, so its bill (`WorkerMemory`) is that pass once: two decodes, scratch, and,
-past one worker, the parcels ahead (`PARCELS_AHEAD`) and a read's buffer, past two a line (D340); and each worker beside
-it a parcel and the buffer a read crossing out of one is joined in. Gzip's tasks are billed apart (`TasksAhead`), one
-for each worker but the pass's and, filing ahead, one reader: a thread that scans leaves held what its task decoded. By
-its `RowWork`, a run neither gathering nor checking its rows files nothing ahead, and an archive's replay runs a pass a
-reader. The carve, the advice and `runs_ahead` are one formula. A park lends no parcel ahead and no task. Rejected: a
-pass a worker; one reader billed until several are seated, a back-fill reading in that budget (`KD267`); a thread billed
-the dearer of a task and a parcel. Left: a fetched pass's (`KD235`). Code: `worker_memory.rs`, `EntryCharge::memory`.
+A mapping pass runs one first pass at a time, its bill (`WorkerMemory`) that pass once: two decodes, scratch, and, past
+one worker, the parcels ahead (`PARCELS_AHEAD`) and a read's buffer, past two a line (D340); and each worker beside it a
+parcel and the buffer a read crossing out of one is joined in. Gzip's tasks are billed apart (`TasksAhead`), one for
+each worker but the pass's and, filing ahead, one reader: a thread that scans leaves held what its task decoded. By its
+`RowWork`, a run neither gathering nor checking its rows files nothing ahead, and an archive's replay runs a pass a
+reader. A fetched one's decodes hold its download's pieces. Carve, advice and `runs_ahead` are one formula. A park lends
+no parcel ahead and no task. Rejected: a pass a worker; one reader billed until several are seated, a back-fill reading
+in it (`KD267`); a thread billed the dearer of a task and a parcel. Code: `worker_memory.rs`, `EntryCharge::memory`.
 Evidence: `one_pass_is_billed_once_whatever_the_count`, `tests/ahead.rs`.
 
 ### D5 A wait is a permission the read loop grants
@@ -307,8 +307,8 @@ Evidence: `one_pass_is_billed_once_whatever_the_count`, `tests/ahead.rs`.
 around a `COPY` region and an `INSERT` run), restoring it on exit, and each top-level loop announces `NeverWait`
 (`announce_read_loop`), a dropped region's included: each leader worker holds one read, so a blocked one waits on a
 sibling that finishes. A loop retaining into a batch holds the buffers it would wait on, and the parcel pool never waits
-whatever the loop said, nor does an indexed fetched source's read, its buffer taken on the runtime's own task
-(`obtain_now`). Rejected: gating on `Parallelism`.
+whatever the loop said, nor does a fetched compressed source's read, indexed or its pass's, its buffer taken on the
+runtime's own task (`obtain_now`). Rejected: gating on `Parallelism`.
 
 ### D6 `ByteRangeSource` mirrors `object_store` and is dyn-compatible
 `read_range`/`extent`, and `Identity`'s `modified` (D330), mirror `object_store`'s `get_range`/`head`, so a remote

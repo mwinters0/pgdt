@@ -783,17 +783,17 @@ at all, fetch the file once and parse the local copy.
 
 **A gzip dump over HTTP is read by its first pass**, as a local one is,
 fetching the object once from start to end; with no footer to walk, nothing
-is paid before the first row. Its scan is one reader and so, by default, is
-its decompression: state `--jobs` and that many workers decompress ahead of
-the scan, all from the same one download. **A BGZF file over HTTP is read by a
+is paid before the first row. By default one worker decompresses it and scans
+it: state `--jobs` and that many share the work as they do a local file's, all
+from the same one download. **A BGZF file over HTTP is read by a
 first pass too, not walked**: the walk reads every part of the file, and the
 scan would then fetch it all a second time. Its first pass takes its pallets
 from its members' headers, so under a stated `--jobs` it decompresses in
 parallel as well. Either way, keep the cache the run writes, and later runs
 fetch only the pallets they read.
 
-**A zstd or lz4 dump over HTTP is read by its first pass** too, one download,
-one reader. A seekable zstd file is passed rather than read from its table,
+**A zstd or lz4 dump over HTTP is read by its first pass** too, one download, and
+by one worker unless `--jobs` states more. A seekable zstd file is passed rather than read from its table,
 for the reason a BGZF file is; where its table lists checksums, the run fetches
 the table first, two small requests, and holds each frame to its checksum as
 the pass ends it. A table that does not hold is said at `WARN` (`zstd seek
@@ -811,7 +811,9 @@ exactly as an interrupted local `parse` does.
 **This is correctness, not speed.** A remote read uses one reader by default
 and the same 1 MiB requests a local read uses, both of which were chosen
 against local devices; a compressed one fetches each block's or parcel's
-compressed extent whole. Nothing here is tuned for a network yet.
+compressed extent whole. Nothing here is tuned for a network yet, and no more than
+one download runs at a time over a zstd or lz4 dump's first pass, so more workers
+finish it sooner only where one falls behind the network.
 
 ### `--strict-identity`: when a moved file should stop the run
 
@@ -1418,7 +1420,8 @@ times, as nearly every table's are; a short file of rows more repetitive than th
 faster under a stated `--jobs`. A first
 pass that only maps takes no more than one worker for each physical core over gzip
 (above, "gzip files: the first pass builds the index"), and one over zstd or lz4 (above,
-"zstd and lz4 files"). A compressed dump read over HTTP takes one worker. **How many of those workers actually read is then bounded by
+"zstd and lz4 files"). A compressed dump read over HTTP takes one worker unless you state
+more. **How many of those workers actually read is then bounded by
 `--memory`**: one reader of an ordinary 24 MiB-block file wants about
 106 MiB once the pool's four slots are counted, so a read-buffer budget of
 64 MiB delivers one worker whatever `--jobs` says, reading through the
@@ -1760,7 +1763,7 @@ other reads and the allocator hold: by `query` before it reads a byte where the 
 records it, and by any pass as it meets it. Two
 things can still cut the count. The file can: one compressed in one piece has one
 reader, and a gzip, lz4 or zstd dump with no complete index is scanned by one
-reader through its first pass where nothing is gathered or checked, or over HTTP
+reader through its first pass where nothing is gathered or checked
 (above, "gzip files: the first pass builds the index" and "zstd and lz4 files").
 And the budget can: one too small for the readers asked for buys fewer of them;
 a compressed dump whose largest block it cannot hold is read through the

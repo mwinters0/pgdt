@@ -188,10 +188,10 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
   not hold among them, and else the source; a table short only of readers its stream has pieces for, and nothing said, a
   `ceiling=` among it, of an entry of few pieces or a table passed by; and the run's bill at the count typed, no bytes with
   none. The manual with it ("D64", [notes](roadmap-P51.10.6-the-run-s-line-notes.md)).
-- [ ] **51.11** A fetched compressed dump shared under a stated count, its pass billed once (`KD235`); and an `INSERT`
-  run's piece over one holding the parcel it is in from one chunk to the next, or why it is left to decode and download
-  some again said (`KD270`). What such a run says of tables left as its pass ends is 51.10.5's rule, and of its
-  source 51.10.6's. The decodes begun behind the frontier are counted by hand as 51.10.2's are, unless `M478` has landed.
+- [x] **51.11** A fetched compressed dump shared under a stated count, its pass billed once with its download; and an
+  `INSERT` run's piece over one holding the parcel it is in from one chunk to the next. What such a run says of tables
+  left as its pass ends is 51.10.5's rule, and of its source 51.10.6's; the decodes begun behind the frontier were counted
+  by hand ("D295", "D343", "D344", [notes](roadmap-P51.11-fetched-notes.md)).
 - [ ] **51.12** `first-parse-readers` re-taken, one build: the archive's trigger read.
 - [ ] **51.13** The phase's sitting, and its reading; `measurements.md`'s prose of a first pass's bill and heaptrack's
   account of it with the tables they stand under ([what is stale](history/2026-12-30.md), "`measurements.md`'s prose").

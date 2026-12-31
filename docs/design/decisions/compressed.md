@@ -376,11 +376,11 @@ several readers, D291's open serving it. Code: `pgdt_zstd_seek::Forward::check_a
 Evidence: `a_remote_seekable_zstd_file_s_pass_is_held_to_the_checksums_its_table_lists`.
 
 ### D295 A first pass decodes ahead of its readers where their rows are gathered or checked, and inside its reader's read elsewhere
-Where rows are gathered or checked (`Holdings::scanning`), the pass has a thread, the budget its bill (D344), the
-frontier decodes on the kept thread (D126) or in a read there first, parcel by parcel into the parcel cache (D332), at
-most three unread. Why: there a thread shortens the wall of every codec read. Rejected: one elsewhere, winning no cell
-of `first-pass-thread`; one or two unread, slower in a cell; a depth the allowance picks, moving where statistics are
-lost (D85); its own queue; speculating as gzip (D125), failing at a reused table; a read across parcels in a chunk slot,
+Where rows are gathered or checked, the pass has a thread, the budget its bill (D344), the frontier decodes on the kept
+thread (D126) or a read there first, parcel by parcel into the parcel cache (D332), at most three unread; a fetched
+one's as a task its reads await. Why: a thread there shortens every codec's wall. Rejected: one elsewhere, winning no
+cell; fewer unread, slower in a cell; a depth off the allowance, moving where statistics are lost (D85); its own queue;
+a thread held on the network; speculating as gzip (D125), failing at a reused table; a read across parcels pooled,
 waiting on itself (D5). Accepted, against "A default runs as fast as the allocation permits": a default gzip parse in a
 gibibyte seats two workers, one ahead three, in two fifths less wall. Reopens: elsewhere, a cheaper zstd decode (D286)
 or dearer scan; the depth, P22 changing who is carved first. Code: `first_pass/ahead.rs`. Evidence: `first-pass-thread`,

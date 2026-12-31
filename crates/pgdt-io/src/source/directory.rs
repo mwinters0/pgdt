@@ -152,6 +152,17 @@ impl ByteRangeSource for DirectorySource {
         }
     }
 
+    /// None: no archive is fetched, so its reader reads on its own thread.
+    fn read_holding<'a>(
+        &'a self,
+        _offset: u64,
+        _len: usize,
+        _strict: bool,
+        _hold: &'a ParcelHold,
+    ) -> Option<Pin<Box<dyn Future<Output = Result<Bytes>> + Send + 'a>>> {
+        None
+    }
+
     fn blocking_read(&self) -> Option<Arc<dyn BlockingRead>> {
         match &self.decoded {
             Some(held) => Some(Arc::clone(held) as _),

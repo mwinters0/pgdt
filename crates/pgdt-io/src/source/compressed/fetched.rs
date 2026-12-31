@@ -17,10 +17,10 @@ use crate::parallelism::{RowWork, WorkerMemory};
 use crate::partition::Partitioning;
 use crate::source::holdings::{Holdings, Sealed};
 use crate::source::pool::PooledBuffer;
-use crate::source::{BuiltOver, ByteRangeSource, Extent, OwnedSource, Recommendation};
+use crate::source::{BuiltOver, ByteRangeSource, Extent, OwnedSource, ParcelHold, Recommendation};
 
 use super::charge::{StreamCharge, StreamCost};
-use super::parcels::{Claim, DecodedParcel, InHand, ParcelCache};
+use super::parcels::{Claim, DecodedParcel, HeldParcel, InHand, ParcelCache, ParcelKey};
 use super::{Codec, CompressionIndex, LivePallet, Parcels, codec_over, piece_of, short_read};
 use crate::source::positioned::Positioned;
 
@@ -126,7 +126,20 @@ impl FetchedCompressedSource {
         stored_size: u64,
         index: CompressionIndex,
     ) -> Result<Self> {
+        Self::handed_over(source, stored_size, index, |_| ())
+    }
+
+    /// [`Self::with_index`], `built` told of the codec made of the index before the
+    /// dump holds it: what a first pass filed is that codec's by the time a source
+    /// reads by it.
+    pub(super) fn handed_over(
+        source: &OwnedSource,
+        stored_size: u64,
+        index: CompressionIndex,
+        built: impl FnOnce(&Arc<dyn Codec>),
+    ) -> Result<Self> {
         let codec = codec_over(index, stored_size)?;
+        built(&codec);
         Ok(Self::assembled(Arc::clone(source.source()), codec, source.holdings()))
     }
 
@@ -178,6 +191,24 @@ impl FetchedCompressedSource {
         Ok(Window::new(extent.start, self.codec.compressed_size(), bytes))
     }
 
+    /// Parcel `index`, from the reader's own `hold` where it keeps one, and
+    /// otherwise claimed, once whatever it held is let go.
+    async fn parcel(
+        &self,
+        index: usize,
+        cache: &Arc<ParcelCache>,
+        hold: Option<&ParcelHold>,
+    ) -> Result<Arc<DecodedParcel>> {
+        let Some(hold) = hold else { return self.claimed(index, cache).await };
+        let key = ParcelKey { stream: (&self.codec).into(), parcel: index };
+        if let Some(parcel) = HeldParcel::in_hold(hold, &key) {
+            return Ok(parcel);
+        }
+        let parcel = self.claimed(index, cache).await?;
+        hold.keep(HeldParcel { key, parcel: Arc::clone(&parcel) });
+        Ok(parcel)
+    }
+
     /// Parcel `index`, from the retention list, from another reader's fetch
     /// and decode of it, or fetched and decoded into a slot of the parcel pool
     /// ([`ParcelCache::claim`]): a pallet of one parcel decoded whole out of
@@ -196,7 +227,7 @@ impl FetchedCompressedSource {
     /// (`Standing`'s trim to the readers less those in hand). No test cancels a
     /// read mid-decode. **(c) unowned**; promoted by a front end that cancels and
     /// re-issues reads of a fetched file, or a reading over its bill.
-    async fn parcel(&self, index: usize, cache: &Arc<ParcelCache>) -> Result<Arc<DecodedParcel>> {
+    async fn claimed(&self, index: usize, cache: &Arc<ParcelCache>) -> Result<Arc<DecodedParcel>> {
         let decoding = loop {
             match cache.claim(&self.codec, index) {
                 Claim::Hit(parcel) => return Ok(parcel),
@@ -305,6 +336,7 @@ impl FetchedCompressedSource {
         offset: u64,
         len: usize,
         cache: &Arc<ParcelCache>,
+        hold: Option<&ParcelHold>,
     ) -> Result<Bytes> {
         let end = offset.checked_add(len as u64).ok_or_else(short_read)?;
         let parcels = self.codec.parcels();
@@ -316,14 +348,14 @@ impl FetchedCompressedSource {
             |index| parcels.plaintext(index).map(|parcel| parcel.start).ok_or_else(short_read);
         if covering.len() == 1 {
             let index = covering.start;
-            let parcel = self.parcel(index, cache).await?;
+            let parcel = self.parcel(index, cache, hold).await?;
             // `within` answers the parcel *covering* the start.
             return parcel.slice(base(index)?, offset, len);
         }
         let mut out = self.charge.budget.pool.obtain_now(len);
         let mut covered = 0usize;
         for index in covering {
-            let parcel = self.parcel(index, cache).await?;
+            let parcel = self.parcel(index, cache, hold).await?;
             covered += parcel.copy_piece(base(index)?, offset, end, out.as_mut());
         }
         if covered != len {
@@ -479,6 +511,38 @@ impl FetchedCompressedSource {
         let extent = self.codec.parcels().compressed(index).ok_or_else(short_read)?;
         let from = standing.unwrap_or(extent.start).min(extent.end);
         self.window(from..extent.end).await
+    }
+
+    /// A read by the arm the budget picks, its reader's parcel held in `hold`
+    /// where it keeps one.
+    async fn read(&self, offset: u64, len: usize, hold: Option<&ParcelHold>) -> Result<Bytes> {
+        // A zero-length read covers no parcels, so it is answered here
+        // rather than left to look like a read past the end.
+        if len == 0 {
+            return Ok(Bytes::new());
+        }
+        match self.charge.parcel_path().cloned() {
+            Some(cache) => {
+                // This arm holds a parcel's plaintext beside the window it
+                // decodes from, so a pallet the piecewise arm left behind
+                // would be one window more than `decode_bytes` counts —
+                // and another run's larger budget is what reaches here with
+                // one retained (`docs/design/decisions.md`, "D15"). It is
+                // left on the way out, its bytes having gone out before
+                // their check; the local arm leaves its live
+                // handle seated in the same case ([`LivePallet`]), holding
+                // no window beside it, for the run's end to complete.
+                self.leave(self.take_held()).await?;
+                self.read_by_parcels(offset, len, &cache, hold).await
+            }
+            None => {
+                // The budget now affords no parcel, so neither does its reader's.
+                if let Some(hold) = hold {
+                    hold.let_go();
+                }
+                self.read_in_pieces(offset, len).await
+            }
+        }
     }
 
     /// The retained pallet, taken out of its slot.
@@ -677,29 +741,20 @@ impl ByteRangeSource for FetchedCompressedSource {
         offset: u64,
         len: usize,
     ) -> Pin<Box<dyn Future<Output = Result<Bytes>> + Send + '_>> {
-        Box::pin(async move {
-            // A zero-length read covers no parcels, so it is answered here
-            // rather than left to look like a read past the end.
-            if len == 0 {
-                return Ok(Bytes::new());
-            }
-            match self.charge.parcel_path().cloned() {
-                Some(cache) => {
-                    // This arm holds a parcel's plaintext beside the window it
-                    // decodes from, so a pallet the piecewise arm left behind
-                    // would be one window more than `decode_bytes` counts —
-                    // and another run's larger budget is what reaches here with
-                    // one retained (`docs/design/decisions.md`, "D15"). It is
-                    // left on the way out, its bytes having gone out before
-                    // their check; the local arm leaves its live
-                    // handle seated in the same case ([`LivePallet`]), holding
-                    // no window beside it, for the run's end to complete.
-                    self.leave(self.take_held()).await?;
-                    self.read_by_parcels(offset, len, &cache).await
-                }
-                None => self.read_in_pieces(offset, len).await,
-            }
-        })
+        Box::pin(self.read(offset, len, None))
+    }
+
+    /// Within the plaintext the index states, where it is not `strict`.
+    fn read_holding<'a>(
+        &'a self,
+        offset: u64,
+        len: usize,
+        strict: bool,
+        hold: &'a ParcelHold,
+    ) -> Option<Pin<Box<dyn Future<Output = Result<Bytes>> + Send + 'a>>> {
+        let left = self.codec.plaintext_size().saturating_sub(offset);
+        let len = if strict { len } else { (len as u64).min(left) as usize };
+        Some(Box::pin(self.read(offset, len, Some(hold))))
     }
 
     /// The plaintext length, from the index — no decode, no fetch, and

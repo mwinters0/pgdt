@@ -711,13 +711,6 @@ than reading as a phase nobody has sliced.
   producer concatenating seekable files. Detail:
   `crates/pgdt-io/src/source/compressed/zstd/seekable.rs`.
 
-- **KD235** — a fetched zstd or lz4 dump's first pass bills every worker a stated
-  `--jobs` names a whole pass and its download's pieces, where one serial pass
-  runs, so each worker past the first is an over-bill and a `long` frame's pass
-  admits fewer readers than an allowance affords. **(b) owned by P51**, slice
-  51.11. Detail:
-  `crates/pgdt-io/src/source/compressed/first_pass/shared.rs`.
-
 - **KD237** — dropping a `pgdt-xz-seek` range read waits out the block each
   worker is in, its whole decode being one decoder call and the cancel flag
   polled only between calls. **(c) unowned**; promoted by a caller whose drop
@@ -838,12 +831,6 @@ than reading as a phase nobody has sliced.
   meanwhile and the ledger's room is less than a decode. **(c) unowned**;
   promoted by a reading that meets it, or a change to whom a line alone past the
   room waits on ("D163"). Detail: `crates/pgdt-mapping/src/interior/run.rs`.
-
-- **KD270** — an `INSERT` run over a fetched compressed dump, read in pieces under
-  an index and a stated `--jobs` above one, decodes some parcels more than once,
-  each time downloading the parcel again and, in a pallet of several, those before
-  it: its pieces hold no parcel between two chunks. **(b) owned by P51**, slice
-  51.11. Detail: `crates/pgdt-mapping/src/interior/run.rs`.
 
 - **KD271** — a gzip dump's first pass that has decoded ahead on another worker and
   is dropped before the file's end is never freed, with the file's descriptor and

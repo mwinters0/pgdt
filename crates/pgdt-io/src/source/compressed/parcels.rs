@@ -15,9 +15,9 @@ use pgdt_core::Result;
 
 use crate::parallelism::PARCELS_AHEAD;
 use crate::partition::AtHand;
-use crate::source::WaitPolicy;
 use crate::source::pool::{BufferPool, POOL_DEPTH, PooledBuffer};
 use crate::source::runs::Seats;
+use crate::source::{ParcelHold, WaitPolicy};
 
 use super::{Codec, piece_of, short_read};
 
@@ -154,6 +154,19 @@ pub(super) struct ParcelKey {
 impl ParcelKey {
     pub(super) fn is(&self, other: &ParcelKey) -> bool {
         self.parcel == other.parcel && self.stream.is(&other.stream)
+    }
+}
+
+/// What a compressed source's read keeps in its reader's [`ParcelHold`].
+pub(super) struct HeldParcel {
+    pub(super) key: ParcelKey,
+    pub(super) parcel: Arc<DecodedParcel>,
+}
+
+impl HeldParcel {
+    /// The parcel `key` names where `hold` holds it; another is let go of.
+    pub(super) fn in_hold(hold: &ParcelHold, key: &ParcelKey) -> Option<Arc<DecodedParcel>> {
+        hold.take_up(|held: &Self| held.key.is(key)).map(|held| Arc::clone(&held.parcel))
     }
 }
 

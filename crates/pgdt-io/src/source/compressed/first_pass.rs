@@ -11,7 +11,9 @@
 //! (`windows.rs`) serving both the windows it placed, from the store's file
 //! (`window/store.rs`), and a resumed index's, and the kept thread a local
 //! file's async reads run on; what they all share, and a read's way through it,
-//! is `shared.rs`'s. Which decode serves a read is the pass's (`pass.rs`); where a checkpoint lies, what it carries and what runs ahead
+//! is `shared.rs`'s, a fetched one's `fetching.rs`'s, and a stretch of decoding
+//! either feeds `stretch.rs`'s. Which decode serves a read is the pass's
+//! (`pass.rs`); where a checkpoint lies, what it carries and what runs ahead
 //! of the frontier are the codec's adapter's (`codec.rs`).
 //!
 //! **One forward pass, then the indexed source.** The extent is open until the
@@ -61,11 +63,14 @@ mod ahead;
 pub(super) mod codec;
 #[cfg(any(feature = "http", test))]
 mod download;
+#[cfg(any(feature = "http", test))]
+mod fetching;
 mod filing;
 mod named;
 pub(super) mod pass;
 mod shared;
 mod sizing;
+mod stretch;
 mod windows;
 
 use self::codec::PassCodec;
@@ -76,8 +81,9 @@ pub(crate) use self::filing::parcel_slot;
 pub(crate) use self::named::Named;
 use self::pass::Pass;
 pub(crate) use self::shared::{Feed, Started};
-use self::shared::{Job, Shared, delegated, locked};
+use self::shared::{Shared, delegated, locked};
 pub(crate) use self::sizing::Sizing;
+use self::stretch::{Doing, Job};
 pub(crate) use self::windows::PassWindows;
 
 /// A compressed file read by its first pass ([`open`](crate::open)'s source
@@ -131,11 +137,12 @@ impl<C: PassCodec> FirstPass<C> {
         started: Started,
     ) -> FirstPass<C> {
         #[cfg(any(feature = "http", test))]
-        let download = match &feed {
-            Feed::Pulled { .. } => None,
+        let (download, sizing) = match &feed {
+            Feed::Pulled { .. } => (None, sizing),
             Feed::Fetched(raw) => {
                 let stored_size = end.expect("a fetched object's length is its probe's");
-                Some(Arc::new(Download::new(Arc::clone(raw.source()), sizing.piece, stored_size)))
+                let download = Download::new(Arc::clone(raw.source()), sizing.piece, stored_size);
+                (Some(Arc::new(download)), sizing.fetching())
             }
         };
         let holdings = feed.owner();
@@ -145,6 +152,11 @@ impl<C: PassCodec> FirstPass<C> {
             let indexing = Arc::clone(&inner);
             holdings.dump().file_pass(move || locked(&indexing).compression_index());
         }
+        let starts = match &feed {
+            Feed::Pulled { .. } => Shared::start_kept,
+            #[cfg(any(feature = "http", test))]
+            Feed::Fetched(_) => Shared::start_fetching,
+        };
         let shared = Shared {
             feed,
             named,
@@ -163,6 +175,7 @@ impl<C: PassCodec> FirstPass<C> {
             download,
             landed: Arc::new(Notify::new()),
             ahead,
+            starts,
             kept: Kept::new(C::KEPT),
             #[cfg(test)]
             served_on: Mutex::default(),
@@ -186,9 +199,7 @@ impl<C: PassCodec> FirstPass<C> {
                     .await?
             }
             #[cfg(any(feature = "http", test))]
-            Feed::Fetched(raw) => {
-                self.read_fetched(Arc::clone(raw.source()), offset, len, strict).await
-            }
+            Feed::Fetched(raw) => self.shared.read_fetched(raw.source(), offset, len, strict).await,
         }
     }
 
@@ -210,16 +221,13 @@ impl<C: PassCodec> FirstPass<C> {
                 self.kept
                     .run(move || {
                         let mut pass = shared.lock();
-                        shared.pull(&mut pass, &stream, Job::Leave, None, 0, Some(&runtime))
+                        pass.lift(&shared.lift(0, None, &runtime));
+                        shared.pull(&mut pass, &stream, &mut Doing::of(Job::Leave, None))
                     })
                     .await?
-                    .map(|_| ())
             }
             #[cfg(any(feature = "http", test))]
-            Feed::Fetched(raw) => {
-                let _turn = self.turn.lock().await;
-                self.run_fetched(Arc::clone(raw.source()), Job::Leave, 0).await.map(|_| ())
-            }
+            Feed::Fetched(raw) => self.leave_fetched(raw.source()).await,
         }
     }
 }
@@ -297,6 +305,30 @@ impl<C: PassCodec> ByteRangeSource for FirstPass<C> {
             }
             self.read_up_to(offset, len, false).await
         })
+    }
+
+    /// The indexed source's, once a fetched file's pass has handed over to it: a
+    /// parcel the pass filed is kept while unread, and then until the fold is past
+    /// it, nothing being held for it.
+    #[cfg(any(feature = "http", test))]
+    fn read_holding<'a>(
+        &'a self,
+        offset: u64,
+        len: usize,
+        strict: bool,
+        hold: &'a ParcelHold,
+    ) -> Option<Pin<Box<dyn Future<Output = Result<Bytes>> + Send + 'a>>> {
+        match &self.feed {
+            Feed::Pulled { .. } => None,
+            Feed::Fetched(_) => {
+                let done = self.done.get();
+                let held = done.and_then(|done| done.read_holding(offset, len, strict, hold));
+                Some(held.unwrap_or_else(|| match strict {
+                    true => self.read_range(offset, len),
+                    false => self.read_at_most(offset, len),
+                }))
+            }
+        }
     }
 
     /// **A local file's from the first read**, the frontier's job on the
@@ -396,8 +428,9 @@ impl<C: PassCodec> ByteRangeSource for FirstPass<C> {
     /// Of one whose rows are only passed, those cores as a count, no more of them
     /// than the physical cores its affinity allows, capped at the file's
     /// count of reaches: every worker past the frontier runs one ahead of it.
-    /// A fetched one, one, as the fetched source answers: its tasks run only
-    /// under a stated count, each reading the one download its frontier reads.
+    /// A fetched one, one, as the fetched source answers: its tasks run, and its
+    /// decode goes ahead of its readers, only under a stated count, all of them
+    /// reading the one download its frontier reads.
     /// The indexed source's, once the pass has handed over to it.
     fn default_workers(&self, work: RowWork) -> Recommendation {
         if let Some(done) = self.done.get() {

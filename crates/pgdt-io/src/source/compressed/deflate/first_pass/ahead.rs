@@ -141,8 +141,8 @@ impl Reaches {
         2 * (tasks as u64 + 1)
     }
 
-    /// What a fetched pass's download holds a worker: two pieces of a reach
-    /// each ([`Reaches::download_pieces`]).
+    /// What a fetched pass's download holds beside the frontier, and again beside
+    /// each task: two pieces of a reach each ([`Reaches::download_pieces`]).
     #[cfg(any(feature = "http", test))]
     pub(super) const fn download_bytes(self) -> u64 {
         2 * self.bytes.get()

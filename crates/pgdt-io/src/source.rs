@@ -187,6 +187,26 @@ pub trait ByteRangeSource: Send + Sync {
             if len == 0 { Ok(Bytes::new()) } else { self.read_range(offset, len).await }
         })
     }
+    /// **The read [`read_range`](Self::read_range) makes where `strict`, and
+    /// [`read_at_most`](Self::read_at_most) elsewhere, holding in `hold` the decoded
+    /// parcel it is in from one read to the next**, as [`BlockingRead::holding`]'s
+    /// does: a source's that keeps parcels and declines
+    /// [`blocking_read`](Self::blocking_read), a fetched compressed one.
+    ///
+    /// **The default holds nothing and says so**, `None`, so what asks is told of
+    /// a source reading through another that forgets this one: its reader reads as
+    /// any other, and its fold tells no place to drop parcels by
+    /// (`docs/design/decisions.md`, "D343").
+    fn read_holding<'a>(
+        &'a self,
+        _offset: u64,
+        _len: usize,
+        _strict: bool,
+        _hold: &'a ParcelHold,
+    ) -> Option<Pin<Box<dyn Future<Output = Result<Bytes>> + Send + 'a>>> {
+        None
+    }
+
     /// **This source's read made on the thread that calls it**, or `None`
     /// where it declines one — for a reader whose jobs run on one blocking
     /// thread of its own, which reads a chunk there and scans it there rather

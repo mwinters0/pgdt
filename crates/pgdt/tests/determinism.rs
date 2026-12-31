@@ -82,6 +82,7 @@ use pgdt_model::PostgresInvalidValues;
 use tokio_util::sync::CancellationToken;
 
 mod common;
+use common::oracle::Oracle;
 use common::{
     all_fixtures, lz4_frame, per_fixture_sync, refused_field, run, stderr_of, zstd_frame,
     zstd_seekable,
@@ -733,6 +734,62 @@ async fn a_zstd_dump_writes_one_cache_however_its_first_pass_ran() {
         }
     }
     assert_a_shared_first_pass_writes_the_serial_cache(&dump, dir.path(), 25 << 20).await;
+}
+
+/// **A dump read over HTTP writes one cache however many readers a stated count
+/// shares its first pass among**, byte for byte, and fetches no more of the object
+/// than one reader does: a gzip, zstd or lz4 one, of `COPY` blocks and of `INSERT`
+/// runs (`docs/design/decisions.md`, "D344", "D345").
+#[test]
+fn a_remote_dump_writes_one_cache_however_its_first_pass_was_shared() {
+    let blocks = dump_text(3, 8 << 20);
+    let mut runs = String::from("SET standard_conforming_strings = on;\n\n");
+    for t in 0..2 {
+        runs.push_str(&format!(
+            "CREATE TABLE public.r{t} (\n    id integer,\n    name text\n);\n\n"
+        ));
+        for id in 0..150_000 {
+            runs.push_str(&format!("INSERT INTO public.r{t} VALUES ({id}, 'row {id}');\n"));
+        }
+        runs.push_str("\n\n");
+    }
+    for (what, text) in [("blocks", &blocks), ("runs", &runs)] {
+        let gzip = {
+            let mut encoder = flate2::write::GzEncoder::new(Vec::new(), Default::default());
+            encoder.write_all(text.as_bytes()).unwrap();
+            encoder.finish().unwrap()
+        };
+        let files = [
+            ("gz", gzip),
+            ("zst", zstd_frame(text.as_bytes())),
+            ("lz4", lz4_frame(text.as_bytes())),
+        ];
+        for (codec, bytes) in files {
+            let dir = tempfile::tempdir().unwrap();
+            let oracle = Oracle::serving(bytes.clone()).start();
+            let url = oracle.url_for(&format!("{what}.sql.{codec}"));
+            let url = Path::new(&url);
+            let level = ["--statistics-level", "data"];
+            let mut reference = None;
+            for jobs in ["1", "2", "3", "8"] {
+                let (leg, before) = (["--jobs", jobs], oracle.request_count());
+                let (got, said) = parse_said(url, &dir.path().join(jobs), &level, &leg);
+                let at = format!("{}, {jobs} jobs", url.display());
+                assert!(!said.contains("scan arrangement"), "{at}: not shared: {said}");
+                let ranged = |request: &common::oracle::Request| {
+                    let (from, to) = request.range()?.strip_prefix("bytes=")?.split_once('-')?;
+                    Some(to.parse::<usize>().ok()? + 1 - from.parse::<usize>().ok()?)
+                };
+                // The probe's is the first of them.
+                let after =
+                    oracle.requests()[before + 1..].iter().filter_map(ranged).sum::<usize>();
+                let (cache, one_s) = reference.get_or_insert_with(|| (got.clone(), after));
+                assert_same_cache(&got, cache, url, &leg);
+                // One's reads each statement's text back once its pass is over (`KD136`).
+                assert!(after <= *one_s, "{at}: {after} bytes fetched, one reader's {one_s}");
+            }
+        }
+    }
 }
 
 /// **An archive writes one cache however many readers share the pass over its

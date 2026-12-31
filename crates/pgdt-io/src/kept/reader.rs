@@ -16,7 +16,8 @@ use crate::source::{BlockingRead, OwnedSource, ParcelHold};
 /// source gives one, so a chunk is written and scanned by the same thread.
 ///
 /// **A source declining** — a fetched one, its bytes arriving on the
-/// runtime — is read there, and what a job does with the bytes runs on the
+/// runtime — is read there, holding its parcel there too
+/// ([`ReaderThread::holding`]), and what a job does with the bytes runs on the
 /// kept thread: the crossing is the one a fetched source keeps
 /// (`docs/design/decisions.md`, "D280").
 ///
@@ -49,12 +50,22 @@ impl<'a> ReaderThread<'a> {
     /// ([`ReaderThread::let_go`]) or it ends: what a piece reading by chunks
     /// asks for, a `COPY` block's where its source says so
     /// ([`PartitionRead::Holding`](crate::PartitionRead::Holding)) and an
-    /// `INSERT` run's. A source declining the read on this thread has nothing
-    /// held for it.
+    /// `INSERT` run's. A source declining the read on this thread holds it in the
+    /// one made on the runtime, where it has one
+    /// ([`ByteRangeSource::read_holding`](crate::ByteRangeSource::read_holding)).
     pub fn holding(source: &'a OwnedSource, whose: &'static str) -> Self {
         let hold = Arc::new(ParcelHold::default());
         let read = source.blocking_read().map(|read| read.holding(&hold));
         Self { source, read, hold: Some(hold), kept: Kept::new(whose) }
+    }
+
+    /// **Whether `source`'s read holds a parcel for a reader asking it to**
+    /// ([`ReaderThread::holding`]), on its thread or on the runtime: what a fold of
+    /// such readers may tell its place by (`docs/design/decisions.md`, "D343").
+    pub fn holds_for(source: &OwnedSource) -> bool {
+        // Made and never polled: it reads nothing.
+        let on_runtime = |hold: &ParcelHold| source.read_holding(0, 0, true, hold).is_some();
+        source.blocking_read().is_some() || on_runtime(&ParcelHold::default())
     }
 
     /// **Drop `chunk`, and the parcel its read holds if it holds one**: what a
@@ -192,8 +203,14 @@ impl<'a> ReaderThread<'a> {
                 let read = Arc::clone(read);
                 self.kept.run(move || blocking(&*read, offset, len, at_most)).await?
             }
-            None if at_most => self.source.read_at_most(offset, len).await,
-            None => self.source.read_range(offset, len).await,
+            None => {
+                let hold = self.hold.as_deref();
+                match hold.and_then(|hold| self.source.read_holding(offset, len, !at_most, hold)) {
+                    Some(read) => read.await,
+                    None if at_most => self.source.read_at_most(offset, len).await,
+                    None => self.source.read_range(offset, len).await,
+                }
+            }
         }
     }
 }

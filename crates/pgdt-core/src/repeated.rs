@@ -32,6 +32,12 @@ impl Repeated {
             }
             Error::Join(_) => Error::Join(Box::new(shared())),
             Error::ArchiveRefused(why) => Error::ArchiveRefused(why.clone()),
+            Error::Remote { url, message } => {
+                Error::Remote { url: url.clone(), message: message.clone() }
+            }
+            Error::SourceChangedWhileRead { differences } => {
+                Error::SourceChangedWhileRead { differences: differences.clone() }
+            }
             Error::LineOutgrowsMemory {
                 offset,
                 needs,

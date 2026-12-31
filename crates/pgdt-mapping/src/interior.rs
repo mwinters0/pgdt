@@ -131,7 +131,7 @@ pub(crate) enum BoundBy {
     /// The source leaves the stream to one reader **at any budget**: a file it cuts
     /// into one piece or does not cut at all, or a stream whose end is not known yet
     /// and no pass is to place the pieces of ([`Partitioning::placing`]), its rows only
-    /// passed by the run or its bytes fetched.
+    /// passed by the run.
     Source,
     /// Some budget would seat another reader, and the caller's affords fewer of them
     /// than were asked for (`pgdt_io::internal::worker_count`): one, of a stream whose

@@ -179,6 +179,17 @@ impl ByteRangeSource for MemberSource {
         })
     }
 
+    /// None: no archive is fetched, so its reader reads on its own thread.
+    fn read_holding<'a>(
+        &'a self,
+        _offset: u64,
+        _len: usize,
+        _strict: bool,
+        _hold: &'a ParcelHold,
+    ) -> Option<Pin<Box<dyn Future<Output = Result<Bytes>> + Send + 'a>>> {
+        None
+    }
+
     fn blocking_read(&self) -> Option<Arc<dyn BlockingRead>> {
         let (file, found) = (self.file.blocking_read()?, Arc::clone(&self.found));
         Some(Arc::new(MemberRead { file, found }))
