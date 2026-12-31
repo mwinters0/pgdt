@@ -159,18 +159,30 @@ first, and each thing it takes on rests on a named finding, cited where it is se
   parcels ahead seat fewer than three readers, four workers with the pass's, and one ahead would seat more, by arithmetic
   and no reading. Past three readers a depth seating more of them counts for nothing here. Gzip's holds 1 GiB, and three
   stays there too: "D295".
-- **A run its budget alone keeps from running ahead says so**: `scan arrangement` names the budget and the bytes that seat
-  what was asked, a run given them seating it, and names the source only where the source holds the run to one reader. A
-  stream held by both, a fetched one under a small allowance, names the source. **It names bytes only where an allowance
-  seats what was asked**: a table first read after the run's own pass has ended goes unsaid, the budget having been carved
-  for a pass that is gone, and blocks read again after it name the budget without them. **It says of a run what is the
-  run's**: an entry or member that is one piece of a dump that is not goes unsaid, and so does a table whose rows are passed
-  by in a run that gathers or checks others; the budget is named wherever a larger one seats more readers, over an indexed
-  file whose block it does not hold among them, and the source, with no bytes, where none does, a file of one piece whose
-  block is not held either among them; and the bytes are what the run comes to at the count the line names, a run given
-  them seating that count over every table. *Rejected:* the source named for a block the budget does not hold, with what
-  one reader of it holds, which seats nobody more, or with what every reader does, under the wrong cause; the bill of the
-  first table short, less than a wider one behind it needs; a line a table.
+- **A run its budget alone keeps from running ahead says so**: `scan arrangement` names the budget where a budget of any
+  size would seat another reader, whether or not an allowance carves one, over an indexed file whose block it does not
+  hold among them; and the source, with no bytes, where none would. A stream held by both, a fetched one under a small
+  allowance, names the source. **A reader with no piece to take is not seated**: where an index states the pieces, a
+  table is short only of readers its stream has pieces for, an entry's or a member's own whole range counted, else the
+  dump's.
+- **That line says of a run what is the run's.** What leaves a table fewer readers for its own sake goes unsaid and sets
+  no `ceiling=`: an archive's entry or member, of a stream of its own or of a file that is cut into more, that is one
+  piece, or no more than the readers seated where the count asked for is not all seated, the lone entry of an archive
+  among them; and a table whose rows are passed by in a run asked to gather or check any, whether or not it comes to
+  one, where that is why its first pass keeps one reader, and not over a source as short whoever's rows it reads. A
+  block read through the dump's own file, a tar's member and a custom archive's uncompressed entry among them, is told
+  the source where that whole file is one piece or is not cut at all, as a fetched tar is; and over a dump of more
+  pieces, all seated, a ceiling is said alone and a count not at all. A table first read after the run's own pass has
+  ended goes unsaid too, the budget having been carved for a pass that is gone. *Rejected:* a run whose every table was
+  passed by saying so as its pass ends, or at its first table by the DDL, no `--jobs` or `--memory` changing it.
+- **Its bytes are what the run's own bill comes to at the count typed**, named with the budget where the budget is under
+  that and it would pay for that count over the table said, and an embedder's budget carved of no request has the
+  table's own. With no `--jobs` it therefore names none, a larger allowance raising the count with the budget; and
+  blocks read again after the pass name them only where that bill pays for their readers. They pay for the count typed,
+  more than a file of fewer pieces needs. *Rejected:* the source named for a block the budget does not hold, with what
+  one reader of it holds, which seats nobody more, or with what every reader does, under the wrong cause; the bill of
+  the first table short, less than a wider one behind it needs; the bytes at the lesser of the count and the pieces, a
+  number of no field beside it, and an archive's unread entries stating none; a line a table.
 - **The bill is what is held.** The pass, once: its forward decode, the decode behind it and its scratch, as one pass is
   charged today, and the parcels it holds ahead of the scan. A seated reader: the parcel it scans and its carry. A
   reader not seated: nothing, credited as a parked reader is. A piece out past the width: the line it carries, once a

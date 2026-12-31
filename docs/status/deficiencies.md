@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD274 -->
+rather than being deleted. <!-- deficiency-watermark: KD275 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -872,3 +872,9 @@ than reading as a phase nobody has sliced.
   checks the same bytes. "D323" is why, a run's outcome being the parcel path's at
   any budget. **(c) unowned**; promoted by a user parsing such a dump too large to
   hold. Detail: `crates/pgdt-io/src/source/compressed.rs`.
+
+- **KD275** — a table or a column named in `--statistics-level` that no block of
+  the dump matches is never said, so a mistyped name leaves a `parse` ending as
+  one that did what was asked, and the table meant at the level of every other,
+  met later as a query that skips nothing. **(c) unowned**; promoted by a user
+  who meets it. Detail: `crates/pgdt-mapping/src/statistics/request.rs`.

@@ -450,6 +450,13 @@ impl StatisticsSelection {
 
     /// The level of `column` of `header`'s table, or with `None` of the table
     /// itself, which no column entry reaches.
+    ///
+    /// Deficiency register: `deficiency: KD275` — an override is only ever asked
+    /// of a block's header here, so one naming a table or a column no block of the
+    /// dump matches is never said. **(c) unowned**; promoted by a user who meets it.
+    /// A warning as a parse ends has first to settle whether a table declared and
+    /// holding no rows is found, what a bare name matching tables of several
+    /// schemas says, and what an interrupted run says.
     pub fn level(&self, header: &BlockHeader, column: Option<&str>) -> StatisticsLevel {
         let mut level = (0, self.default);
         for (target, stated) in &self.overrides {
