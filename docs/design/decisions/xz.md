@@ -186,10 +186,12 @@ a narrow caller buffer. Rejected: a `finish()` entry point, or a `decode.rs` tha
 ### D234 A fault is classed by phase, and in the trailer by position
 One decoder parses the header this crate wrote and the payload the file supplied, and variants that read as chain faults
 are raised from payload bytes, so the arm records whose bytes it is offering and `fault` says only *whose* a variant can
-be. Past `in_used == payload_size && out_written == uncompressed_size` a failure is ours (but `KD272`); short of it the
-branch returns `Data` without consulting the variant, which makes the positional rule total. Rejected: a variant's class
-read alone, without the phase; routing the short-of-boundary branch through the variant map, which fires the assertion
-on a corrupt file. Evidence: `decode.rs`'s tests.
+be. The trailer's first byte goes in a call of its own: a payload that never ended is refused on it (XZ28) or moves
+nothing, so a failure there is `Data`, the variant unconsulted, and one behind it is ours, which makes the positional
+rule total. Rejected: a variant's class read alone, without the phase; the block's stated sizes being spent as the
+position, which a payload that never ends can also reach; mapping the one variant to the file, which misses the call
+that moves nothing; routing the first byte's branch through the variant map, which fires the assertion on a corrupt
+file. Evidence: `decode.rs`'s tests.
 
 ### D235 `BlockDecode` holds no source, and a loan sits beside the owned buffer
 Source-per-call keeps `Reader` from being self-referential and `BlockDecode` lifetime-free — the shape the pool decodes

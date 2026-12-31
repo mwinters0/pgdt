@@ -361,9 +361,9 @@ fn decoder_mut<'a>(
 ///
 /// The decoder is driven in three phases: the structural prefix in
 /// [`Xz4rust::new`], the payload as the caller offers it, and the trailer at the
-/// moment the payload is spent. The counters are what separate the file's bytes
-/// from this crate's, both for [`Xz4rust::input_consumed`] and for the bug
-/// discriminator in [`Xz4rust::push_trailer`].
+/// moment the payload is spent. The payload's bytes are counted apart from the
+/// structural ones, for [`Xz4rust::input_consumed`]; whose fault a refusal of
+/// the trailer is, [`Xz4rust::push_trailer`] says.
 #[cfg(feature = "xz4rust")]
 pub(crate) struct Xz4rust {
     #[cfg(not(pgdt_xz_seek_decoder_reuse))]
@@ -553,62 +553,43 @@ impl Xz4rust {
     /// does not — by which point nothing is held back, so the last stretch of
     /// trailer needs none.
     ///
-    /// **This is where the bug discriminator lives.** Past
-    /// `in_used == payload_size && out_written == uncompressed_size` the payload
-    /// is spent *and* the block is complete, so nothing that fails afterwards
-    /// can be the file's fault — the remaining bytes are ones this crate wrote.
-    ///
-    /// Deficiency register: `deficiency: KD272` — one thing can. A payload
-    /// that fills the block's stated sizes and never ends is past the
-    /// discriminator too: an index stating one byte fewer over a header that
-    /// declares no size, or a stored chunk with no `00` behind it. The
-    /// trailer's first byte, a null, is then read as its end marker, and the
-    /// refusal that follows is classed as ours: under `xz4rust` a debug build
-    /// trips [`our_bug`]'s assertion, where a release build, and `liblzma` in
-    /// any, refuse the block as damaged. By the code and no run. The fix
-    /// offers the trailer's first byte in a call of its own, a failure there
-    /// being the file's.
-    ///
-    /// Short of it the block did not finish, and a decoder that refuses the
-    /// padding behind a payload which never terminated is refusing the file.
-    /// `complete` is therefore recomputed as the drain goes, since the bytes
-    /// this call is releasing are what finish the block.
+    /// **This is where the bug discriminator lives, and it is the trailer's
+    /// first byte**, offered in a call of its own. A payload that has not ended
+    /// takes the byte as block body, past the size the synthesized header
+    /// declares, and is refused in that same call (XZ28), or moves nothing. So a
+    /// failure on the first byte is the file's, and one behind it is about bytes
+    /// this crate wrote, the block having ended at the sizes declared for it.
     ///
     /// **The discriminator is positional and it is total**, so short of it the
     /// variant is not consulted at all — `docs/design/decisions.md`, "D234". A
-    /// payload that never terminates leaves the decoder still counting the
-    /// trailer's bytes as block body, so it answers
-    /// `MoreDataInBlockBodyThanHeaderIndicated` — a variant [`fault`] calls
-    /// ours, because in the payload phase only a broken clamp reaches it.
+    /// payload that never ends answers
+    /// `MoreDataInBlockBodyThanHeaderIndicated`, a variant [`fault`] calls ours,
+    /// because in the payload phase only a broken clamp reaches it.
     ///
-    /// The no-progress branch is where the two states the position alone cannot
-    /// separate are told apart: a block still owing bytes with the output spent
-    /// is the drain waiting for room, and a block still owing bytes with room
-    /// left over is a payload that never terminated.
+    /// A call on the first byte that moves nothing is one of two states: a block
+    /// still owing bytes with the output spent is the drain waiting for room, and
+    /// any other is a payload that never ended.
     // xz: XZ16 — an input-free call is refused, so the trailer takes its place
     // once the payload is spent
     // xz: XZ17 — an empty output slice produces nothing mid-block and takes
     // only the input that needs no room, which the no-progress branch reads
     // xz: XZ18 — a BCJ tail is released only to a call carrying room, so the
     // push is resumable
+    // xz: XZ28 — a byte taken past the declared sizes is refused in the call that
+    // takes it, so a first byte taken without error means the payload ended
     fn push_trailer(&mut self, output: &mut [u8]) -> Result<Progress, SeamError> {
         let mut written = 0usize;
         while !self.finished {
-            let complete = self.out_written + written as u64 == self.uncompressed_size;
+            let ended = self.trailer_at > 0;
             if self.trailer_at == self.trailer.len() {
-                return Err(if complete {
-                    our_bug_at("the trailer ran out before the stream ended")
-                } else {
-                    SeamError::Data
-                });
+                return Err(our_bug_at("the trailer ran out before the stream ended"));
             }
+            let end = if ended { self.trailer.len() } else { 1 };
             let r = match decoder_mut(&mut self.decoder)
-                .decode(&self.trailer[self.trailer_at..], &mut output[written..])
+                .decode(&self.trailer[self.trailer_at..end], &mut output[written..])
             {
                 Ok(r) => r,
-                // Short of the discriminator this is the payload's failure to
-                // terminate, which is the file's; past it, ours.
-                Err(e) if complete => return Err(our_bug(&e)),
+                Err(e) if ended => return Err(our_bug(&e)),
                 Err(_) => return Err(SeamError::Data),
             };
             self.trailer_at += r.input_consumed();
@@ -618,17 +599,17 @@ impl Xz4rust {
                 break;
             }
             if !r.made_progress() {
-                if !complete && written == output.len() {
+                if ended {
+                    return Err(our_bug_at("the trailer made no progress"));
+                }
+                let owed = self.out_written + (written as u64) < self.uncompressed_size;
+                if owed && written == output.len() {
                     // The drain filled the caller's buffer and the block is
                     // still owed bytes. Hand back what came out; the trailer
                     // resumes from `trailer_at` on the next call.
                     break;
                 }
-                return Err(if complete {
-                    our_bug_at("the trailer made no progress")
-                } else {
-                    SeamError::Data
-                });
+                return Err(SeamError::Data);
             }
         }
         // Everything the trailer produces is the block's held-back tail, so it
@@ -814,8 +795,8 @@ fn fault(e: &xz4rust::XzError) -> Fault {
         // synthesized header declared — and [`crate::decode`] clamps both
         // before the seam is offered anything, so there a file cannot provoke
         // it, and if it arrives one of those clamps has broken. A payload that
-        // never terminates does raise it during the trailer push, which is why
-        // `push_trailer` short of its discriminator never consults this map.
+        // never ends does raise it on the trailer's first byte, which is why
+        // `push_trailer` never consults this map there.
         // Its sibling above stays theirs.
         X::MoreDataInBlockBodyThanHeaderIndicated
         | X::NeedsReset
@@ -1148,9 +1129,9 @@ mod tests {
     /// `uncompressed_size - out_written`, and `fill`'s `input.truncate` means no
     /// byte past `payload_size` is ever passed in — so no file provokes it there,
     /// and a decoder that raises it there has caught one of those clamps
-    /// breaking. A starved payload does raise it once the trailer is pushed,
-    /// where [`Xz4rust::push_trailer`]'s positional discriminator keeps it from
-    /// [`fault`].
+    /// breaking. A payload that never ends does raise it on the trailer's first
+    /// byte, where [`Xz4rust::push_trailer`]'s positional discriminator keeps it
+    /// from [`fault`].
     ///
     /// This drives a real block's payload against a header that undercuts each
     /// size in turn, which is what a broken clamp looks like from the decoder's

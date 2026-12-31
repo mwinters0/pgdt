@@ -31,7 +31,7 @@ specification for the format. `$GEN` in a re-verify is the corpus directory, `cr
 Sources: XZ Utils as `liblzma-sys` vendors it, `~/.cargo/registry/src/*/liblzma-sys-<version>/xz/`, the `liblzma`
 binding and `xz4rust` beside it, present wherever the crate has been fetched (`cargo fetch` on the host; a build in the
 release image fills `target/release-image/cargo-home/registry/src/` instead); the format specification is that tree's
-`doc/xz-file-format.txt`. **Identifiers are `XZ<n>`**, allocated on discovery and never reused; **`XZ1`–`XZ27` are
+`doc/xz-file-format.txt`. **Identifiers are `XZ<n>`**, allocated on discovery and never reused; **`XZ1`–`XZ28` are
 allocated**, a struck entry's number spent with it.
 
 ---
@@ -693,3 +693,24 @@ which reads the value through `str_to_uint64` up to `UINT64_MAX` (XZ20).
 `parse_memlimit`.
 **Re-verify:** `sed -n '/can be reset back to its default/,/(no memory usage limit)/p' $X/src/xz/xz.1; sed -n
 '/^hardware_memlimit_get/,/^}/p' $X/src/xz/hardware.c`.
+
+---
+
+## XZ28 — `xz4rust` refuses a block body past its declared sizes in the call that takes the byte
+
+**Claim.** Against `xz4rust` 0.2.3. Where the block header declares both sizes, a call that takes a compressed byte or
+puts out an uncompressed one past either answers `MoreDataInBlockBodyThanHeaderIndicated` itself, never a later call; and
+the body ends only with both sizes met, `LessDataInBlockBodyThanHeaderIndicated` answering otherwise. So one byte offered
+behind a payload of the declared length, and taken without an error, says the payload had ended.
+
+**Proof.** `R/decoder.rs`, `dec_block`: 2773–2777, the comparison behind every call of the filter chain, ahead of its
+result being looked at; 2800–2810, the two equalities a finished body is held to.
+
+**Scope limit.** A header declaring neither size is held to nothing. A body wanting output room the call does not have
+takes no byte and earns no error (XZ17).
+
+**Verified against:** the header's versions.
+**Relied on by:** `decisions/xz.md`, "D234" — a fault in the trailer is classed by position, its first byte offered in a
+call of its own; `push_trailer`.
+**Re-verify:** `sed -n '2747,2811p' R/decoder.rs; python3 scripts/release.py run -- cargo test -q -p pgdt-xz-seek
+--features xz4rust --lib data_error`.

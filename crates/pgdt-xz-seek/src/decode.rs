@@ -1356,8 +1356,9 @@ mod tests {
     /// The starved payload leaves that decoder still counting the trailer this
     /// crate pushes as block body, so it answers
     /// `MoreDataInBlockBodyThanHeaderIndicated` — the one variant `fault` calls
-    /// ours. `push_trailer` short of `complete` must therefore not consult the
-    /// variant at all, and this is what fails, loudly, if it starts to.
+    /// ours. `push_trailer` on the trailer's first byte must therefore not
+    /// consult the variant at all, and this is what fails, loudly, if it starts
+    /// to.
     #[test]
     fn a_payload_that_runs_out_before_the_block_does_is_a_data_error() {
         let dir = pgdt_xz_seek_fixtures::ensure_corpus().expect("the corpus builds");
@@ -1387,6 +1388,100 @@ mod tests {
                 ),
                 "{backend:?}: {e}"
             );
+        }
+    }
+
+    /// A payload that fills its block's stated sizes and never ends is the
+    /// file's damage, refused at the payload's end under every backend.
+    ///
+    /// An index stating one byte fewer over a header declaring no size leaves
+    /// the marker that closes the payload in the padding, a null either way.
+    /// `many-blocks.xz`'s blocks have every byte out by then, so this is what
+    /// fails if the `xz4rust` arm calls a refusal of its trailer's first byte
+    /// ours; `filter-x86.xz`'s still owe the tail their chain holds back.
+    #[test]
+    fn a_payload_one_byte_short_of_its_end_marker_is_a_data_error() {
+        let dir = pgdt_xz_seek_fixtures::ensure_corpus().expect("the corpus builds");
+        for name in ["many-blocks.xz", "filter-x86.xz"] {
+            let (source, table) = walked(&dir.join(name));
+            let check = table.streams[0].check;
+            // One past a multiple of four, a byte fewer is a block four bytes
+            // shorter, whose check is then read from the wrong place.
+            let whole = table.blocks.iter().filter(|b| b.unpadded_size % 4 != 1);
+            let mut cut = 0;
+            for block in whole {
+                let mut unended = *block;
+                unended.unpadded_size -= 1;
+                let payload_end = unended.compressed_offset + unended.unpadded_size - check.size();
+                for &backend in COMPILED {
+                    for (chunk, out_len) in [(INPUT_CHUNK, 8192), (SMALL_CHUNK, 7)] {
+                        let e = failure(whole_block_into(
+                            &source,
+                            &unended,
+                            check,
+                            DEFAULT_MEMLIMIT,
+                            backend,
+                            chunk,
+                            out_len,
+                        ));
+                        assert!(
+                            matches!(
+                                &e,
+                                Error::BlockDataError { compressed_offset, .. }
+                                    if *compressed_offset == payload_end
+                            ),
+                            "{name} on {backend:?}, {chunk} in and {out_len} out: {e}"
+                        );
+                    }
+                }
+                cut += 1;
+            }
+            assert!(cut > 0, "{name} has a block to cut");
+        }
+    }
+
+    /// The same of a stored chunk with no marker behind it, and of one that
+    /// declares a byte more than its block states.
+    ///
+    /// The second is the shape no error variant shows: `xz4rust` waits for
+    /// output room the block does not have, so its call over the trailer's
+    /// first byte moves nothing.
+    #[test]
+    fn a_stored_chunk_that_fills_its_block_and_never_ends_is_a_data_error() {
+        let filters = [block::Filter { id: 0x21, props: vec![20] }];
+        let header = block::encode(&filters, None, None);
+        for (case, payload) in [
+            ("no marker", [0x01, 0x00, 0x02, b'a', b'b', b'c']),
+            ("a byte more declared", [0x01, 0x00, 0x03, b'a', b'b', b'c']),
+        ] {
+            let mut bytes = header.clone();
+            bytes.extend_from_slice(&payload);
+            let entry = BlockEntry {
+                compressed_offset: 0,
+                uncompressed_offset: 0,
+                unpadded_size: bytes.len() as u64,
+                uncompressed_size: 3,
+            };
+            bytes.resize(entry.total_size() as usize, 0);
+            let source: &[u8] = &bytes;
+            for &backend in COMPILED {
+                let e = failure(whole_block(
+                    &source,
+                    &entry,
+                    Check::None,
+                    DEFAULT_MEMLIMIT,
+                    backend,
+                    INPUT_CHUNK,
+                ));
+                assert!(
+                    matches!(
+                        &e,
+                        Error::BlockDataError { compressed_offset, .. }
+                            if *compressed_offset == entry.unpadded_size
+                    ),
+                    "{case} on {backend:?}: {e}"
+                );
+            }
         }
     }
 
