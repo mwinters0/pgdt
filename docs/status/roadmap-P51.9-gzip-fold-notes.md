@@ -27,9 +27,9 @@ code is `crates/pgdt-io/src/source/holdings/division.rs`, `first_pass/ahead.rs` 
 
 - `runs/51.9-gzip-fold/README.txt`, by hand and no figure, its predictions written first, against 51.8.3's build. **A
   dump of one wide block is 1.7 times as fast at 4 jobs and over three times at 12 and 24**, and 24 jobs are twice as
-  fast as 4, where `first-parse-readers` had them slower: the scan was the floor. **`INSERT` statements are read three
-  times as fast at 4 jobs and nine at 24**, and blocks a few pallets long half as fast again. Every cache is the one the
-  build before writes, the file is read no more times, and no peak passes its bill.
+  fast as 4, where 51.1's `first-parse-readers` had them slower: the scan was the floor. **`INSERT` statements are read
+  three times as fast at 4 jobs and nine at 24**, and blocks a few pallets long half as fast again. Every cache is the
+  one the build before writes, the file is read no more times, and no peak passes its bill.
 - **Blocks a few pallets long gain nothing from 4 jobs to 24**, consistent with the ramp's cost and not traced: each is
   entered one piece wide, and the three or four piece-times a block the spec accepts come, at the one reader's rate over
   the same file, to about what both counts read.

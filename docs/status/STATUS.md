@@ -192,7 +192,8 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
   `INSERT` run's piece over one holding the parcel it is in from one chunk to the next. What such a run says of tables
   left as its pass ends is 51.10.5's rule, and of its source 51.10.6's; the decodes begun behind the frontier were counted
   by hand ("D295", "D343", "D344", [notes](roadmap-P51.11-fetched-notes.md)).
-- [ ] **51.12** `first-parse-readers` re-taken, one build: the archive's trigger read.
+- [x] **51.12** `first-parse-readers` re-taken, one build: the archive's trigger read, and not tripped, the gzip archive
+  level with its twin at four jobs ([notes](roadmap-P51.12-trigger-notes.md)).
 - [ ] **51.13** The phase's sitting, and its reading; `measurements.md`'s prose of a first pass's bill and heaptrack's
   account of it with the tables they stand under ([what is stale](history/2026-12-30.md), "`measurements.md`'s prose").
 - [ ] **51.14** *The maintainer's:* each cell 51.13's reading names, reworked or accepted.

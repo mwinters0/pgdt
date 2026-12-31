@@ -101,11 +101,11 @@ the narrowed scans' parcels are decoded again. The cause found and removed, the 
 
 ## A gzip archive of one large table falls behind its twin past four workers
 
-**Fact.** With a first parse's text handed to several readers, at the data level, a gzip custom archive of `control`
-is level with its `.gz` twin at four jobs and reads 1.78 and 2.72 times it at 12 and 24: the archive is held at its
-one inflate while the twin's tasks inflate ahead. A prototype's reading by hand, no figure
-(`runs/p51-proto/stage2.md`). The maintainer accepted both cells at P51's grilling, the gap wanting an archive, one
-large table of cheap rows and a wide machine at once.
+**Fact.** At the data level a gzip custom archive of `control` first parses level with its `.gz` twin at four jobs and
+takes about twice as long at 12 and more at 24: the archive is held at its one inflate while the twin's tasks inflate
+ahead ([`measurements.md`](measurements.md), "What a first parse's readers buy over a compressed stream"). The
+maintainer accepted both cells at P51's grilling, the gap wanting an archive, one large table of cheap rows and a wide
+machine at once.
 
 **Why P58 cares.** It is an archive cell accepted slower than its plain twin, which the arc files here
 ([`roadmap.md`](roadmap.md), "The archive arc"). Its cause is named and its remedy filed to P53, so what is left for

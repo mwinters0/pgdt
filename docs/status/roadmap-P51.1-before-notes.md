@@ -1,14 +1,15 @@
 # P51.1 — The before: notes
 
 The three figures are taken on one build, `2af4c542`, and no code of the library moved:
-[`measurements.md`](../design/measurements.md), "What a first parse's readers buy over a compressed stream", "What a
-gzip scan holds against its charge" and "What a zstd or lz4 scan holds against its charge".
+[`measurements.md`](../design/measurements.md), "What a gzip scan holds against its charge" and "What a zstd or lz4 scan
+holds against its charge"; and `first-parse-readers`, whose tables are now [51.12's](roadmap-P51.12-trigger-notes.md),
+the before's being `runs/measure-20261227T070842/tables.md`.
 
 ## What the before read
 
-- **Each claim of `first-parse-readers` is unmet by one file**, which is what P51 is for: the gzip archive is slower
-  than its twin at four workers, the lz4 dump gains nothing from one to four, and the gzip dump is slower at 24 than at
-  4. The third is unattributed, and 51.9 and 51.10.2 meet it: the workers past four spend CPU and buy nothing.
+- **Each claim of `first-parse-readers` was unmet by one file**, which is what P51 is for: the gzip archive was slower
+  than its twin at four workers, the lz4 dump gained nothing from one to four, and the gzip dump was slower at 24 than at
+  4. The third is unattributed, and 51.9 and 51.10.2 meet it: the workers past four spent CPU and bought nothing.
 - **Every gathering cell is inside `MEMORY_UNPOOLED_BOUND`.** The one that is no over-bill is the limit member's at one
   job, its statistics past a bill that leaves them out, so a shared parse there has the least room of any cell.
 - **A gzip pass gathering at 24 jobs holds less than one gathering nothing**, unattributed: a drop in that cell after

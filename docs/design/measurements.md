@@ -5,7 +5,7 @@ reproduces it. A baseline nobody can re-run is a rumour with a decimal point,
 so **a figure that loses its regeneration command should be deleted, not
 kept**.
 
-**Session stamp.** Every figure below — every section carrying a `<!-- figure: … -->` marker, and no other — was taken by `scripts/measure.py` on 2026-10-06, against commit `3a34f062`, under the `mimalloc` allocator and glibc 2.41. **13 of the 44 figures below come from that sitting.** The other 31 carry their own sitting commits inside their markers, and every reader of this stamp argues from those instead: `archive-entries` (`34730d76`), `backfill-reread` (`d049b525`), `cache-written` (`34730d76`), `dynamic-filter-join` (`34730d76`), `dynamic-filter-topk` (`34730d76`), `first-parse-readers` (`2af4c542`), `frame-first-pass` (`34730d76`), `gzip-first-pass` (`34730d76`), `gzip-resident` (`2af4c542`), `gzseek-backend` (`39744f33`), `gzseek-spacing` (`4691536e`), `held-unit-join` (`34730d76`), `inflate-throughput` (`34730d76`), `long-line-resident` (`259bcd91`), `map-only` (`34730d76`), `parallel-scan-throughput` (`1b91edf0`), `per-block-quadratic` (`34730d76`), `preamble-prepass` (`34730d76`), `predicate-terms` (`34730d76`), `projection-widths` (`34730d76`), `purge-delay` (`7860c5fb`), `purge-delay-resident` (`7860c5fb`), `release-profile` (`ef442ad6`), `resumable-reader-micro` (`0fd33bd3`), `scan-throughput-cold` (`34730d76`), `scan-throughput-nvme` (`34730d76`), `statistics-pruning` (`34730d76`), `xzseek-backend` (`4cc22f22`), `xzseek-checks` (`4cc22f22`), `xzseek-decoder-reuse` (`4cc22f22`), `zstd-resident` (`2af4c542`).
+**Session stamp.** Every figure below — every section carrying a `<!-- figure: … -->` marker, and no other — was taken by `scripts/measure.py` on 2026-10-06, against commit `3a34f062`, under the `mimalloc` allocator and glibc 2.41. **13 of the 44 figures below come from that sitting.** The other 31 carry their own sitting commits inside their markers, and every reader of this stamp argues from those instead: `archive-entries` (`34730d76`), `backfill-reread` (`d049b525`), `cache-written` (`34730d76`), `dynamic-filter-join` (`34730d76`), `dynamic-filter-topk` (`34730d76`), `first-parse-readers` (`992f6957`), `frame-first-pass` (`34730d76`), `gzip-first-pass` (`34730d76`), `gzip-resident` (`2af4c542`), `gzseek-backend` (`39744f33`), `gzseek-spacing` (`4691536e`), `held-unit-join` (`34730d76`), `inflate-throughput` (`34730d76`), `long-line-resident` (`259bcd91`), `map-only` (`34730d76`), `parallel-scan-throughput` (`1b91edf0`), `per-block-quadratic` (`34730d76`), `preamble-prepass` (`34730d76`), `predicate-terms` (`34730d76`), `projection-widths` (`34730d76`), `purge-delay` (`7860c5fb`), `purge-delay-resident` (`7860c5fb`), `release-profile` (`ef442ad6`), `resumable-reader-micro` (`0fd33bd3`), `scan-throughput-cold` (`34730d76`), `scan-throughput-nvme` (`34730d76`), `statistics-pruning` (`34730d76`), `xzseek-backend` (`4cc22f22`), `xzseek-checks` (`4cc22f22`), `xzseek-decoder-reuse` (`4cc22f22`), `zstd-resident` (`2af4c542`).
 One sweep, one apparatus — which is what
 lets these tables be differenced against each other, and what "are these
 figures from before or after my change" is answered by. `uv run measure.py
@@ -5589,18 +5589,18 @@ unattributed. At `4a9aa2d56e`, which read an entry in chunks, the same query hel
 
 ## What a first parse's readers buy over a compressed stream
 
-<!-- figure: first-parse-readers — taken at `2af4c542` — under glibc 2.41 — reproduce with `cd scripts && uv run measure.py --figure first-parse-readers` -->
+<!-- figure: first-parse-readers — taken at `992f6957` — under glibc 2.41 — reproduce with `cd scripts && uv run measure.py --figure first-parse-readers` -->
 
 | First parse | `--jobs 1` | `--jobs 4` | `--jobs 12` | `--jobs 24` |
 |---|---|---|---|---|
-| gzip dump | **7.72 s** (7.58–7.75) · ~417 MB/s | **5.26 s** (5.16–5.36) · ~613 MB/s | **5.53 s** (5.44–6.15) · ~583 MB/s | **5.51 s** (5.41–5.68) · ~585 MB/s |
-| gzip archive | **7.33 s** (7.31–7.48) · ~439 MB/s | **7.50 s** (7.47–7.55) · ~429 MB/s | **7.57 s** (7.30–7.69) · ~426 MB/s | **7.57 s** (7.30–7.70) · ~426 MB/s |
-| zstd dump | **13.36 s** (13.14–13.58) · ~241 MB/s | **13.42 s** (12.84–13.87) · ~240 MB/s | **13.22 s** (13.12–13.66) · ~244 MB/s | **13.35 s** (13.13–13.52) · ~241 MB/s |
-| zstd archive | **13.12 s** (12.85–13.61) · ~246 MB/s | **13.36 s** (12.89–13.55) · ~241 MB/s | **12.82 s** (12.73–13.40) · ~251 MB/s | **13.10 s** (12.72–13.35) · ~246 MB/s |
-| lz4 dump | **6.40 s** (6.23–6.49) · ~503 MB/s | **6.43 s** (6.23–6.52) · ~501 MB/s | **6.52 s** (6.38–6.61) · ~494 MB/s | **6.43 s** (6.35–6.47) · ~501 MB/s |
-| plain dump | **5.08 s** (4.91–5.39) · ~634 MB/s | **1.609 s** (1.565–1.670) · ~2002 MB/s | **0.668 s** (0.639–0.751) · ~4822 MB/s | **0.496 s** (0.488–0.533) · ~6494 MB/s |
+| gzip dump | **7.64 s** (7.53–7.81) · ~422 MB/s | **3.07 s** (3.00–3.12) · ~1049 MB/s | **1.538 s** (1.503–1.585) · ~2094 MB/s | **1.333 s** (1.324–1.338) · ~2417 MB/s |
+| gzip archive | **7.35 s** (7.23–7.57) · ~439 MB/s | **3.06 s** (3.02–3.15) · ~1054 MB/s | **3.02 s** (2.96–3.05) · ~1067 MB/s | **3.04 s** (3.00–3.09) · ~1059 MB/s |
+| zstd dump | **13.32 s** (13.07–13.59) · ~242 MB/s | **8.94 s** (8.82–8.98) · ~360 MB/s | **8.90 s** (8.80–9.12) · ~362 MB/s | **8.88 s** (8.74–9.21) · ~363 MB/s |
+| zstd archive | **13.11 s** (12.87–13.42) · ~246 MB/s | **8.86 s** (8.71–8.88) · ~364 MB/s | **8.86 s** (8.77–8.88) · ~364 MB/s | **8.95 s** (8.91–8.98) · ~360 MB/s |
+| lz4 dump | **6.35 s** (6.21–6.42) · ~508 MB/s | **2.02 s** (1.972–2.12) · ~1597 MB/s | **2.01 s** (1.930–2.03) · ~1604 MB/s | **2.04 s** (1.911–2.06) · ~1581 MB/s |
+| plain dump | **4.84 s** (4.72–4.96) · ~666 MB/s | **1.452 s** (1.406–1.495) · ~2218 MB/s | **0.638 s** (0.620–0.643) · ~5049 MB/s | **0.471 s** (0.467–0.475) · ~6839 MB/s |
 
-Each cell is wall clock and the rate it implies per byte of `control`'s plaintext, whose rows every file holds. Every leg is `pgdt parse --statistics-level data --row-group-size 1048576`, no cache preceding it, stating its `--jobs` and `--memory 4697620480`, which affords every row its count, in a 6g container, an apparatus departure from the register's 2g, which the stated allowance alone outgrows.
+Each cell is wall clock and the rate it implies per byte of `control`'s plaintext, whose rows every file holds. Every leg is `pgdt parse --statistics-level data --row-group-size 1048576`, no cache preceding it, stating its `--jobs` and `--memory 5771362304`, which affords every row its count, in a 7g container, an apparatus departure from the register's 2g, which the stated allowance alone outgrows.
 
 - gzip dump: `control_gz`, 754.7 MiB
 - gzip archive: `control_fc_gz`, 755.6 MiB
@@ -5613,84 +5613,83 @@ Each cell is wall clock and the rate it implies per byte of `control`'s plaintex
 
 | First parse | `4` against `1` | `12` against `1` | `24` against `1` | `24` against `4` |
 |---|---|---|---|---|
-| gzip dump | faster, 0.68× | faster, 0.72× | faster, 0.71× | **slower**, 1.05× |
-| gzip archive | level, 1.02× | level, 1.03× | level, 1.03× | level, 1.01× |
-| zstd dump | level, 1.00× | level, 0.99× | level, 1.00× | level, 1.00× |
-| zstd archive | level, 1.02× | level, 0.98× | level, 1.00× | level, 0.98× |
-| lz4 dump | level, 1.01× | level, 1.02× | level, 1.00× | level, 1.00× |
-| plain dump | faster, 0.32× | faster, 0.13× | faster, 0.10× | faster, 0.31× |
+| gzip dump | faster, 0.40× | faster, 0.20× | faster, 0.17× | faster, 0.43× |
+| gzip archive | faster, 0.42× | faster, 0.41× | faster, 0.41× | level, 0.99× |
+| zstd dump | faster, 0.67× | faster, 0.67× | faster, 0.67× | level, 0.99× |
+| zstd archive | faster, 0.68× | faster, 0.68× | faster, 0.68× | level, 1.01× |
+| lz4 dump | faster, 0.32× | faster, 0.32× | faster, 0.32× | level, 1.01× |
+| plain dump | faster, 0.30× | faster, 0.13× | faster, 0.10× | faster, 0.32× |
 
 **Each archive against the plain compressed dump of its rows**, by the same rule. The compressed files are staged together and read in one sweep; the plain dump is staged alone, so its rate stands beside theirs and is paired with none:
 
 | Archive against its plain twin | `--jobs 1` | `--jobs 4` | `--jobs 12` | `--jobs 24` |
 |---|---|---|---|---|
-| gzip | faster, 0.95× | **slower**, 1.43× | **slower**, 1.37× | **slower**, 1.37× |
-| zstd | level, 0.98× | level, 1.00× | faster, 0.97× | level, 0.98× |
+| gzip | faster, 0.96× | level, 1.00× | **slower**, 1.96× | **slower**, 2.28× |
+| zstd | level, 0.98× | level, 0.99× | level, 1.00× | level, 1.01× |
 
 Per-rep readings (s):
-- gzip dump, 1j: 7.65, 7.75, 7.58, 7.72, 7.74
-- gzip dump, 4j: 5.27, 5.26, 5.24, 5.16, 5.36
-- gzip dump, 12j: 5.44, 5.45, 6.15, 5.58, 5.53
-- gzip dump, 24j: 5.68, 5.51, 5.53, 5.47, 5.41
-- gzip archive, 1j: 7.31, 7.45, 7.33, 7.48, 7.32
-- gzip archive, 4j: 7.55, 7.54, 7.48, 7.50, 7.47
-- gzip archive, 12j: 7.69, 7.58, 7.30, 7.53, 7.57
-- gzip archive, 24j: 7.57, 7.34, 7.65, 7.30, 7.70
-- zstd dump, 1j: 13.23, 13.14, 13.36, 13.42, 13.58
-- zstd dump, 4j: 12.84, 13.87, 13.57, 13.19, 13.42
-- zstd dump, 12j: 13.12, 13.39, 13.22, 13.21, 13.66
-- zstd dump, 24j: 13.35, 13.46, 13.28, 13.52, 13.13
-- zstd archive, 1j: 13.12, 13.56, 13.61, 12.85, 12.94
-- zstd archive, 4j: 13.36, 13.03, 12.89, 13.55, 13.47
-- zstd archive, 12j: 13.20, 12.82, 12.81, 12.73, 13.40
-- zstd archive, 24j: 12.99, 12.72, 13.35, 13.35, 13.10
-- lz4 dump, 1j: 6.23, 6.49, 6.28, 6.49, 6.40
-- lz4 dump, 4j: 6.52, 6.23, 6.33, 6.43, 6.47
-- lz4 dump, 12j: 6.38, 6.55, 6.61, 6.51, 6.52
-- lz4 dump, 24j: 6.35, 6.43, 6.46, 6.47, 6.38
-- plain dump, 1j: 4.91, 5.08, 5.03, 5.21, 5.39
-- plain dump, 4j: 1.626, 1.670, 1.609, 1.579, 1.565
-- plain dump, 12j: 0.751, 0.676, 0.663, 0.668, 0.639
-- plain dump, 24j: 0.533, 0.496, 0.488, 0.498, 0.492
+- gzip dump, 1j: 7.75, 7.64, 7.63, 7.81, 7.53
+- gzip dump, 4j: 3.07, 3.07, 3.12, 3.00, 3.07
+- gzip dump, 12j: 1.585, 1.503, 1.543, 1.538, 1.504
+- gzip dump, 24j: 1.333, 1.334, 1.328, 1.338, 1.324
+- gzip archive, 1j: 7.42, 7.35, 7.30, 7.57, 7.23
+- gzip archive, 4j: 3.06, 3.15, 3.08, 3.02, 3.04
+- gzip archive, 12j: 3.05, 3.03, 3.02, 3.00, 2.96
+- gzip archive, 24j: 3.00, 3.05, 3.03, 3.09, 3.04
+- zstd dump, 1j: 13.32, 13.32, 13.07, 13.39, 13.59
+- zstd dump, 4j: 8.98, 8.94, 8.82, 8.95, 8.86
+- zstd dump, 12j: 8.90, 8.86, 8.80, 9.12, 8.93
+- zstd dump, 24j: 9.21, 8.88, 8.74, 8.99, 8.84
+- zstd archive, 1j: 13.13, 13.11, 13.42, 12.87, 13.05
+- zstd archive, 4j: 8.86, 8.88, 8.86, 8.87, 8.71
+- zstd archive, 12j: 8.77, 8.78, 8.86, 8.88, 8.88
+- zstd archive, 24j: 8.98, 8.98, 8.95, 8.91, 8.92
+- lz4 dump, 1j: 6.35, 6.21, 6.34, 6.40, 6.42
+- lz4 dump, 4j: 1.996, 2.02, 2.12, 2.02, 1.972
+- lz4 dump, 12j: 2.02, 2.01, 1.930, 2.01, 2.03
+- lz4 dump, 24j: 2.06, 2.06, 1.976, 1.911, 2.04
+- plain dump, 1j: 4.72, 4.96, 4.94, 4.84, 4.76
+- plain dump, 4j: 1.452, 1.458, 1.495, 1.406, 1.443
+- plain dump, 12j: 0.638, 0.641, 0.643, 0.620, 0.634
+- plain dump, 24j: 0.467, 0.471, 0.475, 0.471, 0.474
 
-Apparatus over every run in this table: CPU stall ≤3.42%, I/O stall ≤48.85%, machine ≤44% busy, steal ≤0.00%, busiest core ≥3.55 GHz, ≤72°C.
+Apparatus over every run in this table: CPU stall ≤1.79%, I/O stall ≤3.21%, machine ≤45% busy, steal ≤0.00%, busiest core ≥3.59 GHz, ≤74°C.
 
-**This is the tree before P51 shares a first parse** ([`roadmap-P51-first-parse.md`](roadmap-P51-first-parse.md)).
 What would falsify each claim the figure is read for was written before any
-reading (`measurement.figures.first_parse.run_first_parse`), and each claim is
-unmet by one file:
+reading (`measurement.figures.first_parse.run_first_parse`), and each is met:
 
-- **More workers never cost a first parse**: unmet by the gzip dump, slower at
-  24 workers than at 4 in five pairs of five, by 5%. `gzip-resident`'s gathering
-  pass over the same file reads 5.25 s and 5.48 s at those counts
-  (`runs/measure-20261227T070842/raw.json`, by median). The CPU rises with the
-  count, 12.9 s at 4, 13.6 s at 12 and 15.1 s at 24, and buys nothing past 4.
-  What it is spent on is unattributed. No other file is slower at any count.
-- **An archive costs no more to parse than its twin**: unmet by gzip, 1.43 times
-  its twin at four workers, one thread inflating and scanning beside a pass whose
-  tasks inflate ahead. zstd's is level there.
-- **A stream whose decode is no floor is shared**: met by the gzip dump, unmet by
-  the lz4 dump, level at every count. Its first pass was one worker's decode
-  inside one reader's scan at this sitting; a decode ahead of the scan is
-  later than it ([`decisions.md`](decisions.md), "D295").
+- **More workers never cost a first parse**: no file is slower at any count than
+  at one, nor at 24 workers than at 4.
+- **An archive costs no more to parse than its twin at four workers**: gzip's and
+  zstd's are both level there, so P51's trigger for a zlib entry's inflate ahead
+  is not tripped ([`roadmap-P51-first-parse.md`](roadmap-P51-first-parse.md),
+  "What is checked").
+- **A stream whose decode is no floor is shared**: the gzip and the lz4 dump are
+  both faster at four workers than at one.
 
-**One reader's work on the rows is what the gzip dump falls to.** Every
-compressed row's parse has one reader (`jobs=1`, `bound_by="source"` at 4 and 24 jobs, in
-`runs/51.1-instrument/trial.log`), and the plain dump
-takes one reader 5.08 s, beside which the gzip dump's 5.26 s at four workers
-stands. The two are staged apart and paired by nothing. The zstd dump's longer
-parse is its decode's: `frame-first-pass` reads the same file's metadata-level
-pass at 9.02 s, on an earlier build.
+**A stream of one decode stops at that decode, from four workers on.** Each such
+file is level from 4 to 24, and stands near its metadata-level first pass at one
+worker, a decode with little scan beside it: 9.02 s for the zstd dump and 1.864 s
+for the lz4 (`frame-first-pass`), 2.89 s for the gzip archive and 8.56 s for the
+zstd (`archive-entries`). Those are other sittings', on earlier builds, paired
+with nothing here.
 
-**At one worker the gzip archive is faster than its twin**, by 5%, on 7.3 s of
-CPU against 7.7. That is unattributed.
+**The gzip archive and its twin are level at four workers for two reasons, not
+one.** The archive is at its one inflate, spending 8.1 s of CPU at every count
+from 4 up. The twin's tasks inflate ahead, and it is held by its four workers:
+10.7 s of CPU in 3.07 s of wall is about three and a half of them busy. So the
+twin goes on falling at 12 and 24, where the archive does not, and those two
+**slower** cells are that one inflate's, which the maintainer accepted ahead of
+the reading (the same section of the spec). A change that made the gzip dump
+alone cheaper would part the two at four as well.
 
-**The apparatus line's I/O stall is the machine's, not the reading's.** Six runs
-carry it past 5%, three in a row across the second and third reps of the
-compressed files and three among the plain dump's. Three are their cell's fastest
-rep, two stand among its other reps, and one, the plain dump's last at one worker,
-is its slowest. The gzip dump's one slow rep at 12 workers, 6.15 s, is the run
-after the first three. What read the disk is unattributed.
+**From 12 workers to 24 the gzip dump gains 13% of its wall for 36% more CPU**,
+14.3 s against 19.5. What the rest is spent on is unattributed; 24 is every
+hardware thread of 12 cores. The files of one decode spend 7% to 14% more CPU
+at four workers than at one, which is unattributed too.
+
+**At one worker the gzip archive is faster than its twin**, by 4%, on 7.3 s of
+CPU against 7.6. That is unattributed.
 
 ## What a held line holds resident
 

@@ -177,11 +177,11 @@ through the read contract is returned to here"), and that feed is what this want
 the framing above. Without it a gzip archive of one large table is held at one inflate, level with its twin at four
 workers and well behind at twelve and more
 ([`roadmap-P58-cost-of-shape-inbox.md`](roadmap-P58-cost-of-shape-inbox.md), "A gzip archive of one large table falls
-behind its twin past four workers"). P51 takes it only where its trigger trips
-([`roadmap-P51-first-parse.md`](roadmap-P51-first-parse.md), "What is checked").
+behind its twin past four workers"). P51 leaves it: its trigger, the archive slower than its twin at four workers, was
+read and is not tripped ([`measurements.md`](measurements.md), "What a first parse's readers buy over a compressed
+stream").
 
-**Origin.** The zlib framing's landing, 2026-12-13, and P51's grilling, 2026-12-27. *Contingent on* each site named,
-and on P51's trigger not having tripped.
+**Origin.** The zlib framing's landing, 2026-12-13, and P51's grilling, 2026-12-27. *Contingent on* each site named.
 
 ---
 
