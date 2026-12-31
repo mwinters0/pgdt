@@ -217,15 +217,15 @@ diagnostics:
     [warning] this .xz source has no seek structure (1 block(s), one stream) — a read behind another decodes it again from byte 0 unless its one block is held; recompress with `xz -T0` or `--block-size=<size>` for random access
 ```
 
-`parse` pays it once: it reads forwards, and then once more from the start of
-the file, at the end of the scan, to collect the schema text it saves. `query`
-is where you would feel it, and only on a
-large one — a single-block file the budget has room to hold four times over,
-with room to spare for the decoder itself, is
-decoded once and read from there, so only a bigger one pays the decode again on
-every backward read. How big that is depends on the read-buffer budget, which
-is carved out of your memory allowance (below, "`--jobs` and `--memory`"). The
-remedy is in the message —
+You would feel it only on a large one: a single-block file the budget has room
+to hold four times over, with room to spare for the decoder itself, is decoded
+once and read from there, whatever `--jobs` says. A bigger one is decoded again
+on every backward read. A `parse` of it from the start decodes it three times:
+to check the block its first read stopped inside, for the rows, and at the end
+of the scan to collect the schema text it saves. A `query` pays it at each read
+behind the last. How large a block there is room for depends on the read-buffer
+budget, which is carved out of your memory allowance (below, "`--jobs` and
+`--memory`"). The remedy is in the message —
 recompressing with `xz -T0` or an
 explicit `--block-size` produces a file pgdt can seek into. Files that
 `xz` produced with threads, or that were made by concatenating several `.xz`
@@ -1773,16 +1773,21 @@ Either prints one line, once per scan:
 2026-07-23T14:03:36.912771904Z  INFO scan arrangement jobs=1 asked=24 bound_by="source" would_hold_bytes=111183648
 ```
 
-`jobs=` is what is running, `asked=` is what `scan started` announced,
+The line is about the first table the scan read with fewer workers than were asked
+for, and `jobs=` is what read that table. `asked=` is what `scan started` announced,
 `bound_by=` is which of the two cut it — `source` for a container path the
 budget could not afford, a file that is one piece or a first pass one reader scans
 whatever the budget, `budget`
 for readers it could not afford, a first pass's among them — and
 `would_hold_bytes=` is what the arrangement that was refused would have held,
 which is the read-buffer budget to raise `--memory` past: under `budget`, what pays for
-every worker asked for. **Where the line names no bytes, no `--memory` buys the readers
-back.** It names none of a first pass one reader scans at any budget, of a file that is
-one piece, or of blocks a run reads again, for statistics, after its own first
+every worker asked for, of that table. **Where the line names no bytes, no `--memory` buys
+that table more readers.** The tables after it can still have every worker, or be short of a
+budget that `--memory` raises: in an archive the first may be a small one, and where
+`--statistics-level` names tables apart, one whose rows are not gathered. And a file of one
+`.xz` block, one reader's whatever you set, is still parsed faster by a `--memory` that holds
+the block (above, "One `.xz` file in three"). The line names none of a first pass one
+reader scans at any budget, of a file that is one piece, or of blocks a run reads again, for statistics, after its own first
 pass over a zstd or lz4 dump: those are read in the budget that pass was given, which
 seats fewer readers of the finished index than of the pass. The next
 run over the cache is given one of its own, by the finished index, and seats the readers

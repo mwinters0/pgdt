@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD273 -->
+rather than being deleted. <!-- deficiency-watermark: KD274 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -865,3 +865,10 @@ than reading as a phase nobody has sliced.
   as long as the field that no draw covers. By the code and no run.
   **(b) owned by `M474`**. Detail:
   `crates/pgdt-mapping/src/statistics/gather/column.rs`.
+
+- **KD274** — a parse of an `.xz` file of one block its budget does not hold decodes
+  that block once more than it has use for: reading back over the preamble leaves
+  it, which decodes it to its end to check what was read, and the scan behind
+  checks the same bytes. "D323" is why, a run's outcome being the parcel path's at
+  any budget. **(c) unowned**; promoted by a user parsing such a dump too large to
+  hold. Detail: `crates/pgdt-io/src/source/compressed.rs`.

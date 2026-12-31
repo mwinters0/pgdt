@@ -155,6 +155,13 @@ impl LivePallet {
             return Ok(());
         }
         if at + 1 == pallet.end {
+            // Deficiency register: `deficiency: KD274` — a file of one parcel is
+            // decoded whole here for a read of its start, as a parse's preamble
+            // is when `attach_text` reads back over it, and the scan that begins
+            // it again checks the same bytes, so a parse gets nothing for it
+            // (`docs/design/decisions.md`, "D323"). **(c) unowned**; closing it
+            // means the check owed until the run's reading ends, and dropped
+            // where a later decode has made it.
             return self.read.complete(source);
         }
         self.read.skip_parcel(source)

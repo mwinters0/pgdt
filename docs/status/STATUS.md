@@ -183,10 +183,19 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
   indexed before the run says its line as it did, but for a file of one piece, and so does an entry this run indexed and
   reads again where a larger allowance would seat more; and what an embedder stating its budget outright is told is said
   ("D64", [notes](roadmap-P51.10.5-pass-ended-notes.md)).
+- [ ] **51.10.6** `scan arrangement` says of a run what is the run's. An indexed file whose block the budget does not hold
+  names the budget, which makes "D64" true of the code, and the source is named with no bytes. An entry or member that is
+  one piece goes unsaid, setting no `ceiling=` either, unless the whole dump is one; so does a table whose rows are passed
+  by in a run that gathers or checks others. The bytes are what the run comes to at the count `asked=` names, no `--jobs`
+  stated included. A test for each, failing first, one carving a run at the number told over an archive whose entries'
+  windows differ; whether a one-stream dump's number moves, a gzip dump's blocks read again above all, looked at and said;
+  and the docs of `BoundBy::Source` and `Shortfall`, and the manual: its sample line, both silences, `jobs=` the first
+  short table's, and that `budget` at `jobs=1` can be a block not held
+  ([why](history/2026-12-31.md), "What `scan arrangement` says for a whole run, reviewed: 51.10.6 and `M479` admitted").
 - [ ] **51.11** A fetched compressed dump shared under a stated count, its pass billed once (`KD235`); and an `INSERT`
   run's piece over one holding the parcel it is in from one chunk to the next, or why it is left to decode and download
-  some again said (`KD270`). What such a run says of tables left as its pass ends is 51.10.5's rule. The decodes begun
-  behind the frontier are counted by hand as 51.10.2's are, unless `M478` has landed.
+  some again said (`KD270`). What such a run says of tables left as its pass ends is 51.10.5's rule, and of its
+  source 51.10.6's. The decodes begun behind the frontier are counted by hand as 51.10.2's are, unless `M478` has landed.
 - [ ] **51.12** `first-parse-readers` re-taken, one build: the archive's trigger read.
 - [ ] **51.13** The phase's sitting, and its reading; `measurements.md`'s prose of a first pass's bill and heaptrack's
   account of it with the tables they stand under ([what is stale](history/2026-12-30.md), "`measurements.md`'s prose").
@@ -226,11 +235,4 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **A file of one piece names no bytes, though it was indexed before the run.** 51.10.5's row left the line of a file
-  indexed before the run as it was, and the spec has `scan arrangement` name bytes "only where an allowance seats what
-  was asked" ([`roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse.md), "Counts and the charge"). They part
-  over one file, a dump of a single pallet or `.xz` block: `bound_by="source"` named what one reader of it holds, as the
-  budget to raise `--memory` past, which buys no second reader. **The spec's sentence was taken**, so
-  that line now ends at `bound_by="source"`, as a first pass one reader scans does. *Reconsidering* puts the bytes back
-  for a file indexed before the run, by dropping one condition in `shortfall` (`interior.rs`), the test
-  `a_dump_of_one_pallet_names_no_bytes` and the manual's words on a file that is one piece ("Status on stderr").
+Nothing is open.
