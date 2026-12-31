@@ -1008,17 +1008,14 @@ async fn an_interrupt_as_a_region_ends_the_file_leaves_the_map_whole() {
     assert_eq!(saved.scanned_through, size);
 }
 
-/// A [`ByteRangeSource`] whose reads fail **out of file order**: everything at
-/// or past `fail_at` fails, and the read that starts exactly at `fail_at`
-/// yields to the runtime eight times before it does, where every later one
-/// fails on its first poll.
-///
-/// Of several pieces out at once that would be the arrangement the ordering
-/// rule exists for, the earliest the slowest to come back. The failure names its
-/// own offset, so the test can say *which* read the scan reported.
+/// A [`ByteRangeSource`] whose reads fail **out of file order**: each that
+/// begins at `fail_at` or past it fails, the one at `fail_at` only once another
+/// has. Each failure names its own offset.
 struct FailsOutOfOrder {
     inner: Arc<dyn ByteRangeSource>,
     fail_at: u64,
+    /// Where each read that failed began, in the order they did.
+    failed: tokio::sync::watch::Sender<Vec<u64>>,
 }
 
 impl ByteRangeSource for FailsOutOfOrder {
@@ -1032,10 +1029,10 @@ impl ByteRangeSource for FailsOutOfOrder {
         Box::pin(async move {
             if offset >= self.fail_at {
                 if offset == self.fail_at {
-                    for _ in 0..8 {
-                        tokio::task::yield_now().await;
-                    }
+                    let another = |failed: &Vec<u64>| !failed.is_empty();
+                    self.failed.subscribe().wait_for(another).await.expect("the source is open");
                 }
+                self.failed.send_modify(|failed| failed.push(offset));
                 return Err(pgdt_core::Error::Io(std::io::Error::other(format!(
                     "read failed at {offset}"
                 ))));
@@ -1064,43 +1061,55 @@ impl ByteRangeSource for FailsOutOfOrder {
 }
 
 /// **The lowest-offset error is the one a split region raises**
-/// (`docs/design/decisions.md`, "D52"): every read from the `COPY` block's
-/// `data_offset` on fails, and the scan names that offset.
+/// (`docs/design/decisions.md`, "D52"): of two pieces of one `COPY` block out at
+/// once, the later fails first and the scan names the earlier's failure.
 ///
-/// **Two failures never race here**: a region is entered one piece wide ("D341"),
-/// so its first piece alone is out and fails before a second is cut. This holds
-/// nothing of the order between two pieces' failures.
+/// The first piece is read whole, one alone being out until it is folded
+/// ("D341"). The second fails at its second read, the first's last beginning
+/// where its first does, and not before the third has failed.
 #[tokio::test]
 async fn the_lowest_offset_error_is_the_one_a_split_region_raises() {
+    const CHUNK: usize = 64;
     let mut file = b"COPY public.t (a) FROM stdin;\n".to_vec();
     let data_offset = file.len() as u64;
     for i in 0..2000 {
         file.extend_from_slice(format!("{i}\n").as_bytes());
     }
     file.extend_from_slice(b"\\.\n\nSELECT 1;\n");
+    let size = file.len() as u64;
     let dir = tempfile::tempdir().unwrap();
     let dump = dir.path().join("dump.sql");
     std::fs::write(&dump, &file).unwrap();
     let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
-    let mode = CacheMode::DISABLED;
 
-    let failing = FailsOutOfOrder { inner: Arc::clone(source.source()), fail_at: data_offset };
-    let options = ReadOptions::default().with_chunk_size(64);
+    let advice = source.partitions(data_offset..size, CHUNK, u64::MAX);
+    let second = advice.piece_end(data_offset, size);
+    let third = advice.piece_end(second, size);
+    let fail_at = second + CHUNK as u64;
+    assert!(fail_at < third && third < size, "sanity: the second piece makes several reads");
+    let (failing, source) = source.wrapped(|inner| {
+        let failed = tokio::sync::watch::Sender::default();
+        FailsOutOfOrder { inner, fail_at, failed }
+    });
 
-    let err = map_file(
-        mode.open_source(source.wrap(|_| Arc::new(failing))).await.unwrap(),
-        options,
-        &arranged(4),
+    let (mode, arrangement) = (CacheMode::DISABLED, arranged(4));
+    let (request, cancel) = (StatisticsRequest::DATA, CancellationToken::new());
+    let run = map_file(
+        mode.open_source(source).await.unwrap(),
+        ReadOptions::default().with_chunk_size(CHUNK),
+        &arrangement,
         PostgresInvalidValues::Default,
-        &StatisticsRequest::DATA,
-        &CancellationToken::new(),
-    )
-    .await
-    .expect_err("every worker's read fails");
+        &request,
+        &cancel,
+    );
+    let run = tokio::time::timeout(std::time::Duration::from_secs(60), run).await;
+    let err = run.expect("the third piece is out beside the second").expect_err("both fail");
+    let failed = failing.failed.borrow().clone();
+    assert!(failed[0] >= third, "a later piece failed first: {failed:?}, the third at {third}");
     assert_eq!(
         err.to_string(),
-        format!("io error: read failed at {data_offset}"),
-        "the earliest piece's failure is the one raised, however late it arrived"
+        format!("io error: read failed at {fail_at}"),
+        "the earlier piece's failure is the one raised, however late it arrived"
     );
 }
 
