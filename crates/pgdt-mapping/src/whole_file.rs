@@ -291,7 +291,7 @@ pub async fn map_file(
             cancel,
             extent,
             width: &width,
-            carved: Carved::of(arrangement, &source, extent),
+            carved: Carved::of(arrangement, &source, extent, statistics.row_work(invalid)),
             archive: None,
         },
         cache: &writer,
@@ -494,8 +494,9 @@ async fn map_file_watched(
     // dump whose last few parcels hold several blocks, those the pass ended ahead
     // of, which the forward scan above reads in the same budget. No larger allowance
     // buys those readers, the count's own bill being all the run was carved, so
-    // `scan arrangement` names the budget and no bytes for blocks read again, and
-    // says nothing of those first read here ("D64"). **(c) unowned**.
+    // `scan arrangement` names the budget for blocks read again, with no bytes where
+    // that bill does not pay for their readers, and says nothing of those first read
+    // here ("D64"). **(c) unowned**.
     let backfill =
         backfill_statistics(&at_end, gathering, &mut index, loaded, Backfill::Lacking).await?;
     let checked = checked_before + backfill.checked;

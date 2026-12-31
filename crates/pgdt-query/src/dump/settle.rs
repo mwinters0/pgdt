@@ -12,7 +12,7 @@ use pgdt_core::{BlockHeader, Error, Result};
 use pgdt_dump::cache::{CacheWriter, Opened, SourceWatch};
 use pgdt_dump::internal::{Prepass, announce_read_loop, scan_preamble};
 use pgdt_dump::{ReadOptions, attach_text};
-use pgdt_io::{Arrangement, OwnedSource, ReadingRun};
+use pgdt_io::{Arrangement, OwnedSource, ReadingRun, RowWork};
 use pgdt_mapping::internal::{
     Carved, MapStop, Pass, PassContext, ReadContext, Reread, Target, Width, map_forward,
     read_unread, reread_rows, splice,
@@ -225,7 +225,7 @@ impl ColdPass<'_> {
                 cancel: self.cancel,
                 extent: source_extent,
                 width: self.width,
-                carved: Carved::of(self.arrangement, source, source_extent),
+                carved: Carved::of(self.arrangement, source, source_extent, RowWork::Passed),
             },
             cache: writer,
             watch,

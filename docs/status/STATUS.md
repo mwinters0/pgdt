@@ -183,22 +183,11 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
   indexed before the run says its line as it did, but for a file of one piece, and so does an entry this run indexed and
   reads again where a larger allowance would seat more; and what an embedder stating its budget outright is told is said
   ("D64", [notes](roadmap-P51.10.5-pass-ended-notes.md)).
-- [ ] **51.10.6** `scan arrangement` says of a run what is the run's, by the three rules of "Counts and the charge" in
-  [the spec](../design/roadmap-P51-first-parse.md): the cause, what goes unsaid, and the bytes. An indexed file whose
-  block the budget does not hold names the budget; a table is short only of readers its stream has pieces for; an entry
-  or member of one piece or few, and a table passed by where that is the reason, go unsaid and set no `ceiling=`; the
-  bytes are the run's bill at the count typed. A test for each, failing first: one carving a run at the number told over
-  an archive whose entries' windows differ; no bytes with no `--jobs`; an entry of two pieces, and a table passed by,
-  each ahead of one that is short, whose line is still said, at a stated count and under a ceiling; and the line kept
-  over a plain, an indexed and a fetched source whoever's rows. "D64", the comment over the back-fill in `whole_file.rs`
-  and the docs of `BoundBy::Source` and `Shortfall` with it. The manual: its sample line; each silence, among them an
-  `INSERT` run read again, a count short of nothing but pieces, and a table whose rows this `parse` neither gathers nor
-  checks where `--statistics-level` names tables apart, whether or not another is gathered; "No such line means the
-  count was started as announced", amended by them; `jobs=` the first short table's, and what was seated and not what
-  read it where the block's own end or size left it to one reader; `ceiling=` one fewer than the budget affords over a
-  first pass; that `budget` at `jobs=1` can be a block not held; and "Where the line names no bytes, no `--memory` buys
-  that table more readers", false with no `--jobs` ([why](history/2026-12-31.md), "The account behind `scan
-  arrangement`").
+- [x] **51.10.6** `scan arrangement` says of a run what is the run's, by the three rules of "Counts and the charge" in
+  [the spec](../design/roadmap-P51-first-parse.md): the budget where some budget would seat another reader, a block it does
+  not hold among them, and else the source; a table short only of readers its stream has pieces for, and nothing said, a
+  `ceiling=` among it, of an entry of few pieces or a table passed by; and the run's bill at the count typed, no bytes with
+  none. The manual with it ("D64", [notes](roadmap-P51.10.6-the-run-s-line-notes.md)).
 - [ ] **51.11** A fetched compressed dump shared under a stated count, its pass billed once (`KD235`); and an `INSERT`
   run's piece over one holding the parcel it is in from one chunk to the next, or why it is left to decode and download
   some again said (`KD270`). What such a run says of tables left as its pass ends is 51.10.5's rule, and of its

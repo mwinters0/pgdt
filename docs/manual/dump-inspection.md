@@ -1758,46 +1758,59 @@ says — is refused for memory, naming where it starts, and an `INSERT` run's ro
 its table too, the bytes it needs and, in one figure, what the statistics, the
 other reads and the allocator hold: by `query` before it reads a byte where the map
 records it, and by any pass as it meets it. Two
-things can still cut the count. The file can: a compressed dump whose largest block the
-budget cannot hold is read through the streaming decoder, **serial whatever `--jobs`
-said**, and a gzip, lz4 or zstd dump with no complete index is scanned by one
+things can still cut the count. The file can: one compressed in one piece has one
+reader, and a gzip, lz4 or zstd dump with no complete index is scanned by one
 reader through its first pass where nothing is gathered or checked, or over HTTP
 (above, "gzip files: the first pass builds the index" and "zstd and lz4 files").
-And the budget can: one too small for the readers asked for buys fewer of them,
-and one too small for the text a first pass keeps ready for several leaves that
-pass one reader.
+And the budget can: one too small for the readers asked for buys fewer of them;
+a compressed dump whose largest block it cannot hold is read through the
+streaming decoder, **serial whatever `--jobs` said**; and one too small for the
+text a first pass keeps ready for several leaves that pass one reader.
 Either prints one line, once per scan:
 
 ```
 2026-07-23T14:03:36.891455118Z  INFO scan started bytes=784019857152 resumed_from=98304 chunk_size=1048576 jobs=24 memory_bytes=67108864
-2026-07-23T14:03:36.912771904Z  INFO scan arrangement jobs=1 asked=24 bound_by="source" would_hold_bytes=111183648
+2026-07-23T14:03:36.912771904Z  INFO scan arrangement jobs=1 asked=24 bound_by="budget" would_hold_bytes=1436330752
 ```
 
-The line is about the first table the scan read with fewer workers than were asked
-for, and `jobs=` is what read that table. `asked=` is what `scan started` announced,
-`bound_by=` is which of the two cut it — `source` for a container path the
-budget could not afford, a file that is one piece or a first pass one reader scans
-whatever the budget, `budget`
-for readers it could not afford, a first pass's among them — and
-`would_hold_bytes=` is what the arrangement that was refused would have held,
-which is the read-buffer budget to raise `--memory` past: under `budget`, what pays for
-every worker asked for, of that table. **Where the line names no bytes, no `--memory` buys
-that table more readers.** The tables after it can still have every worker, or be short of a
-budget that `--memory` raises: in an archive the first may be a small one, and where
-`--statistics-level` names tables apart, one whose rows are not gathered. And a file of one
-`.xz` block, one reader's whatever you set, is still parsed faster by a `--memory` that holds
-the block (above, "One `.xz` file in three"). The line names none of a first pass one
-reader scans at any budget, of a file that is one piece, or of blocks a run reads again, for statistics, after its own first
-pass over a zstd or lz4 dump: those are read in the budget that pass was given, which
-seats fewer readers of the finished index than of the pass. The next
-run over the cache is given one of its own, by the finished index, and seats the readers
-its allowance affords by that. The line comes once the block it is about has been read,
-so a long table's may follow `first pass complete`. **No such line means the
-count was started as announced**, or that the block was left to one reader for
-its own sake: a file's tail shorter than one reader's share, a block the
-source advises reading as one piece, or one ending in the megabyte pgdt read its
-header in. Nor is anything said of the few tables a run has left to read as its own first
-pass ends, which may be read by fewer workers than were asked for.
+The line is about the first table the scan was short of workers for, and speaks for the
+rest. `jobs=` is how many workers that table was given — a later one may get fewer, and one
+that ends within a megabyte or so, or lies at the file's tail, is read by one all the same.
+`asked=` is what `scan started` announced, and `bound_by=` is which of the two cut it:
+
+- `source` where no `--memory` would give it a second reader: a file that is one piece, or a
+  first pass one reader scans whatever the budget;
+- `budget` where more memory would. `jobs=1` can then mean a compressed file whose largest
+  block the budget does not hold, as above, which one reader decodes as it goes; the warning
+  `parse` prints ahead of the scan names the least that holds it.
+
+`would_hold_bytes=` comes with `budget`: the read-buffer budget that pays for every worker you
+asked for, over every table of the file, and so what to raise `--memory` past. A file cut into
+fewer pieces than that needs less. **It is left out where there is no such number**: with no
+`--jobs`, where a larger `--memory` raises the count along with the budget; and for blocks a run
+reads again, for statistics, after its own first pass over a zstd or lz4 dump, which no
+`--memory` buys more readers. Those are read in the budget that pass was given, which seats fewer
+readers of the finished index than of the pass; the next run over the cache is given one of its
+own, by the finished index. And a file of one `.xz` block, one reader's whatever you set, is
+still parsed faster by a `--memory` that holds the block (above, "One `.xz` file in three").
+
+The line comes once the block it is about has been read, so a long table's may follow `first
+pass complete`. **No such line means the count was started as announced**, or that all a table
+was short of is its own:
+
+- workers it has no piece for: a dump of five blocks at `--jobs 24` says nothing once five
+  are paid for, and a table of an archive that is one piece, or no more than the workers it
+  was given, says nothing of the tables behind it;
+- a table whose rows this `parse` neither gathers nor checks, where `--statistics-level` names
+  tables apart: a first pass reads it with one reader, and says nothing of it whether or not it
+  meets a table it does gather;
+- the few tables left to read as a run's own first pass ends, which may be read by fewer
+  workers than were asked for;
+- a block left to one reader for its size or place: a file's tail shorter than one reader's
+  share, a block the source advises reading as one piece, or one ending in the megabyte pgdt
+  read its header in;
+- an `INSERT` run read again, for statistics or a check, which one reader reads whatever
+  `--jobs` says.
 
 **What no line means is that the count was started — not that every worker
 read at once, nor that it was the right count.** A `query` reads its pieces
@@ -1813,11 +1826,12 @@ what runs: it is the most the scan may widen to. Over a compressed file's first
 pass a worker scans once there is text ready for it; over a plain file the scan starts each kind
 of data on one worker and reads wider only where that is measurably faster
 (above, `--jobs`). So the line says `ceiling=` where a stated count's says
-`jobs=` — the readers the budget affords at that count, followed by `asked=`
-and `bound_by=` as above where the budget affords fewer than asked — and a plain file's
-`scan complete` says how wide it settled, `copy_width=` over the dump's
-`COPY` blocks and `insert_width=` over its `INSERT` runs, each only where the
-scan split one:
+`jobs=` — the readers the budget affords at that count, and one fewer over a first pass,
+whose decompressing is a worker's; followed by `asked=` and `bound_by=` as above where the
+budget affords fewer than asked. A table that says nothing for a reason of its own (above)
+leaves the line to the next. A plain file's `scan complete` says how wide it
+settled, `copy_width=` over the dump's `COPY` blocks and `insert_width=` over its
+`INSERT` runs, each only where the scan split one:
 
 ```
 2026-07-23T14:03:36.912771904Z  INFO scan arrangement ceiling=12

@@ -297,6 +297,19 @@ impl std::fmt::Debug for Decoded {
     }
 }
 
+/// **What alone keeps the first pass over a stream from decoding ahead of its
+/// readers**, one reader then having the stream ([`Partitioning::held_back`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeldBack {
+    /// Its rows are only passed, no reader gathering or checking them: one reader
+    /// has it at any budget.
+    RowsPassed,
+    /// The budget of the runs reading it does not hold this, what the pass and the
+    /// readers beside it would: a run holding [`WorkerMemory::at`] a count of it has
+    /// that many workers, the pass's own among them.
+    Budget(WorkerMemory),
+}
+
 /// A source's answer to [`ByteRangeSource::partitions`](crate::ByteRangeSource::partitions): where to split, what
 /// one partition holds resident while it reads, and what a batch held across
 /// reads pins.
@@ -322,9 +335,9 @@ pub struct Partitioning {
     placing: Option<Placing>,
     /// Which of its parcels are in memory ([`Partitioning::decoded`]).
     decoded: Option<Decoded>,
-    /// What several readers of it would hold, where the budget alone leaves it to
-    /// one ([`Partitioning::unafforded`]).
-    unafforded: Option<WorkerMemory>,
+    /// What alone leaves it to one reader, of a stream still being indexed
+    /// ([`Partitioning::held_back`]).
+    held_back: Option<HeldBack>,
 }
 
 impl Partitioning {
@@ -341,7 +354,7 @@ impl Partitioning {
             one_reader: false,
             placing: None,
             decoded: None,
-            unafforded: None,
+            held_back: None,
         }
     }
 
@@ -360,7 +373,7 @@ impl Partitioning {
             one_reader: false,
             placing: None,
             decoded: None,
-            unafforded: None,
+            held_back: None,
         }
     }
 
@@ -419,22 +432,19 @@ impl Partitioning {
         self.placing.as_ref()
     }
 
-    /// State that the stream is still being indexed, and left to one reader because
-    /// the budget of the runs reading it does not hold `bill`, what its pass and the
-    /// readers beside it would.
-    pub(crate) fn short_of(mut self, bill: WorkerMemory) -> Self {
-        self.unafforded = Some(bill);
+    /// State that the stream is still being indexed, and left to one reader by
+    /// `held_back` alone, where anything is.
+    pub(crate) fn held_back_by(mut self, held_back: Option<HeldBack>) -> Self {
+        self.held_back = held_back;
         self
     }
 
-    /// **What a stream's first pass and its readers would hold, where the budget
-    /// alone keeps the pass from decoding ahead of them**, so that one reader is
-    /// advised: a run holding [`WorkerMemory::at`] a count of it has that many
-    /// workers, the pass's own among them. `None` where the pass does go ahead
+    /// **What alone keeps a stream's first pass from decoding ahead of its
+    /// readers**, so that one reader is advised. `None` where the pass does go ahead
     /// ([`Partitioning::placing`]), and where the source would leave the stream to one
-    /// reader whatever the budget (`docs/design/decisions.md`, "D64").
-    pub fn unafforded(&self) -> Option<WorkerMemory> {
-        self.unafforded
+    /// reader whatever its rows and the budget (`docs/design/decisions.md`, "D64").
+    pub fn held_back(&self) -> Option<HeldBack> {
+        self.held_back
     }
 
     /// This advice, asked of the stretch of a file holding an entry's bytes among

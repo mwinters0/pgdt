@@ -5,7 +5,8 @@
 use std::num::NonZeroU64;
 
 use pgdt_core::BlockHeader;
-use pgdt_model::{Block, BoundsSet, DumpMetadata, GroupSizing};
+use pgdt_io::RowWork;
+use pgdt_model::{Block, BoundsSet, DumpMetadata, GroupSizing, PostgresInvalidValues};
 
 use super::density::BlockStatisticsExt;
 use super::stored::bounded_columns;
@@ -164,6 +165,16 @@ impl StatisticsRequest {
     pub fn gathers(&self) -> bool {
         self.selection.default == StatisticsLevel::Data
             || self.selection.overrides.iter().any(|(_, level)| *level == StatisticsLevel::Data)
+    }
+
+    /// **What a mapping pass asked this does with the rows it reads**, `invalid` what
+    /// it does with a field its type's `*_in` refuses: what its arrangement is resolved
+    /// by ([`ArrangementRequest::of`](pgdt_io::ArrangementRequest::of)).
+    pub fn row_work(&self, invalid: PostgresInvalidValues) -> RowWork {
+        match self.gathers() || invalid == PostgresInvalidValues::Strict {
+            true => RowWork::Recorded,
+            false => RowWork::Passed,
+        }
     }
 
     /// The group size this request gathers at, before any merge.

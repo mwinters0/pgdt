@@ -3,8 +3,8 @@
 A first pass that its run's budget alone keeps from decoding ahead of its readers says `bound_by="budget"` on `scan
 arrangement`, with what the pass and the count asked would hold; one its source leaves to one reader at any budget says
 `source`, with no bytes. The rule is "D64" ([`decisions.md`](../design/decisions.md)); the code is
-`Partitioning::unafforded`, which the pass's advice and an unread entry's both state, `Holdings::short_of_a_decode`, and
-`shortfall` in `pgdt-mapping`'s `interior.rs`.
+`Partitioning::held_back`, which the pass's advice and an unread entry's both state, `Holdings::held_back`, and
+`delivery` in `pgdt-mapping`'s `interior.rs`.
 
 ## What it does not say elsewhere
 

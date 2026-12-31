@@ -30,13 +30,14 @@ the map); a `--restart` flag.
 ### D64 An omitted `--jobs` asks the source; provenance is the CLI's fact
 Absence recommends (the source's `default_workers`), a stated count is never lowered at resolution, zero is refused;
 whether a count was typed or found rides the `Arrangement` (`recommended_jobs`), never `Parallelism`, which every pool
-reads. The CLI announces flags and limit before the open, the arrangement after (a fresh `.xz` walks footers first); a
-pass says what it did as it does it. Status goes to one stderr subscriber. An index build is announced by its source: at
-`info` where its cost is the scan's (a local walk; a first pass), at `warn` before one beyond it (a fetched `.xz` walk).
-`scan arrangement` corrects the count, a ceiling never as `jobs=`: it names the budget, or a source leaving one reader
-at any, and bytes only where an allowance seats what was asked (`Arrangement::most_budget`); a table first read past the
-run's own first pass goes unsaid. A probe's widths are `scan complete`'s (D201). Rejected: a first pass's decode in the
-arrangement's lines; `pgdt` saying a pass's lines from what it hands back.
+reads. The CLI announces flags and limit before the open, the arrangement after; a pass says what it did as it does it.
+An index build is announced by its source: at `info` where its cost is the scan's, at `warn` before one beyond it (a
+fetched `.xz` walk). `scan arrangement` corrects the count, a ceiling never as `jobs=`,
+by what is the run's: the budget, where some budget seats another reader the stream has a piece for, else the source;
+and the run's bill at a count typed (`Arrangement::most_budget`). What is one table's goes unsaid: an entry's few
+pieces, rows a gathering run passes, a first read past the run's own first pass. A probe's widths are `scan
+complete`'s (D201). Rejected: the source named for a block the budget does not hold; a line a table; `pgdt` saying a
+pass's lines.
 
 ### D66 Typed output is what `pg_dump` writes under UTC, `hex` and `extra_float_digits = 3`, byte for byte, but for a value its type cannot hold
 Every value renders back to its `*_out` text under those settings, which is what `pg_dump` wrote under them (I4) and

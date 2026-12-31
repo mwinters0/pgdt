@@ -8,7 +8,7 @@ use pgdt_core::Result;
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::{CacheWriter, SourceWatch};
 use pgdt_dump::internal::{announce_read_loop, block_source};
-use pgdt_io::{Arrangement, Extent, Ledger, OwnedSource, ReadingRun, RegisteredRun};
+use pgdt_io::{Arrangement, Extent, Ledger, OwnedSource, ReadingRun, RegisteredRun, RowWork};
 use pgdt_model::{Archive, BlockStart, DumpIndex, PostgresInvalidValues};
 use tokio_util::sync::CancellationToken;
 
@@ -63,34 +63,79 @@ pub struct ReadContext<'a> {
 /// the count asked for, and which reads it says nothing of
 /// (`docs/design/decisions.md`, "D64").
 ///
-/// The default is a budget stated outright, over a file whose index was held.
+/// The default is a budget stated outright, over a file whose index was held, by a
+/// run recording no row.
 #[derive(Clone, Copy, Default)]
 pub struct Carved<'a> {
-    /// The largest budget any allowance carves it, `None` where any may be stated
-    /// ([`Arrangement::most_budget`]).
-    most_budget: Option<u64>,
-    /// The file, where no index of it was held as the pass was carved.
-    unindexed: Option<&'a OwnedSource>,
+    naming: Naming,
+    /// The file the run reads, which an entry of it or a member is read out of.
+    file: Option<&'a OwnedSource>,
+    /// Whether the run reads it by a first pass of its own, no index of it being held
+    /// as the run was carved: never of blocks read again ([`ReadContext::again`]).
+    first_pass: bool,
+    /// Whether the run was asked to gather or check any row, whichever it comes to.
+    records: bool,
+}
+
+/// Which bytes `scan arrangement` may name of a budget short of the count asked for.
+#[derive(Clone, Copy, Default)]
+enum Naming {
+    /// What the table's own readers would hold: the budget was carved of no request,
+    /// so any may be stated.
+    #[default]
+    Tables,
+    /// The run's bill at the count typed, this many ([`Arrangement::most_budget`]).
+    Runs(u64),
+    /// None, no count being typed: a larger allowance raises the count with the
+    /// budget.
+    None,
 }
 
 impl<'a> Carved<'a> {
-    /// A pass over `file` under `arrangement`, `extent` where the file ended, as far
-    /// as was known, as it was carved.
-    pub fn of(arrangement: &Arrangement, file: &'a OwnedSource, extent: Extent) -> Self {
-        let unindexed = extent.exact().is_none().then_some(file);
-        Self { most_budget: arrangement.most_budget(), unindexed }
+    /// A pass doing `work` with the rows of `file` under `arrangement`, `extent`
+    /// where the file ended, as far as was known, as it was carved.
+    pub fn of(
+        arrangement: &Arrangement,
+        file: &'a OwnedSource,
+        extent: Extent,
+        work: RowWork,
+    ) -> Self {
+        let naming = match (arrangement.most_budget(), arrangement.recommended_jobs()) {
+            (_, Some(_)) => Naming::None,
+            (Some(most), None) => Naming::Runs(most),
+            (None, None) => Naming::Tables,
+        };
+        let first_pass = extent.exact().is_none();
+        Self { naming, file: Some(file), first_pass, records: work == RowWork::Recorded }
     }
 
-    /// Whether some allowance carves the pass a budget of `bytes`.
-    pub(crate) fn affords(&self, bytes: u64) -> bool {
-        self.most_budget.is_none_or(|most| bytes <= most)
+    /// **The bytes to name of a run holding `budget`**, short of the readers of a
+    /// table which hold `needs` at the count asked for: the run's own bill at that
+    /// count, where it is more than the run holds and pays for them. A run may be
+    /// carved less than a table read again needs (`KD267`).
+    pub(crate) fn names(&self, needs: u64, budget: u64) -> Option<u64> {
+        match self.naming {
+            Naming::Tables => Some(needs),
+            Naming::Runs(most) => (budget < most && needs <= most).then_some(most),
+            Naming::None => None,
+        }
+    }
+
+    /// Whether the run was asked to gather or check any row.
+    pub(crate) fn records(&self) -> bool {
+        self.records
+    }
+
+    /// The file, where `source` is another: one of its entries', or a member's.
+    pub(crate) fn file_of(&self, source: &OwnedSource) -> Option<&'a OwnedSource> {
+        self.file.filter(|file| !Arc::ptr_eq(file.source(), source.source()))
     }
 
     /// **Whether the pass's own first pass over the file has ended**, so that what is
     /// left to read is arranged in a budget carved for one that is gone. Never of
     /// blocks read again ([`ReadContext::again`]).
     pub(crate) async fn pass_ended(&self) -> Result<bool> {
-        match self.unindexed {
+        match self.file.filter(|_| self.first_pass) {
             Some(file) => Ok(file.extent().await?.exact().is_some()),
             None => Ok(false),
         }
@@ -108,7 +153,7 @@ impl<'a> ReadContext<'a> {
     /// ended is then no reason to say nothing of their readers, who may be most of
     /// what the run has left to do.
     pub(crate) fn again(self) -> Self {
-        Self { carved: Carved { unindexed: None, ..self.carved }, ..self }
+        Self { carved: Carved { first_pass: false, ..self.carved }, ..self }
     }
 
     /// What the block starting at `start` is read through: its own source

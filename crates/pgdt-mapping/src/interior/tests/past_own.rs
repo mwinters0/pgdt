@@ -218,13 +218,13 @@ async fn two_readers_are_seated_where_their_line_is_afforded_too() {
         };
         let (ledger, cancel) = (Ledger::unlimited(), CancellationToken::new());
         let ctx = reads(&source, &options, &ledger, &cancel, size);
-        let (arrangement, shortfall) = arranged(&ctx, 0);
-        (arrangement.map(|arrangement| arrangement.workers), shortfall)
+        let (arrangement, delivery) = arranged(&ctx, 0);
+        (arrangement.map(|arrangement| arrangement.workers), delivery)
     };
-    assert_eq!(seated(two), (Some(2), None));
+    assert_eq!(seated(two), (Some(2), Delivery::Full));
     let bound_by = BoundBy::Budget;
     let short = Shortfall { asked: 2, delivered: 1, bound_by, would_hold_bytes: Some(two) };
-    assert_eq!(seated(two - 1), (None, Some(short)));
+    assert_eq!(seated(two - 1), (None, Delivery::Short(short)));
 }
 
 /// **A line given up past a piece's own rows is read again by a decode drawn for**,

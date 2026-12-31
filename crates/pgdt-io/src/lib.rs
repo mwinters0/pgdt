@@ -28,7 +28,7 @@ pub use ledger::{Admission, Draw, Floor, Holder, Ledger, RunFloor};
 pub use memory::{DEFAULT_MEMORY_BUDGET, MemoryLimit, available_memory, discover_memory_limit};
 pub use parallelism::{BatchSpan, Parallelism, RowWork, WorkerMemory};
 pub use partition::{
-    AtHand, Decoded, PartitionBoundaries, PartitionRead, Partitioning, Placed, Placing,
+    AtHand, Decoded, HeldBack, PartitionBoundaries, PartitionRead, Partitioning, Placed, Placing,
     RetainedUnit,
 };
 pub use source::{

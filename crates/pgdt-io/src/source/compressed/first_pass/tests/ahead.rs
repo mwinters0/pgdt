@@ -5,7 +5,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use crate::partition::Placed;
+use crate::partition::{HeldBack, Placed};
 use crate::source::RegisteredRun;
 use crate::source::compressed::parcels::{Claim, DecodedParcel, ParcelKey};
 use crate::source::compressed::{Codec, CompressedFileSource};
@@ -252,13 +252,17 @@ async fn a_fetched_pass_never_runs_ahead_of_its_readers() {
         assert_eq!(passed.at(4), passed.at(1) + (3 << 20), "{}", passes.codec);
         assert_eq!(passed.at(1), bill(&local, crate::RowWork::Recorded).at(1), "{}", passes.codec);
 
-        // Short of memory too, it is still its source that leaves it one reader.
+        // Short of memory too, or its rows only passed, it is still its source that
+        // leaves it one reader.
         for (pass, short) in [(&fetched, false), (&local, true)] {
             let run = ReadingRun::new(Parallelism::workers(8, 1));
             let _registered = run.register(pass);
+            let held_back = || pass.partitions(0..payload.len() as u64, chunk, 1).held_back();
+            let passed = short.then_some(HeldBack::RowsPassed);
+            assert_eq!(held_back(), passed, "{}", passes.codec);
             let _scanning = pass.holdings().scanning();
-            let advice = pass.partitions(0..payload.len() as u64, chunk, 1);
-            assert_eq!(advice.unafforded().is_some(), short, "{}", passes.codec);
+            let budget = |held| matches!(held, HeldBack::Budget(_));
+            assert_eq!(held_back().map(budget), short.then_some(true), "{}", passes.codec);
         }
         let _reading = gathering(&fetched, 8);
         let advice = fetched.partitions(0..payload.len() as u64, chunk, 1 << 30);

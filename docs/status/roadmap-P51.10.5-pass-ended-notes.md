@@ -2,7 +2,7 @@
 
 `scan arrangement` names bytes only where some allowance seats what was asked, and says nothing of a table first read
 after the run's own first pass has ended. The rule is "D64" ([`decisions.md`](../design/decisions.md)); the code is
-`Carved` in `pgdt-mapping`'s `context.rs`, which `arrange` and `shortfall` ask in `interior.rs`, and
+`Carved` in `pgdt-mapping`'s `context.rs`, which `arrange` and `delivery` ask in `interior.rs`, and
 `Arrangement::most_budget`.
 
 ## What it does not say elsewhere
@@ -21,10 +21,6 @@ after the run's own first pass has ended. The rule is "D64" ([`decisions.md`](..
 
 ## Left
 
-- **The line speaks for the run off the first table short**, so an archive's entry of one piece, or a table whose rows are
-  passed by, can say `source` of a run that shares the rest; an indexed file whose block the budget does not hold names the
-  source too, with one reader's bytes; and the budget's bytes are that table's bill and not the run's. Each is 51.10.6's
-  ([why](history/2026-12-31.md)).
 - **A back-fill keeps a flag of its own**, so a run can say a second line, as before.
 - **Every reader `KD267` names is still missing**; only what is said of them has moved.
 
@@ -36,7 +32,5 @@ arranging again above has none, being a race between two threads. No figure is t
 
 ## What the next slices inherit
 
-- **51.10.6**: `Carved` keeps the dump's own file only where it was not indexed, and `most_budget` is at the count
-  recommended before an allowance lowered it, not at the one `asked=` says.
 - **51.11**: a fetched pass's tables left at its end go unsaid already, `Carved` asking the file and not its transport. Its
   bill moves `most_budget` with it.

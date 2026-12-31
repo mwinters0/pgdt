@@ -309,7 +309,7 @@ pub async fn backfill_block(
         cancel: &cancel,
         extent,
         width: &width,
-        carved: Carved::of(arrangement, source, extent),
+        carved: Carved::of(arrangement, source, extent, request.row_work(invalid)),
     };
     let allowance = arrangement.statistics_allowance();
     backfill_one(ctx, allowance, invalid, request, metadata, database, block).await

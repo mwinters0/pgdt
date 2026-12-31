@@ -494,6 +494,16 @@ pub fn compressed_as(plain: &[u8], suffix: &str) -> Vec<u8> {
     }
 }
 
+/// `plain` as one zstd frame declaring a window of `1 << log` bytes, which its decode
+/// holds.
+pub fn zstd_windowed(plain: &[u8], log: u32) -> Vec<u8> {
+    use std::io::Write;
+    let mut encoder = zstd::stream::Encoder::new(Vec::new(), 1).unwrap();
+    encoder.window_log(log).unwrap();
+    encoder.write_all(plain).unwrap();
+    encoder.finish().unwrap()
+}
+
 /// [`sandboxed`] applied to the hand-written [`edge_cases`] dump — the
 /// cache tests' default subject.
 pub fn sandboxed_edge_cases() -> (tempfile::TempDir, PathBuf) {

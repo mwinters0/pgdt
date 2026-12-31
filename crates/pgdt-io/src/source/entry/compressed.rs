@@ -17,7 +17,7 @@ use pgdt_core::{ArchiveRefusal, ChunkPlace, EntryName, Error, Result};
 
 use crate::ledger::RunFloor;
 use crate::parallelism::{RowWork, WorkerMemory};
-use crate::partition::{PartitionRead, Partitioning, Placing, RetainedUnit};
+use crate::partition::{HeldBack, PartitionRead, Partitioning, Placing, RetainedUnit};
 
 use super::super::compressed::{CompressedFileSource, HeldIn, Named, ends_inside};
 use super::super::holdings::{EntryCharge, Holdings, OwnedSource, Readers};
@@ -299,9 +299,9 @@ impl Reading {
         self.holdings.decodes_ahead(bill, self.passes())
     }
 
-    /// Whether the budget alone keeps one from it ([`Holdings::short_of_a_decode`]).
-    fn short_of_a_decode(&self, bill: WorkerMemory) -> bool {
-        self.holdings.short_of_a_decode(bill, self.passes())
+    /// What alone keeps one from it ([`Holdings::held_back`]).
+    fn held_back(&self, bill: WorkerMemory) -> Option<HeldBack> {
+        self.holdings.held_back(bill, self.passes())
     }
 
     /// How many first passes run over the archive with one over it among them.
@@ -521,8 +521,8 @@ impl ByteRangeSource for CompressedEntry {
     /// first piece's read does, a plan asking as much of an entry it may never read
     /// ("D7"). Elsewhere a single partition, all of it one reader's,
     /// each more passing over it from its start, priced as the archive's reader is,
-    /// and saying what the budget is short of where that alone keeps the pass from
-    /// going ahead ([`Partitioning::unafforded`]).
+    /// and saying what alone keeps the pass from going ahead, its rows only passed or
+    /// the budget ([`Partitioning::held_back`]).
     fn partitions(&self, range: Range<u64>, chunk: usize, budget: u64) -> Partitioning {
         if let Some(indexed) = self.entry.indexed() {
             return indexed.partitions(range, self.read_into(chunk), budget);
@@ -539,10 +539,7 @@ impl ByteRangeSource for CompressedEntry {
         }
         let memory = self.archive.default_worker_memory(chunk, RowWork::Replayed);
         let one = Partitioning::single(0).costing(memory.unwrap_or_default()).by_one_reader();
-        match read && self.entry.short_of_a_decode(bill) {
-            true => one.short_of(bill),
-            false => one,
-        }
+        one.held_back_by(self.entry.held_back(bill).filter(|_| read))
     }
 
     fn parcel_decode_bytes(&self, chunk: usize) -> Option<u64> {

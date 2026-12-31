@@ -1477,6 +1477,25 @@ async fn a_remote_gzip_member_is_downloaded_once_by_a_first_pass_inflating_ahead
     assert_eq!(next, bytes.len() as u64, "the object, once");
 }
 
+/// **A fetched first pass is its source's to leave to one reader, whoever's rows it
+/// reads** (`docs/design/decisions.md`, "D64"): a table a run gathering others passes by
+/// says so, as one gathered does.
+#[test]
+fn a_remote_first_pass_names_its_source_whoever_s_rows_it_reads() {
+    // Longer than its preamble's read, which would otherwise be the whole pass.
+    let oracle = Oracle::serving(scattered_gzip_dump(1, 4 << 20)).start();
+    let url = oracle.url_for("dump.sql.gz");
+    for level in ["data", "metadata,public.nosuch=data"] {
+        let dir = tempfile::tempdir().unwrap();
+        let out =
+            run_in(&dir, &["parse", "--source", &url, "--jobs", "4", "--statistics-level", level]);
+        let said = String::from_utf8_lossy(&out.stderr);
+        let line = said.lines().find(|line| line.contains("scan arrangement")).expect(&said);
+        let ends = "scan arrangement jobs=1 asked=4 bound_by=\"source\"";
+        assert!(line.ends_with(ends), "{level}: {line}");
+    }
+}
+
 #[test]
 fn parse_and_query_over_a_remote_gzip_member_inflate_ahead_and_answer_what_the_local_file_does() {
     // A `parse` stating its workers says its first pass inflates ahead on

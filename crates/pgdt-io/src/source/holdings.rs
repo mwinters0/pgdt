@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use crate::parallelism::{Parallelism, WorkerMemory};
+use crate::partition::HeldBack;
 
 use super::compressed::parcels::DecodeBudget;
 use super::pool::BufferPool;
@@ -239,21 +240,25 @@ impl Holdings {
     /// `docs/design/decisions.md`, "D295", "D344"). Asked by the pass, and ahead
     /// of one begun over an archive's entry ("D345").
     pub(in crate::source) fn decodes_ahead(&self, bill: WorkerMemory, passes: usize) -> bool {
-        self.spares_a_decode(passes) && self.holds_a_decode(bill, passes)
-    }
-
-    /// **Whether the budget alone keeps a first pass from going ahead of its
-    /// readers**: [`Self::decodes_ahead`] in all but what `bill` holds, which is what
-    /// its advice then says the run is short of
-    /// ([`Partitioning::unafforded`](crate::Partitioning::unafforded)).
-    pub(in crate::source) fn short_of_a_decode(&self, bill: WorkerMemory, passes: usize) -> bool {
-        self.spares_a_decode(passes) && !self.holds_a_decode(bill, passes)
-    }
-
-    /// Whether rows are scanned and a thread is spare beside those scanning them,
-    /// for each of `passes` first passes.
-    fn spares_a_decode(&self, passes: usize) -> bool {
         self.spare_threads(passes).is_some_and(|spare| spare > 0)
+            && self.holds_a_decode(bill, passes)
+    }
+
+    /// **What alone keeps a first pass from going ahead of its readers**, where
+    /// [`Self::decodes_ahead`] says it does not: no reader scanning rows, or the
+    /// budget, which does not hold `bill`; and `None` where no thread is spare for it.
+    /// Its advice then says so
+    /// ([`Partitioning::held_back`](crate::Partitioning::held_back)).
+    pub(in crate::source) fn held_back(
+        &self,
+        bill: WorkerMemory,
+        passes: usize,
+    ) -> Option<HeldBack> {
+        match self.spare_threads(passes) {
+            None => Some(HeldBack::RowsPassed),
+            Some(0) => None,
+            Some(_) => (!self.holds_a_decode(bill, passes)).then_some(HeldBack::Budget(bill)),
+        }
     }
 
     /// Whether the share of the budget each of `passes` first passes has holds

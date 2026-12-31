@@ -127,8 +127,8 @@ pub struct ArrangementRequest {
     ///
     /// **What it comes to at the count is the most any allowance carves**, so a
     /// caller stating a cost of its own here, or none, has stated its budget
-    /// outright: a mapping pass short of a reader then says the budget is, and the
-    /// bytes that would seat it only where they are within that
+    /// outright: a mapping pass short of a reader then says the budget is, and names
+    /// this as the bytes that would seat it only where it pays for the readers
     /// ([`Arrangement::most_budget`]).
     pub worker_memory: Option<WorkerMemory>,
     /// The read-buffer budget other arrangements drawing on the same
@@ -506,9 +506,10 @@ impl Arrangement {
 
     /// **The largest read-buffer budget any allowance carves its request**: what
     /// the count asked for, before an allowance lowered it, spends of the cost it
-    /// was stated beside. A pass needing more for its readers names no bytes a
-    /// larger allowance would provide (`docs/design/decisions.md`, "D64"). `None`
-    /// where the budget was carved of no request, so any number may be stated.
+    /// was stated beside. It is what a pass short of a stated count names as the bytes
+    /// that seat it, over every table it reads, and it names none where a table's
+    /// readers need more (`docs/design/decisions.md`, "D64"). `None` where the budget
+    /// was carved of no request, so any number may be stated.
     pub fn most_budget(&self) -> Option<u64> {
         self.most_budget
     }

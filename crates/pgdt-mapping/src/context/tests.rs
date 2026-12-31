@@ -107,3 +107,25 @@ async fn a_block_s_own_source_is_announced_to_and_read_to_its_own_end() {
     let ended = Told::Owner(internal::Told::Run(run, false));
     assert_eq!(entry.told.lock().unwrap().last(), Some(&ended));
 }
+
+/// **The bytes named are the run's bill at a count typed**, over any table they pay for
+/// and a budget short of them; those of the table alone where the budget was carved of
+/// no request; and none with no count typed (`docs/design/decisions.md`, "D64").
+#[test]
+fn the_bytes_named_are_the_run_s_at_a_count_typed() {
+    let (_, file) = Announced::new(1000);
+    let run = |jobs| {
+        let cost = Some(pgdt_io::WorkerMemory::per_worker(10));
+        let request = pgdt_io::ArrangementRequest::recommended(4, cost);
+        let request = pgdt_io::ArrangementRequest { jobs, ..request };
+        let arrangement = Arrangement::resolve(&pgdt_io::Allowance::Stated(1 << 30), request);
+        Carved::of(&arrangement.unwrap(), &file, Extent::Exact(1000), RowWork::Passed)
+    };
+    let typed = run(pgdt_io::Jobs::Stated(4));
+    assert_eq!([30, 40, 41].map(|needs| typed.names(needs, 39)), [Some(40), Some(40), None]);
+    assert_eq!(typed.names(30, 40), None, "the run holds them");
+    for found in [pgdt_io::Jobs::Recommended(4), pgdt_io::Jobs::Ceiling(4)] {
+        assert_eq!(run(found).names(30, 20), None, "{found:?}");
+    }
+    assert_eq!(Carved::default().names(30, 20), Some(30));
+}

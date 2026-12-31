@@ -37,8 +37,8 @@ use pgdt_dump::internal::{
 };
 use pgdt_dump::{CopyEnd, ScannedLine};
 use pgdt_io::{
-    BlockingRead, Decoded, Extent, FoldThreads, Holder, OwnedSource, PartitionRead, Partitioning,
-    Placed, Scanning, WaitPolicy, WorkerMemory,
+    BlockingRead, Decoded, Extent, FoldThreads, HeldBack, Holder, OwnedSource, PartitionRead,
+    Partitioning, Placed, Scanning, WaitPolicy, WorkerMemory,
     internal::{ReaderThread, worker_count},
 };
 use pgdt_model::internal::{Recorder, RowObserver};
@@ -112,37 +112,32 @@ pub(crate) struct RegionOutcome {
 /// ceiling, the most it may read at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct ArrangementReport {
-    /// What the arrangement delivered, where it delivered less than
-    /// [`pgdt_io::Parallelism::jobs`] asked for and the reason is the budget's or
-    /// the source's. `None` where the full count ran, where one reader was
-    /// asked for, where the run's own first pass had ended before a first read
-    /// ([`arrange`]), or where only this region stood in the way — its size, or
-    /// the source advising it one partition where the file advises more
-    /// ([`Shortfall`]).
+    /// What the arrangement delivered, where the run is short of readers its budget
+    /// or its source keeps from it ([`Shortfall`], which says what is not said).
     pub shortfall: Option<Shortfall>,
     /// **The most readers a pass under a ceiling may read at**: the readers the
     /// budget affords at its count, one fewer where a first pass's thread is one
     /// of them, which no lap is read wider than
     /// (`docs/design/decisions.md`, "D201"). `None` where the pass's count is
-    /// fixed, or where neither a cut nor a shortfall
-    /// arranged anything, as [`Shortfall`] stays silent there.
+    /// fixed, where neither a cut nor a shortfall arranged anything, and where the
+    /// table has fewer readers for its own sake ([`Delivery::Own`]), a later one's
+    /// being the run's.
     pub ceiling: Option<usize>,
 }
 
 /// Which rule cut the delivered reader count below the count asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BoundBy {
-    /// The source advises a single partition **over the whole file**, so it
-    /// declines to be split at all — the shape a compressed source whose
-    /// largest block the budget cannot hold reaches
-    /// ([`pgdt_io::ByteRangeSource::parcel_decode_bytes`]) — or cannot be cut
-    /// at all, its end not known yet and no pass to place its pieces
-    /// ([`Partitioning::placing`]) whatever the budget.
+    /// The source leaves the stream to one reader **at any budget**: a file it cuts
+    /// into one piece or does not cut at all, or a stream whose end is not known yet
+    /// and no pass is to place the pieces of ([`Partitioning::placing`]), its rows only
+    /// passed by the run or its bytes fetched.
     Source,
-    /// The source would be split, and the caller's memory budget affords fewer
-    /// readers of it than were asked for (`pgdt_io::internal::worker_count`): one,
-    /// of a stream whose first pass it does not hold ahead of its readers
-    /// ([`Partitioning::unafforded`]).
+    /// Some budget would seat another reader, and the caller's affords fewer of them
+    /// than were asked for (`pgdt_io::internal::worker_count`): one, of a stream whose
+    /// first pass it does not hold ahead of its readers ([`HeldBack::Budget`]), and of
+    /// an indexed file whose largest block it does not hold, read then through the
+    /// streaming decoder ([`pgdt_io::ByteRangeSource::partitions`]).
     Budget,
 }
 
@@ -157,49 +152,43 @@ impl BoundBy {
     }
 }
 
-/// A count asked for and not delivered, with the bytes the arrangement it
-/// refused would have held.
+/// **A count asked for and not delivered**, and the bytes that buy it back.
 ///
-/// **It reports the rules that answer for the arrangement, and not the one that
-/// answers for a block.** Both are read off the source's advice over *the rest
-/// of the file* — the source's over the whole file too — and the caller's
-/// budget, so one line stands for the whole scan; a file whose extent is not
-/// known reports the source bound where no pass places its pieces and no budget
-/// would have one place them. [`scan_region`]'s floor,
-/// a region the source advises one partition of where the file advises
-/// more, and a block or run ending in the chunk its caller holds are the other
-/// ways to be left serial and are deliberately not reported: the first two are
-/// end-of-file conditions and would fire on the last block of every file, and
-/// the third is the block's or run's alone.
+/// **It says of a run what is the run's**, one line standing for the whole scan
+/// (`docs/design/decisions.md`, "D64"), so what leaves one table fewer readers for its
+/// own sake is no shortfall:
 ///
-/// **Silence means the announced count was dispatched, one of those three
-/// refused the block, or two were asked for of a stream its first pass places,
-/// whose one reader beside the pass is the serial loop**, never that every
-/// worker read at once or that the arrangement was a good one
-/// (`docs/design/decisions.md`, "D52", "D341").
+/// - **readers there is no piece for**, where an index states the pieces: those of the
+///   dump's whole file, or of an archive's entry or member ([`Delivery`]);
+/// - **an entry or a member of one piece**, or of no more than the readers seated, and
+///   **a table whose rows a run gathering others passes by**
+///   ([`HeldBack::RowsPassed`]), which set no ceiling either;
+/// - **a block's end or its size**: [`scan_region`]'s floor, a region the source
+///   advises one partition of where the file advises more, and a block or run ending in
+///   the chunk its caller holds. What else is short is said all the same, the count
+///   what was seated and not what then read it.
+///
+/// **Silence means the announced count was started, one of those refused the
+/// block, or two were asked for of a stream its first pass places, whose one
+/// reader beside the pass is the serial loop**, never that every worker read at once
+/// or that the arrangement was a good one (`docs/design/decisions.md`, "D52", "D341").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Shortfall {
     /// Readers the caller asked for — [`pgdt_io::Parallelism::jobs`], the number
     /// `scan started` already announced.
     pub asked: usize,
-    /// Readers the leader runs instead: one where the source declines to be
-    /// split, and what the budget affords otherwise, a first pass's thread
-    /// counted where it places the pieces.
+    /// Readers seated instead: one where the source, or a decode the budget does not
+    /// hold, leaves the stream to one, and what the budget affords otherwise, a first
+    /// pass's thread counted where it places the pieces.
     pub delivered: usize,
     /// Which rule cut it.
     pub bound_by: BoundBy,
-    /// **What the arrangement that was refused would have held resident** —
-    /// the source's own arithmetic in both arms, never re-derived here. Under
-    /// [`BoundBy::Budget`] it is what `asked` readers of the advice in force
-    /// would hold (`Partitioning::mapping_memory`), or of the advice a larger
-    /// budget would have had ([`Partitioning::unafforded`]), so a run whose budget
-    /// is that many bytes has the readers `asked` for; under
-    /// [`BoundBy::Source`], what one reader of the container path costs
-    /// ([`pgdt_io::ByteRangeSource::parcel_decode_bytes`]). `None` for a
-    /// source with no such path to name, and wherever no allowance seats the readers
-    /// asked for: the source cuts nothing at any budget, or what they would hold is
-    /// more than one carves the run
-    /// ([`pgdt_io::Arrangement::most_budget`]).
+    /// **The read-buffer budget that seats the count asked for**, over this table and
+    /// every other: the run's own bill at the count typed
+    /// ([`Carved::names`](crate::context::Carved)). `None` under
+    /// [`BoundBy::Source`], no budget seating more; with no count typed; and wherever
+    /// that bill would not pay for this table's readers, no allowance carving the run
+    /// more ([`pgdt_io::Arrangement::most_budget`]).
     pub would_hold_bytes: Option<u64>,
 }
 
@@ -220,8 +209,8 @@ pub(crate) struct Shortfall {
 /// serial by the budget or by the source still prints. `flag` keeps one
 /// scan-wide fact from printing once per block, which is also why
 /// [`Shortfall`] reports no reason that is one region's own. The first
-/// shortfall said stands: a later block an archive's plain file or an ended
-/// first pass lets be cut wider corrects nothing.
+/// shortfall said stands, its count the first short table's: a later block an
+/// archive's plain file or an ended first pass lets be cut wider corrects nothing.
 pub(crate) fn report_arrangement(flag: &mut bool, report: ArrangementReport) {
     if *flag {
         return;
@@ -359,11 +348,11 @@ pub(crate) struct Arrangement {
 /// **Where the file ends is asked again**, `ctx`'s being what it was as the pass
 /// began, and once more where the advice is one of a stream indexed since.
 ///
-/// **What is short is said of what a larger allowance would change**
-/// ([`Carved`](crate::context::Carved); `docs/design/decisions.md`, "D64"): nothing
-/// of a block or run first read once this run's own first pass over the file has
-/// ended, the budget having been carved for that pass, and no bytes where no
-/// allowance carves the run as many. A ceiling is said either way.
+/// **What is short is said of the run and not of the table**
+/// ([`Delivery`]; `docs/design/decisions.md`, "D64"), and nothing is of a block or run
+/// first read once this run's own first pass over the file has ended, the budget having
+/// been carved for that pass ([`Carved`](crate::context::Carved)). A ceiling is said then
+/// all the same.
 ///
 /// **Its caller scans the rows it is asked about** ([`Scanning`]), where they are
 /// gathered or checked: a stream still being indexed is decoded ahead of a reader
@@ -374,7 +363,7 @@ pub(crate) async fn arrange(
 ) -> Result<(Option<Arrangement>, ArrangementReport)> {
     let mut extent = ctx.extent;
     let mut ended = ctx.carved.pass_ended().await?;
-    let (arrangement, shortfall) = loop {
+    let (arrangement, delivery) = loop {
         if extent.exact().is_none() {
             extent = ctx.source.extent().await?;
         }
@@ -391,6 +380,11 @@ pub(crate) async fn arrange(
         }
         ended |= ends;
     };
+    let shortfall = match delivery {
+        Delivery::Own => return Ok((arrangement, ArrangementReport::default())),
+        Delivery::Short(shortfall) => Some(shortfall),
+        Delivery::Full => None,
+    };
     // The readers a lap may be read at: what the cut seats, or, declined,
     // what the shortfall delivers.
     let ceiling = (arrangement.as_ref().map(|arrangement| arrangement.workers))
@@ -400,9 +394,9 @@ pub(crate) async fn arrange(
     Ok((arrangement, ArrangementReport { shortfall, ceiling }))
 }
 
-/// [`arrange`]'s cut, and what it delivers short of what was asked
-/// ([`Shortfall`]).
-fn arranged(ctx: &ReadContext<'_>, data_offset: u64) -> (Option<Arrangement>, Option<Shortfall>) {
+/// [`arrange`]'s cut, and what keeps the region from the readers asked for
+/// ([`Delivery`]).
+fn arranged(ctx: &ReadContext<'_>, data_offset: u64) -> (Option<Arrangement>, Delivery) {
     let (source, parallelism) = (ctx.source.as_ref(), ctx.run.parallelism());
     let (chunk, budget) = (ctx.options.chunk(), parallelism.budget_bytes());
     let size = ctx.extent.exact();
@@ -416,16 +410,16 @@ fn arranged(ctx: &ReadContext<'_>, data_offset: u64) -> (Option<Arrangement>, Op
     // cut — which every such source's `max_partitions() == Some(1)` also says.
     let left = size.map_or(u64::MAX, |size| size.saturating_sub(data_offset));
     let region_fits = partition_bytes > 0 && left >= partition_bytes;
-    let shortfall = shortfall(ctx, &advice, afforded);
+    let delivery = delivery(ctx, &advice, afforded);
     let (workers, cut) = match advice.placing() {
         // The pass's thread is one of them.
         Some(_) => (afforded - 1, true),
         None => (afforded, size.is_some() && advice.max_partitions() != Some(1)),
     };
     if workers <= 1 || !region_fits || !cut {
-        return (None, shortfall);
+        return (None, delivery);
     }
-    (Some(Arrangement { advice, workers, extent: ctx.extent }), shortfall)
+    (Some(Arrangement { advice, workers, extent: ctx.extent }), delivery)
 }
 
 /// **Run `leading`, a leader's pieces, granting the wait**
@@ -445,57 +439,87 @@ pub(crate) async fn granting_wait<T>(ctx: &ReadContext<'_>, leading: impl Future
     led
 }
 
-/// What this arrangement delivers short of what was asked, for the two
-/// reasons that outlive the region — the fact `scan started` cannot carry,
-/// the source's advice not being read until the leader stands on an open
-/// block (`docs/design/decisions.md`, "D64").
+/// **Whether a region has the readers asked for**, and what keeps it from them
+/// ([`delivery`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Delivery {
+    /// They are seated, or as many as its stream has pieces for are.
+    Full,
+    /// Something of the table's own, of which the run says nothing: neither a
+    /// shortfall nor a ceiling.
+    Own,
+    /// What the run is short of.
+    Short(Shortfall),
+}
+
+/// What keeps a region of `ctx`'s source from the readers asked for, `afforded` of
+/// `advice` being seated — the fact `scan started` cannot carry, the source's
+/// advice not being read until the leader stands on an open block
+/// (`docs/design/decisions.md`, "D64").
 ///
-/// **The source arm is asked about the whole file**, not about the region the
-/// leader stands on: a parcel-path source past its last boundary advises a
-/// single partition too. One whose end is not known has none to ask about, and
-/// is short of every reader but one unless its pass says where it is cut, and by
-/// the budget where that alone keeps the pass from it: a stream the source leaves to
-/// one reader at any budget, a fetched one, says nothing of a budget
-/// ([`Partitioning::unafforded`]). **Every number comes off the source**
-/// ([`pgdt_io::ByteRangeSource::parcel_decode_bytes`]), so a second copy of
-/// that arithmetic cannot part company with the first.
-fn shortfall(ctx: &ReadContext<'_>, advice: &Partitioning, workers: usize) -> Option<Shortfall> {
-    let (source, parallelism) = (ctx.source.as_ref(), ctx.run.parallelism());
-    let asked = parallelism.jobs();
+/// **The source is asked about its whole range**, never the region's, a parcel-path
+/// one past its last boundary advising a single partition too: a dump's of its file,
+/// and an entry's or a member's of its own. How many pieces that is at any budget is
+/// how many readers it could seat, where an index states them: a plain file's are
+/// uncounted, and an open pass knows of none. **One piece is the entry's own affair,
+/// unless the file it is read out of is left to one reader too** ([`uncut`]): then
+/// every other is short alike.
+///
+/// **Every number comes off the source** ([`Partitioning::mapping_memory`]) or the
+/// run's carve ([`Carved::names`](crate::context::Carved)), so a second copy of that
+/// arithmetic cannot part company with the first.
+fn delivery(ctx: &ReadContext<'_>, advice: &Partitioning, afforded: usize) -> Delivery {
+    let parallelism = ctx.run.parallelism();
+    let (chunk, budget, asked) =
+        (ctx.options.chunk(), parallelism.budget_bytes(), parallelism.jobs());
     if asked <= 1 {
-        return None;
+        return Delivery::Full;
     }
-    let short = |delivered, bound_by, would_hold_bytes| Shortfall {
-        asked,
-        delivered,
-        bound_by,
-        would_hold_bytes,
+    let short = |delivered, bound_by, would_hold_bytes| {
+        Delivery::Short(Shortfall { asked, delivered, bound_by, would_hold_bytes })
     };
-    // What seats every reader asked for, where some allowance carves it.
-    let seating =
-        |bill: WorkerMemory| Some(bill.at(asked)).filter(|bytes| ctx.carved.affords(*bytes));
-    if let Some(bill) = advice.unafforded() {
-        return Some(short(1, BoundBy::Budget, seating(bill)));
+    let budgeted = |delivered, bill: WorkerMemory| {
+        short(delivered, BoundBy::Budget, ctx.carved.names(bill.at(asked), budget))
+    };
+    match advice.held_back() {
+        Some(HeldBack::Budget(bill)) => return budgeted(1, bill),
+        Some(HeldBack::RowsPassed) if ctx.carved.records() => return Delivery::Own,
+        Some(HeldBack::RowsPassed) | None => {}
     }
-    // The source's refusal is reported ahead of the budget's, and the two are
-    // routinely both true: a budget too small for one block of a compressed
-    // file also affords one reader of the streaming advice it falls back to.
-    let (chunk, budget) = (ctx.options.chunk(), parallelism.budget_bytes());
+    let seated = afforded.max(1);
+    if advice.placing().is_some() {
+        return match seated < asked {
+            true => budgeted(seated, advice.mapping_memory(chunk)),
+            false => Delivery::Full,
+        };
+    }
+    let Some(size) = ctx.extent.exact() else { return short(1, BoundBy::Source, None) };
     let one = |advice: &Partitioning| advice.max_partitions() == Some(1);
-    let uncut = match (advice.placing(), ctx.extent.exact()) {
-        (Some(_), _) => false,
-        (None, None) => true,
-        (None, Some(size)) => one(advice) && one(&source.partitions(0..size, chunk, budget)),
-    };
-    if uncut {
-        // One it would not cut at any budget is one no allowance seats more readers of.
-        let cut = ctx.extent.exact().map(|size| source.partitions(0..size, chunk, u64::MAX));
-        let seats = cut.filter(|cut| !one(cut) && seating(cut.mapping_memory(chunk)).is_some());
-        let would_hold_bytes = seats.and_then(|_| source.parcel_decode_bytes(chunk));
-        return Some(short(1, BoundBy::Source, would_hold_bytes));
+    if seated >= asked && !one(advice) {
+        return Delivery::Full;
     }
-    (workers < asked)
-        .then(|| short(workers.max(1), BoundBy::Budget, seating(advice.mapping_memory(chunk))))
+    let whole = |budget| ctx.source.partitions(0..size, chunk, budget);
+    let file = ctx.carved.file_of(ctx.source);
+    let widest = whole(u64::MAX);
+    if one(&widest) {
+        let own = file.is_some_and(|file| !uncut(file, chunk));
+        return if own { Delivery::Own } else { short(1, BoundBy::Source, None) };
+    }
+    // A block the budget does not hold is decoded by one reader as it goes.
+    let seated = if one(advice) && one(&whole(budget)) { 1 } else { seated };
+    let has_pieces = widest.max_partitions().is_none_or(|pieces| seated < pieces);
+    match (seated < asked, has_pieces, file) {
+        (true, true, _) => budgeted(seated, widest.mapping_memory(chunk)),
+        (true, false, Some(_)) => Delivery::Own,
+        (true, false, None) | (false, ..) => Delivery::Full,
+    }
+}
+
+/// Whether `file`, which an entry or a member is read out of, is left to one reader at
+/// any budget. A directory's is its table of contents, each entry a file of its own.
+fn uncut(file: &OwnedSource, chunk: usize) -> bool {
+    let whole = || file.partitions(0..u64::MAX, chunk, u64::MAX);
+    file.dump().directory().is_none() && whole().max_partitions() == Some(1)
 }
 
 /// **What the rolling fold reads a region of** ([`run_region`]): a `COPY`

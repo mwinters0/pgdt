@@ -14,3 +14,18 @@ fn a_group_size_is_a_power_of_two() {
         assert_eq!(RowGroupSize::new(bytes), Err(refused), "{bytes}");
     }
 }
+
+/// **A mapping pass records rows where it gathers any table's or checks every field**,
+/// and only passes them where it does neither.
+#[test]
+fn a_pass_records_rows_where_it_gathers_or_checks() {
+    use PostgresInvalidValues::{Default, Ignore, Strict};
+    for (request, invalid, work) in [
+        (StatisticsRequest::DATA, Default, RowWork::Recorded),
+        (StatisticsRequest::METADATA, Default, RowWork::Passed),
+        (StatisticsRequest::METADATA, Ignore, RowWork::Passed),
+        (StatisticsRequest::METADATA, Strict, RowWork::Recorded),
+    ] {
+        assert_eq!(request.row_work(invalid), work, "{request:?} under {invalid:?}");
+    }
+}
