@@ -6,8 +6,6 @@ The word is defined in [`concepts.md`](../design/concepts.md), in its read vocab
 
 ## What still says "chunk"
 
-- **The figure's leg key**, `leg_binaries.GZPASS_REACH_BINARY`, by `M404`'s rule: a stored sitting of `gzip-first-pass`
-  is read back by it, and 51.13's sitting is where it is renamed.
 - **In the gzip crate, a run of values copied or searched at once** (`native/sink.rs`, `speculate/members.rs`), and the
   compressed input a decode pulls, the input chunk, which is a read's.
 - **Dated history entries and the phase's spec**, which are not rewritten.

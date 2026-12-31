@@ -154,8 +154,8 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
   is the serial reader's, a file cut short condemns its own table alone, and one job, two jobs, the metadata level and a
   directory of short files are no slower ([notes](roadmap-P51.9.2-gzip-entry-notes.md)).
 - [x] **51.9.3** A gzip task's 4 MiB of compressed bytes named its reach, "chunk" left to a read and to `pg_dump`'s
-  archives: a rename, in the code, the harness and the register, no behaviour with it, but for one key a stored sitting
-  is read by, which waits for 51.13 ([notes](roadmap-P51.9.3-reach-notes.md)).
+  archives: a rename, in the code, the harness and the register, no behaviour with it
+  ([notes](roadmap-P51.9.3-reach-notes.md)).
 - [x] **51.10** Gzip's first pass billed what it holds, its tasks apart from its readers, over a dump and over an entry,
   a file of one reach among them, which is shared under a stated count as a longer one is; and the allowances at which
   each codec's bill seats fewer than three readers three parcels ahead, and more at one, worked out, 1 GiB among gzip's
@@ -196,6 +196,8 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
   level with its twin at four jobs ([notes](roadmap-P51.12-trigger-notes.md)).
 - [ ] **51.13** The phase's sitting, and its reading; `measurements.md`'s prose of a first pass's bill and heaptrack's
   account of it with the tables they stand under ([what is stale](history/2026-12-30.md), "`measurements.md`'s prose").
+  The harness's one change for it is in, the reach leg's key renamed; only the readings remain, by the command in
+  [the notes](roadmap-P51.13-sitting-notes.md).
 - [ ] **51.14** *The maintainer's:* each cell 51.13's reading names, reworked or accepted.
 
 ## Not started

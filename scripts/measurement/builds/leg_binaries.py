@@ -283,10 +283,9 @@ def ensure_profile_binary(cfg: Config, leg: str, log: Callable[[str], None]) -> 
 #: its `Reopens` (`docs/design/decisions.md`, "D121").
 GZPASS_REACH_LEG = "gzip-1mib-reach"
 
-#: The binary a `RunSpec` names that leg by.
-#:
-#: M404: "chunk" here is a gzip task's reach, kept until `gzip-first-pass`'s next sitting renames it.
-GZPASS_REACH_BINARY = "chunk:gzip-1mib-chunks"
+#: The binary a `RunSpec` names that leg by, which a stored sitting files its
+#: readings under.
+GZPASS_REACH_BINARY = f"reach:{GZPASS_REACH_LEG}"
 
 #: The reach length that leg's first pass cuts, in bytes, and what its
 #: `--version` names (`crates/pgdt/src/version.rs`, `REACH_MARKER`); a build

@@ -22,8 +22,8 @@ and `KD263` are closed.
 ## What moved besides
 
 - **Every indexed parse of two readers or more, and every gathering first pass of three workers, is billed one read
-  chunk more**, so an allowance within 1 MiB of a count's edge seats one fewer. `reserve`'s, `gzip-resident`'s and
-  `zstd-resident`'s tables are of the old bill until 51.13's sitting.
+  chunk more**, so an allowance within 1 MiB of a count's edge seats one fewer. `gzip-resident`'s and `zstd-resident`'s
+  tables are of the old bill until 51.13's sitting, and `reserve`'s until P53's, which takes it.
 - **`scan/chunked/options.rs` is cut from `scan/chunked.rs`**, which the new functions took past the size limit: what a
   read loop is told before its first read.
 
