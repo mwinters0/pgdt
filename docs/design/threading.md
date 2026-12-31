@@ -250,18 +250,17 @@ threads.** It is the hypothesis the open checks below test.
   stretch of its reading and scanning a job on it, a draw that waits on nothing among them,
   and every await on the runtime between jobs. It is the shape the gzip
   frontier already takes ([`decisions.md`](decisions.md), "D126") and D52's fused worker carried
-  down to the thread. It is topology-agnostic, removing the crossing on any
-  machine and costing nothing where there is one L3. The kept thread reads
-  through the trait's optional synchronous read, the body the local sources'
-  async reads run on a blocking thread, a gzip first pass's included, which a
-  fetched source declines, keeping the async path
-  ([`decisions.md`](decisions.md), "D280"). The draw stays between the read
-  and the scan (above). **Every `ChunkedScanner` reader takes it**, the
-  preamble scan's and a back-fill's among them, so the scanner has one read
-  path: a reader left on the runtime keeps a second for the next reader to
-  pick the wrong one of. Rejected beside it: spinning the kept thread before
-  it parks, a timing knob as (b) is. A reader new to it proves one thread
-  twice, by a test pinning its jobs to its kept thread and by a
+  down to the thread. It is topology-agnostic, one thread being in one domain
+  on any machine. The kept thread reads through the trait's optional
+  synchronous read, the body the local sources' async reads run on a blocking
+  thread, a gzip first pass's included, which a fetched source declines,
+  keeping the async path ([`decisions.md`](decisions.md), "D280"). The draw
+  stays between the read and the scan (above). **Every `ChunkedScanner` reader
+  takes it**, the preamble scan's and a back-fill's among them, so the scanner
+  has one read path: a reader left on the runtime keeps a second for the next
+  reader to pick the wrong one of. Rejected beside it: spinning the kept thread
+  before it parks, a timing knob as (b) is. A reader new to it proves one
+  thread twice, by a test pinning its jobs to its kept thread and by a
   `--placement-recipe` run reading every chunk it takes off a local source
   written and scanned by one thread, the run being where parks, re-reads and
   the scheduler act. Beside the scan's own figures, `backfill-reread` times a

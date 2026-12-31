@@ -166,7 +166,7 @@ start with that history, so the index is the serial pass's. Its decoder decides 
 member's only check is its trailer, so a defect in ours would reach a caller unchecked till the member ends. Rejected:
 native plaintext handed out, saving the engine's share of the CPU; the frontier waiting on its own reach's speculation,
 slower than serial; per-task fetches. Reopens: the second decode keeping the pass from lifting the inflate. Code:
-`pgdt_gzip_seek::Parallel`.
+`pgdt_gzip_seek::Parallel`. Evidence: `runs/gzip-resident-20261025-1721/jobs-probe/`, the wait's.
 
 ### D118 A checkpoint inside a static block is placed by walking its codes beside the engine
 A writer whose static block crosses a spacing is checkpointed as any other, with no inflater of our own: the engine
@@ -185,7 +185,8 @@ guesses it holds under `GUESSES_A_TASK`, and a speculation is placed `Reaches::l
 just ahead of the frontier, where the bound allows (`Parallel::set_lead`). Rejected: one room for both, guesses held
 keeping a worker from a decode; one run of guesses in flight at a time; a worker kept for decodes; the frontier
 running another queued decode while it waits. Reopens: the second decode removed (D117). Code: `ahead.rs`. Evidence:
-`a_speculation_is_placed_its_lead_past_where_it_lands`, `decodes_and_speculations_are_handed_out_and_counted_apart`.
+`a_speculation_is_placed_its_lead_past_where_it_lands`, `decodes_and_speculations_are_handed_out_and_counted_apart`,
+`runs/p15.17.4/`, the rejected.
 
 ### D121 A parallel first pass cuts its file into reaches of rapidgzip's length, four input chunks
 `Reaches::SHIPPED`'s reach is four of the input chunks a local gzip decode pulls, rapidgzip's length: at the default
@@ -271,10 +272,10 @@ libzstd loads (RT31), the blocks after it fed behind a frame header of our own, 
 libzstd API seeds or hands back a decode's tables or offsets. An RLE table reads its state with no bits, a dictionary's
 with five or more, so one is written as the predefined table and the first block after the checkpoint carrying sequences
 restates each repeat of it as RLE of its symbol; libzstd's encoder repeats one only in the sub-blocks
-`ZSTD_c_targetCBlockSize` cuts, klauspost/compress's (`approxSize`) never. Rejected: a forked pure-Rust decoder, slower
-at every decode; the frame warned non-seekable (D19), every read decoded from its start; a one-symbol distribution; no
-checkpoint before such a repeat, a pallet as wide as a writer's run of them. Reopens: a libzstd API seeding a decode's
-entropy. Code: `pgdt_zstd_seek::Resume`. Evidence: `crates/pgdt-zstd-seek/tests/resume.rs`.
+`ZSTD_c_targetCBlockSize` cuts, klauspost/compress's (`approxSize`) never. Rejected: a fork of `ruzstd`, slower by its
+README; the frame warned non-seekable (D19), every read decoded from its start; a one-symbol distribution; no checkpoint
+before such a repeat, a pallet as wide as a writer's run of them. Reopens: a libzstd API seeding a decode's entropy.
+Code: `pgdt_zstd_seek::Resume`. Evidence: `crates/pgdt-zstd-seek/tests/resume.rs`.
 
 ### D284 An lz4 index is D128's checkpoint list over frames and blocks, every compressed block `lz4_flex`'s
 An lz4 block needs only its frame's descriptor and, where linked, the window before it, so a checkpoint is a frame's

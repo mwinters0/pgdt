@@ -607,20 +607,21 @@ raises `MEMCG_OOM_KILL` for the victim's cgroup whichever kill chose it.
   Nothing here has descendants — a container's command tree is one cgroup — but
   a caller that acquired them would need `memory.events.local`.
 - **It says the arrangement did not fit; it does not say `peak > limit` for any
-  one process.** Clean page cache is *reclaimed* rather than killed for: a 3 GB
-  file read through a 64 MiB cgroup hits the ceiling **13,798 times**
-  (`memory.events`, `max`) and is never reaped, so a cgroup that does get a kill
-  had a charge reclaim could not free. But the charge is the **cgroup's**, and
-  the cgroup holds the wrapper, the shell and ~350 KB of slab alongside the one
-  process a `ru_maxrss` fit measures — sub-MiB against the limits used here, and
-  still not the same quantity. `memory.peak` is no escape: it reads exactly the
-  limit in both cases, killed and survived, because any cgroup that touches its
-  ceiling once reads `peak == limit` from then on.
+  one process.** Clean page cache is *reclaimed* rather than killed for: a file
+  many times its size read through a 64 MiB cgroup hits the ceiling **thousands
+  of times** (`memory.events`, `max`) and is never reaped, so a cgroup that
+  does get a kill had a charge reclaim could not free. But the charge is the
+  **cgroup's**, and the cgroup holds the wrapper, the shell and their slab
+  alongside the one process a `ru_maxrss` fit measures — sub-MiB against the
+  limits used here, and still not the same quantity. `memory.peak` is no
+  escape: it reads exactly the limit in both cases, killed and survived,
+  because any cgroup that touches its ceiling once reads `peak == limit` from
+  then on.
 - **`oom 0` beside a kill is a limit above the container's**: the host's memory,
   or the `memory.max` of a cgroup enclosing it, which raises `oom` on itself and
   not below. The two read alike from inside.
 
-**Verified against:** Linux 7.1.4-arch1-1; nerdctl 2.3.5 / containerd v2.3.3;
+**Verified against:** Linux 7.3.10-arch1-1; nerdctl 2.4.4 / containerd v2.4.3;
 `alpine:3` and `postgres:16`. `oom`'s source at v7.3.
 
 **Relied on by:** [`measurements.md`](measurements.md), "The apparatus" — the
@@ -668,8 +669,7 @@ docker run --rm -m 64m --memory-swap 64m docker.io/library/alpine:3 sh -c \
 
 Exits **0** with `oom 0` / `oom_kill 0` and a `max` count in the thousands —
 one per time reclaim was driven — and `memory.peak` equal to the limit,
-67108864. The count scales with the bytes read and is not a fixed number: 9,249
-here over 1 GiB, 13,798 over the 3 GB file the scope limit quotes.
+67108864. The count is not a fixed number: two runs here read 9,249 and 7,953.
 
 ---
 
@@ -1097,7 +1097,8 @@ clear. Observed, below.
 "wait and cooperative exit". A script that traps `SIGINT` itself is not
 claimed either.
 
-**Verified against:** bash 5.3.15 (source read; observed on this machine).
+**Verified against:** bash 5.3.15 (source read), 5.3.20 (observed on this
+machine).
 
 **Relied on by:** [`decisions.md`](decisions.md), "D26" — `parse` re-raises
 rather than exiting `128 + n`, so `pgdt parse …; pgdt query …` stops at the
@@ -1932,10 +1933,10 @@ both at 0 the larger is.
 
 **Scope limit.** A limit's own kill picks inside its cgroup, where every process
 of a container carries one score, so there the largest goes. A session's
-processes are at 0 here, `systemd`'s user services at 100 and 200, and a browser
-may state 300 for its renderers; one stating more than ours would be killed
-first. Another service's containers keep their runtime's score, and an image
-build, which no `docker run` starts, is given none.
+processes are at 0 here, `systemd`'s user services at 100 and 200, and Chromium
+states 300 and up for its renderers (`content_constants.cc`), and one above ours
+would be killed first. Another service's containers keep their runtime's score,
+and an image build, which no `docker run` starts, is given none.
 
 **Verified against:** Linux 7.3.10-arch1-1 (observed), v7.1 (source read); nerdctl
 2.4.4 / containerd v2.4.3; `debian:stable-slim`; Docker v28.5.2 and podman

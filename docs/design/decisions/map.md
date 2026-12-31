@@ -391,9 +391,9 @@ every caller: the map's frontier (D176), a run's tag for a reader resuming insid
 entries before for an archive's definition, its own for `ChunkedScanner::skip_to`, and `On` for a reader of `COPY` rows
 alone, which no setting reads. Why: a reader resuming at a run's `data_offset` or a checkpoint inside it is past the
 `SET` its values are written under (I50), and the frontier describes no run; the scanner reads a `SET` only outside a
-run, so one value holds for all its tuples. A default of `on` in `resume` is how three of four resumes went on reading a
-run's values under `on`. Rejected: a `Block` or `BlockRecord` field, meaningless for a `COPY` block, the record holding
-what passes found; a value on each checkpoint, constant across the run. Code: `scan/run.rs` (`RunStart::strings`),
+run, so one value holds for all its tuples. Rejected: a default of `on` in `resume`, under which a caller stating none
+misreads a run's values; a `Block` or `BlockRecord` field, meaningless for a `COPY` block, the record holding what
+passes found; a value on each checkpoint, constant across the run. Code: `scan/run.rs` (`RunStart::strings`),
 `Scanner::resume`. Evidence: `a_run_s_tag_records_the_strings_it_opened_under`.
 
 ### D180 The map records the line psql numbers each block's header and its frontier on, which every pass counts from

@@ -256,7 +256,7 @@ concatenated streams reads every one of their footers.
 Note that pgdt has to read the file's block index before it can read anything
 else. On a file built from many concatenated streams — the shape a chunked
 download or a `cat a.xz b.xz` produces — that index costs one disk seek per
-stream, which on a very large file can be a minute or more. You pay it once:
+stream, which on a very large file on a hard disk is minutes. You pay it once:
 `pgdt parse` saves the index in the cache beside the dump, and every command
 after that takes it from there. A file compressed in one go with `xz -T0` or
 `--block-size` never has the problem at all — its index is a single read
@@ -1618,12 +1618,12 @@ cgroup sample, an orchestrator's own log:
 $ pgdt parse --source koji.dump.xz
 2026-07-23T14:02:11.104297118Z  INFO no memory limit found: nothing is enforcing one on this process jobs_flag=(not stated) memory_flag=(not stated)
 2026-07-23T14:02:11.104382771Z  INFO seek table build started path=koji.dump.xz
-2026-07-23T14:03:36.881940552Z  INFO seek table build complete path=koji.dump.xz streams=31150 blocks=31150
-2026-07-23T14:03:36.881975330Z  INFO resolved the arrangement jobs=24 (recommended by the source) memory_bytes=1435282176 (no limit found: what this source asks for) statistics_bytes=25087383568 (half of what the machine reports available)
-2026-07-23T14:03:36.882015206Z  INFO preamble scan started bytes=784019857152 chunk_size=1048576 jobs=24 memory_bytes=1435282176
-2026-07-23T14:03:36.891402337Z  INFO preamble scan complete bytes=1048576 reached_eof=false
-2026-07-23T14:03:36.891455118Z  INFO scan started bytes=784019857152 resumed_from=98304 chunk_size=1048576 jobs=24 memory_bytes=1435282176
-2026-07-23T14:47:52.317660814Z  INFO scan complete bytes=784019857152 reached_eof=true
+2026-07-23T14:05:26.881940552Z  INFO seek table build complete path=koji.dump.xz streams=31150 blocks=31150
+2026-07-23T14:05:26.881975330Z  INFO resolved the arrangement jobs=24 (recommended by the source) memory_bytes=1435282176 (no limit found: what this source asks for) statistics_bytes=25087383568 (half of what the machine reports available)
+2026-07-23T14:05:26.882015206Z  INFO preamble scan started bytes=784019857152 chunk_size=1048576 jobs=24 memory_bytes=1435282176
+2026-07-23T14:05:26.891402337Z  INFO preamble scan complete bytes=1048576 reached_eof=false
+2026-07-23T14:05:26.891455118Z  INFO scan started bytes=784019857152 resumed_from=98304 chunk_size=1048576 jobs=24 memory_bytes=1435282176
+2026-07-23T14:18:15.850945113Z  INFO scan complete bytes=784019857152 reached_eof=true
 ```
 
 **The two passes are named apart deliberately.** `preamble scan` is the
@@ -1653,7 +1653,7 @@ rather than one because half of the answer needs the file and half does not.
 
 The **first** comes before anything is read, so a mistyped flag is confirmed
 straight away rather than after an `.xz` file's seek-table walk — which on the
-dump above is the minute and a half between it and the next pair. It opens with
+dump above is the three minutes between it and the next pair. It opens with
 which of two situations pgdt found itself in: `running inside a stated memory
 allocation`, naming the limit in `limit_bytes` and the file that set it in
 `limit_read_from`, or `no memory limit found: nothing is enforcing one on this
@@ -1773,8 +1773,8 @@ text a first pass keeps ready for several leaves that pass one reader.
 Either prints one line, once per scan:
 
 ```
-2026-07-23T14:03:36.891455118Z  INFO scan started bytes=784019857152 resumed_from=98304 chunk_size=1048576 jobs=24 memory_bytes=67108864
-2026-07-23T14:03:36.912771904Z  INFO scan arrangement jobs=1 asked=24 bound_by="budget" would_hold_bytes=1436330752
+2026-07-23T14:05:26.891455118Z  INFO scan started bytes=784019857152 resumed_from=98304 chunk_size=1048576 jobs=24 memory_bytes=67108864
+2026-07-23T14:05:26.912771904Z  INFO scan arrangement jobs=1 asked=24 bound_by="budget" would_hold_bytes=1436330752
 ```
 
 The line is about the first table the scan was short of workers for, and speaks for the
@@ -1838,8 +1838,8 @@ settled, `copy_width=` over the dump's `COPY` blocks and `insert_width=` over it
 `INSERT` runs, each only where the scan split one:
 
 ```
-2026-07-23T14:03:36.912771904Z  INFO scan arrangement ceiling=12
-2026-07-23T14:21:09.380114627Z  INFO scan complete bytes=52613349376 reached_eof=true copy_width=1 insert_width=4
+2026-07-23T14:05:26.912771904Z  INFO scan arrangement ceiling=12
+2026-07-23T14:22:59.380114627Z  INFO scan complete bytes=52613349376 reached_eof=true copy_width=1 insert_width=4
 ```
 
 Each width is the one the scan had kept for that kind of data by its end,

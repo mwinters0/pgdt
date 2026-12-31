@@ -265,61 +265,41 @@ Eighteen standing rules for reading anything below:
   read off "What a session's own drift costs" below and off "The cross-file
   subtraction bottoms out"; a re-derivation of either re-reads this rule.
 - **Two builds of one source can differ by layout, so a stamp-to-stamp move is
-  not necessarily a code change.** The `INSERT`-run row moved ~10% in both
-  regimes between two stamps against byte-identical input, and the attribution
-  is that and nothing else: `release` builds at `b70589f` and at `ba2fc12`
-  retire **114.62 G against 114.66 G instructions** for that scan — 0.03% apart
-  — and spend **35.8 G against 40.0 G cycles**, with branch misses, cache
-  misses, L1-icache misses and frontend stalls flat or *lower* on the slower
-  one. The whole difference is inside one hot `preamble` scanning loop, whose 293
-  instructions are byte-identical between the two binaries and differ only in
-  address; building both with `-C llvm-args=-align-all-functions=6` collapses
-  it to −1.5% and takes both below the faster one. What follows for reading a
-  figure: **a move of this size in a hot, tight, branchy loop is not evidence
-  of a code change**, a bisect over it lands on whatever commit shifted the
-  binary and explains nothing, and the same flag moved the control's `parse`,
-  `strings` and `typed` shapes not at all — so this is not a lever, it is the
-  instrument's own floor for a *code* comparison across two builds. Two
-  consequences: the honest way to compare two commits is
-  `instructions:u` alongside the wall time, since that number holds still when
-  layout moves; and a profile taken with `--profile-recipe`'s frame-pointer
-  build reverses the sign of this particular difference, so **a profile is
-  read for proportions and never for a wall-time comparison between two
-  builds**. The working is beside the mechanism in
-  [`decisions.md`](decisions.md), "D33"; the evidence is
-  [`../status/history/2026-09-03.md`](../status/history/2026-09-03.md).
+  not necessarily a code change.** The `INSERT`-run row once moved ~10% between
+  two stamps whose builds retired the same instructions, the address of one
+  tight scanning loop being the whole of it
+  ([`../status/history/2026-09-03.md`](../status/history/2026-09-03.md)). So
+  **a move of this size in a hot, tight, branchy loop is not evidence of a code
+  change**: a bisect over it lands on whatever commit shifted the binary and
+  explains nothing. The honest way to compare two commits is `instructions:u`
+  alongside the wall time, since that number holds still when layout moves. And
+  `--profile-recipe`'s frame-pointer build has a layout of its own, so **a
+  profile is read for proportions and never for a wall-time comparison between
+  two builds**.
 - **A criterion baseline is taken from the same working directory, never from a
   worktree.** `--save-baseline` at the old revision and `--baseline` on the new
   one is the right shape, and the tempting way to get the old revision is a
   `git worktree` with `CARGO_TARGET_DIR` pointed back at the main `target/` so
   both land in one `target/criterion`. That builds the same source at a
-  different path, which is the layout hazard above with nothing to warn you:
-  taken that way, the force-quote set's before/after read −1.2%, 0% and −3.6% on
-  the three
-  decode rows while the **copy control moved +70% on code neither revision
-  touched**. Re-taken by checking the old file into the same tree, the same
-  three rows read −27.5%, −25.4% and −18.6%, which is what the whole-query
-  instruction count independently says. The control moving is the tell, so a
-  bench group is worth having one.
+  different path, which is the layout hazard above, with nothing to warn you
+  but a control whose code neither revision touched. So the old file is checked
+  into the same tree, and a bench group is worth having such a control.
 - **A mode difference and a per-column delta are CLI numbers, so neither sizes
   a library change.** Every `query` figure here is a `pgdt query` figure, which
-  means `pgdt`'s `query::print_batch` — the CLI turning each batch back into TSV — is
-  inside it, and it is not a rounding error: on the control **most of the
-  `typed` − `strings` gap is still that one function** — 0.76 s of a 1.35 s
-  gap — and a typed query spends **36.42%** of its user time there against a
-  `strings` query's 25.75%. Those two shares are the fourth reading of the
-  first: 70.61% before the hex pair table halved what a `bytea` and a `uuid`
-  cost to write back out, 52.74% after it, 36.42% once a row was rendered into
-  one buffer ([`decisions.md`](decisions.md), "D29"). So the
-  two sharpest instruments in this document price decode **plus** the Arrow
-  build **plus** the render-back: "A typed query over nested columns…"'s
-  per-row differences, and "What a column costs…"'s per-column deltas, whose
-  own closing paragraph says `render_field_into` is included. Read either as what a
-  *user of the CLI* pays, which is what they are for. What an **embedder** pays,
-  and therefore what a library lever can remove, comes from a profile's shares
-  or from a criterion bench (`benches/decoders.rs`, whose `decode` and `render`
-  columns are separate for exactly this reason) — **never** from a difference
-  taken across two CLI runs.
+  means `pgdt`'s `query::print_batch` — the CLI turning each batch back into
+  TSV — is inside it, and it is not a rounding error: on the control **most of
+  the `typed` − `strings` gap is that one function**, a typed query spending
+  36.42% of its user cycles there and a `strings` query 25.75%
+  (`runs/profile-query-{typed,strings}-control-after-716.data`, at the build
+  they name). So the two sharpest instruments in this document price decode
+  **plus** the Arrow build **plus** the render-back: "A typed query over nested
+  columns…"'s per-row differences, and "What a column costs…"'s per-column
+  deltas, whose own closing paragraph says `render_field_into` is included.
+  Read either as what a *user of the CLI* pays, which is what they are for.
+  What an **embedder** pays, and therefore what a library lever can remove,
+  comes from a profile's shares or from a criterion bench
+  (`benches/decoders.rs`, whose `decode` and `render` columns are separate for
+  exactly this reason) — **never** from a difference taken across two CLI runs.
 - **The deterministic instrument is `perf stat -e instructions:u`, and
   `callgrind` is not it.** Retired user instructions hold still when layout
   moves and when the machine is busy, so a scan-path change is argued on them
@@ -2429,14 +2409,13 @@ puts at ~1.1 ns, so three quarters of it was criterion. And 3.02 ns is a
 `block_for`. So the `÷ view` column bounds the real ratio **from above**.
 
 **The `÷ copy` column for the 50-element row is the least stable number in the
-table**, because its denominator is: the 601-byte copy control has read 24, 42,
-41, 24, 24, 41, 41, 40, 40, 41, 41, 41 and 24 ns over thirteen sittings, which has put that
-ratio at 122×, 226×, 94.8×, 67.6×, 67.1×, 70.5×, 71.8×, 66.2×, 63.6× and 104.1× while `decode` moved for
-reasons of its own. All thirteen allocated through glibc's `malloc`, before the
-bench declared `pgdt`'s allocator, so a reading on mimalloc starts a series of
-its own rather than adding a fourteenth; its first, this one, reads 24 ns and
-puts the ratio at 103.8×. Read the `decode` and `render` columns, which are what the design consumes;
-treat `÷ copy` as the order of magnitude it establishes.
+table**, because its denominator is: the 601-byte copy control reads 24 to 47
+ns over the stored sittings before this one (each `runs/measure-*/tables.md`'s
+"copy control at 601 bytes"), most of them near 24 or near 41, on code that did
+not move. Those allocated through glibc's `malloc`, before the bench declared
+`pgdt`'s allocator; this one, on mimalloc, reads 24 ns and puts the ratio at
+103.8×. Read the `decode` and `render` columns, which are what the design
+consumes; treat `÷ copy` as the order of magnitude it establishes.
 
 **What this says.** Cost is per *element* rather than per byte — the two
 array lengths differ only in element count — and the slope is **32 ns per
@@ -2989,12 +2968,12 @@ under the profiling build, taken at `183a50e` on the platform allocator and not
 re-taken with this table, so the seconds below apply its shares to these
 walls): the samples under the census's fold — `map::census_row` at that
 commit, `CensusFold`'s `reach`, `fold` and `test` today — with the unrepresentable count
-inside it, are **8.8%** of the control's
-data-level `parse` and **9.0%** of the arrays file's, about 0.40 s and 0.39 s
+inside it, are **9.3%** of the control's
+data-level `parse` and **9.5%** of the arrays file's, about 0.43 s and 0.41 s
 of the walls above; the count's own share of them, the samples under its
-`tier` test, is **3.8%** and **3.3%**, the rest splitting fields and finding
-`{` and `[`. The statistics, sampled under the block observer's fold, are **72%** of
-either, about 3.3 s and 3.1 s: unescaping each field, keying it, holding each
+`tier` test, is **3.9%** and **3.4%**, the rest splitting fields and finding
+`{` and `[`. The statistics, sampled under the block observer's fold, are
+**77%** and **76%**, about 3.5 s and 3.3 s: unescaping each field, keying it, holding each
 group's bounds in every view and the previous value, and a dictionary's
 membership test, which `gather/column.rs` names and the profile does not split
 further. The remainder is the scan and the save, and is unattributed between
@@ -3321,7 +3300,7 @@ each an instrument reading and not a figure
 (`runs/p27.8-readings-20260928.log`, the `measure.py --profile-recipe` steps
 as they stood at that commit, the flag off against on with rows evaluated by
 default, where the recipe now pairs the default leg with the rows leg): a `perf` pair of the `profiling` build, taken twice
-(`runs/profile-dfcli-join-costing-{off,on}{,-2}.data`), its samples bucketed
+(`runs/profile-dfcli-join-costing-{off,on}{,-2}.data`, the first pair's on leg now `…-on.data.old`), its samples bucketed
 by the frame that owns them, the bucketing inlined frames included; and three
 on-leg runs of the introspection build (`runs/introspect-dfcli-join-costing-*.txt`),
 whose off-leg runs time no span. The profile is read in cycles a row, since a

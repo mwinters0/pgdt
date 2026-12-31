@@ -478,10 +478,10 @@ deleting `tests/reader.rs`'s structured sweep; shrinking the exhaustive fixture,
 crate pins it as the smallest non-empty intact file.
 
 ### D273 `bulk-blocks.xz` is out of the byte differentials, and in the block-level ones
-Its many blocks would add pairs that each restart a block to ask `many-blocks.xz`'s question, at the cost of most of a
-sweep again; the block-level, piece and walk differentials, over `FIXTURES` or a list naming it, take it cheaply. The
-exclusion is a name in `swept_fixtures`, which `tests/common` re-exports as `intact`, not a flag on the fixture: a flag
-prices every differential at the one that is expensive, and a differential names one list or the other. Code:
+Its many blocks would add pairs that each restart a block to ask `many-blocks.xz`'s question, at the cost of a good part
+of a sweep again; the block-level, piece and walk differentials, over `FIXTURES` or a list naming it, take it cheaply.
+The exclusion is a name in `swept_fixtures`, which `tests/common` re-exports as `intact`, not a flag on the fixture: a
+flag prices every differential at the one that is expensive, and a differential names one list or the other. Code:
 `harness/src/sweep.rs`.
 
 ### D274 The walk is gated on a call count, never on a clock

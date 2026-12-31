@@ -100,7 +100,8 @@ https://in-toto.io/attestation/release/v0.2` is not claimed: under `gh`
 API holding the bundle, for a reason not read.
 
 **Verified against:** GitHub.com, `mwinters0/pgdt` v0.1.0 (an asset a
-workflow uploaded) and v0.2.0 (the arm64 archive, one none did); `gh` 2.102.0.
+workflow uploaded), v0.2.0 (the arm64 archive, one none did) and v0.5.0 (both
+archives, under `gh` 2.105.0); `gh` 2.102.0.
 
 **Relied on by:** [`decisions.md`](decisions.md), "D109" — the arm64 archive's
 only attestation; [`../manual/installing.md`](../manual/installing.md),

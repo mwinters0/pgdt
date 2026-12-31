@@ -31,10 +31,10 @@ from typing import Sequence
 #: of its own: a whole-workspace test build links dozens of binaries at once,
 #: and this machine's rule is a limit on every such run. The smoke runs alone
 #: have none (`release_ci.py`, `release_container.py`, `rpm.py`).
-#: It is above an arm64 runner's memory, so running out there loses the runner
-#: rather than killing `ld`; nothing has read that job's memory or disk,
-#: and a runner that cannot hold the build wants a job cap or a lighter test
-#: profile, measured first.
+#: It is above the memory of either runner CI's suites build on, 16 GB each, so
+#: running out there loses the runner rather than killing `ld`. Both have held
+#: the build at every release, by a margin nothing has read; one that cannot
+#: wants a job cap or a lighter test profile, measured first.
 MEMORY = os.environ.get("PGDT_RELEASE_MEMORY", "20g")
 #: The limit of a release build for either target, one fat link at a time and
 #: no debug information: the most such a build's container has peaked at, with

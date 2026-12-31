@@ -576,11 +576,11 @@ SUITE_MEMORY = "13g"
 #: on average and more in bursts.
 BESIDE = ("tested", "graph", "unittest")
 #: The limit of each image check in `BESIDE`, which it must fit the host with
-#: to run beside the suite (`Beside`). Each is its container's
-#: `memory.peak` with room: the tested sets' builds cold, the instrument's the
-#: larger, which links DataFusion and finishes under 6g by giving cache back
-#: (`runs/portability/stats-account/m442/`, on `he`), and the module graph's
-#: rust-analyzer (`runs/check-trace-20261209/`).
+#: to run beside the suite (`Beside`): for `tested` what its sets' builds hold
+#: cold that the kernel cannot take back, the instrument's the most, compiling
+#: DataFusion's crates a CPU each, with room, a rustc of it killed under 6g at
+#: 22 CPUs (`runs/cid/m469-undecided/`); for `graph` its rust-analyzer's
+#: `memory.peak` with room (`runs/check-trace-20261209/`).
 BESIDE_MEMORY = {"tested": "8g", "graph": "7g"}
 
 

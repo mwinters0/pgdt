@@ -92,7 +92,7 @@ stepped per byte, per byte (D108). Rejected: an escape's byte handed on alone, n
 one rule written per reader; `Unescaped` stepping a machine, a held field paying for runs it has none of;
 `unescape_owned` reading a held field byte by byte, cheaper only on stretches as short as the control's stress column
 holds, real escaped text's being longer. Code: `Unescape`, `escape_at`. Evidence: `copy.rs`'s tests, `--count-pair`,
-`runs/dwal-33.27-stretches-20261113/`.
+`runs/dwal-33.27-stretches-20261113/`, `runs/count-pair-33.27-20261113/`.
 
 ### D205 A bare number is the constant the server makes of it, assigned as its column's cast assigns it
 `scan.l` and `make_const` type it `int4`, `int8` or `numeric`, a `-` negating it in place, and its column's `BareNumber`
