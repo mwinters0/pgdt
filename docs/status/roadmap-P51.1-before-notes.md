@@ -1,9 +1,8 @@
 # P51.1 — The before: notes
 
-The three figures are taken on one build, `2af4c542`, and no code of the library moved:
-[`measurements.md`](../design/measurements.md), "What a gzip scan holds against its charge" and "What a zstd or lz4 scan
-holds against its charge"; and `first-parse-readers`, whose tables are now [51.12's](roadmap-P51.12-trigger-notes.md),
-the before's being `runs/measure-20261227T070842/tables.md`.
+The three figures, `gzip-resident`, `zstd-resident` and `first-parse-readers`, were taken on one build, `2af4c542`, and
+no code of the library moved. Their tables are `runs/measure-20261227T070842/tables.md`;
+[`measurements.md`](../design/measurements.md)'s are now [51.13's](roadmap-P51.13-sitting-notes.md).
 
 ## What the before read
 

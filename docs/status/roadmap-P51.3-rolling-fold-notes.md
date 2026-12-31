@@ -31,17 +31,16 @@ level: a parcel and a decoder, at two jobs mostly those of the reader the fold l
   several pieces are now its alone.
 - **A lap's first at a new width is set aside**: it holds the pieces out as the width moved. A closing lap counts the
   wait for the pieces read past the block.
-- **51.13**: `PROBE_MARGIN` stands on the table read over drained windows, and `measurements.md`'s tables and prose under
-  "What the probe's windows read" keep their word until that figure is sat again. The harness reads both the old event,
-  `scan window`, and the new, `scan lap`, a baseline leg saying the first.
+- **The harness reads both the old event, `scan window`, and the new, `scan lap`**, a baseline leg saying the first.
 
 ## What was read
 
 - **Each parcel of `.xz` is decoded once at the metadata level**, at one, four and eight readers (`count.log`,
   `one.log`); over lz4 at the data level some are decoded twice (`KD258`).
-- **A plain file reads level or faster at every stated count, and an unstated one settles at 8 or 16 under either
-  tree.** The one-job legs differ by nothing the program does: 3 MiB of resident followed the binary's file, gone when
-  both were copied afresh (`plain-swapped.log`).
+- **A plain file whose rows are gathered reads level or faster at every stated count, and an unstated one settles at 8
+  or 16 under either tree.** At the metadata level, which was not read here, it is slower warm from eight jobs up
+  ([51.13](roadmap-P51.13-sitting-notes.md)). The one-job legs differ by nothing the program does: 3 MiB of resident
+  followed the binary's file, gone when both were copied afresh (`plain-swapped.log`).
 - **The statistics account holds over the fold**, pieces gathering while one is folded in: twelve passes of its test, six
   of them two at a time, and 51.2's trial over the fold, its fault still found (`account.log`).
 

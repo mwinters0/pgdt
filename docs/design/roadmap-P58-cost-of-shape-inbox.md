@@ -111,8 +111,8 @@ machine at once.
 ([`roadmap.md`](roadmap.md), "The archive arc"). Its cause is named and its remedy filed to P53, so what is left for
 this phase is whether the remedy was taken.
 
-**Origin.** P51's grilling, 2026-12-27. *Contingent on* P51's sitting reading the same in `first-parse-readers`, and
-on P53 leaving the entry's inflate ahead untaken.
+**Origin.** P51's grilling, 2026-12-27, P51's sitting reading the same. *Contingent on* P53 leaving the entry's inflate
+ahead untaken.
 
 ---
 
@@ -144,3 +144,21 @@ that maps a dump and gathers nothing.
 **Origin.** The review of 51.9's split, 2026-12-29. *Contingent on* a lone reader's text still being copied into its
 chunk buffer (`Shared::read_here`). "D347" keeps the copy into a parcel, for what a parcel would hold; this read files
 no parcel, so its ground is not this one's.
+
+---
+
+## An `.xz` file's `parse` gains at every count, which is what "D2" waited on to weigh a ceiling
+
+**Fact.** `parallel-scan-throughput`'s `.xz` column, one `COPY` block of 24 MiB parcels at the metadata level, is faster
+at each count than at the last, from one worker to the 23 its allowance seats ([`measurements.md`](measurements.md),
+"What a second scan worker buys, and where the plain path stops"). Before "D340" two readers took one's time. Past
+twelve the gain is small: twice the readers buy about a seventh. An unstated count is the source's recommendation, 23
+there, and reads within that row's range.
+
+**Why P58 cares.** An indexed compressed file recommends the CPU quota as a count, where a plain one recommends a
+ceiling the pass probes ([`decisions.md`](decisions.md), "D2"). The curve has no dip left to stop a climb at two, so a
+ceiling could be probed; whether the few percent the last readers buy are worth their bill, a parcel and a decode each,
+is the question it opens. One file of one shape is read, and no strict parse and no query.
+
+**Origin.** P51's sitting, 2026-12-31 (`runs/cid/51.13-sitting/READING.md`). *Contingent on* no later change to the fold
+or the parcel cache.

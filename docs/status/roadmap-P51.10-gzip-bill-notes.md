@@ -23,8 +23,7 @@ tasks as a number of their own, and a file of one reach is shared as a longer on
 - **A gathering parse seats fewer under some allowances**: 8 workers for 9 at 2 GiB, 22 for 24 at 4.375. At the metadata
   level it seats more, three for two at 1 GiB.
 - **`gzip-resident` and `gzip-first-pass` run in a container of 7 GiB**, `GZPASS_BUDGET` being 5 GiB: 24 gathering
-  workers are billed past what 4 left. Their tables are of the old allowance until 51.13's sitting. The mirror's bills are
-  a shipped build's, read off its runs.
+  workers are billed past what 4 left. The mirror's bills are a shipped build's, read off its runs.
 - **A caller of the library reading a `.gz` directory while mapping holds parcels of 28 MiB**, as over a custom archive.
 
 ## The stretches

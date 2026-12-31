@@ -17,10 +17,10 @@ suiting every device (D10); a stream still being indexed, its rows gathered or c
 ready (D162), and no more asked than its length feeds (`cores::sharing`): the pass and a reader a MiB stored, a parcel
 packed 24 times. A replay takes one (`KD57`, D25). An indexed file recommends a count capped at its pallets; a first
 pass over rows passed by, one, a gzip's its reaches (`RT7`) up to its affinity's physical cores (`RT27`); a fetched one,
-one: more connects to a third party unasked. Rejected: a count of one (`KD9`) or the quota; an indexed ceiling, no `.xz`
-curve being read since D340; an open stream's width climbed; its quota whatever its length. Its price: a stream packed
-further has fewer readers than it could feed, one under a MiB; statistics (D85). Reopens: `KD57` closing (D7); a
-compressed curve. Evidence: `parallel-scan-throughput`, `runs/cid/51.10.4-cap/`.
+one: more connects to a third party unasked. Rejected: a count of one (`KD9`) or the quota; an indexed ceiling, P58's to
+weigh by the `.xz` curve read; an open stream's width climbed; its quota whatever its length. Its price: a stream packed
+further has fewer readers than it could feed, one under a MiB; statistics (D85). Reopens: `KD57` closing (D7); P58.
+Evidence: `parallel-scan-throughput`, `runs/cid/51.10.4-cap/`.
 
 ### D336 An archive with a compressed entry recommends what a dump compressed so does, by the widest of its streams
 Each stream allows what a dump of it does (D2): one indexed its pallets, a gzip file unread its reaches and the physical

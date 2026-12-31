@@ -142,18 +142,19 @@ stretch of a piece fetched as a window.
 
 ---
 
-## Seven gated figures P50's sitting did not take
+## Four gated figures no sitting of the arc has taken since P56's
 
-**Fact.** The sitting of `34730d76` against `4a9aa2d5` (`runs/p50.13-sitting-20261225-1412/READING.md`) left out
-`backfill-reread`, `parallel-peak-rss`, `parallel-scan-throughput` and `long-line-resident`, past the arc's cut, and
-`reserve`, `xzseek-checks` and `xzseek-decoder-reuse`, which no two-build sitting has timed, so that each of the three
-owes an A/A first ([`measurements.md`](measurements.md), "The apparatus"). It read `zstd-resident`'s four readers within
-2% on `system` 0.3 MiB inside `MEMORY_UNPOOLED_BOUND`, and the sitting after it, at `2af4c542`, 78.8 MiB inside; the
-figure bands the shipped build alone, so nothing refuses a cell past it there.
+**Fact.** P50's and P51's sittings against `4a9aa2d5` (`runs/p50.13-sitting-20261225-1412/READING.md`,
+`runs/cid/51.13-sitting/READING.md`) left out `long-line-resident`, past the arc's cut, and `reserve`, `xzseek-checks`
+and `xzseek-decoder-reuse`, which no two-build sitting has timed, so that each of the three owes an A/A first
+([`measurements.md`](measurements.md), "The apparatus"). `zstd-resident`'s four readers within 2% read on `system` 0.3
+MiB inside `MEMORY_UNPOOLED_BOUND` in P50's and 69.9 inside in P51's; the figure bands the shipped build alone, so
+nothing refuses a cell past it there.
 
-**Why P53 cares.** Its sitting takes every gated figure, and is the first of the arc to read P50's change in these.
+**Why P53 cares.** Its sitting takes every gated figure, and is the first of the arc to read P50's change and P51's in
+these.
 
-**Origin.** P50's sitting, 2026-12-25.
+**Origin.** P50's sitting, 2026-12-25, and P51's, 2026-12-31.
 
 ---
 

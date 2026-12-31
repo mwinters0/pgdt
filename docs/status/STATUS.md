@@ -194,11 +194,12 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
   by hand ("D295", "D343", "D344", [notes](roadmap-P51.11-fetched-notes.md)).
 - [x] **51.12** `first-parse-readers` re-taken, one build: the archive's trigger read, and not tripped, the gzip archive
   level with its twin at four jobs ([notes](roadmap-P51.12-trigger-notes.md)).
-- [ ] **51.13** The phase's sitting, and its reading; `measurements.md`'s prose of a first pass's bill and heaptrack's
-  account of it with the tables they stand under ([what is stale](history/2026-12-30.md), "`measurements.md`'s prose").
-  The harness's one change for it is in, the reach leg's key renamed; only the readings remain, by the command in
-  [the notes](roadmap-P51.13-sitting-notes.md).
-- [ ] **51.14** *The maintainer's:* each cell 51.13's reading names, reworked or accepted.
+- [x] **51.13** The phase's sitting, and its reading, every must-pass line met but two: the zstd archive's
+  metadata-level first parse, P50's cell, and a plain dump's, slower warm from eight jobs up by the rolling fold.
+  `measurements.md`'s 22 tables with the prose under them, a first pass's bill and what heaptrack said of it among it
+  ([notes](roadmap-P51.13-sitting-notes.md)).
+- [ ] **51.14** *The maintainer's:* each cell 51.13's reading names, reworked or accepted
+  (`runs/cid/51.13-sitting/READING.md`).
 
 ## Not started
 
