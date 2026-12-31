@@ -34,8 +34,8 @@ pub(crate) struct QueryArgs {
     #[arg(long)]
     source: String,
     /// Table name, qualified (`schema.table`, split at its first `.`) or
-    /// bare. Its quote marks are kept, like `--column`'s and unlike a
-    /// `--filter` term's.
+    /// bare. Its quote marks are kept, like `--column`'s and unlike those
+    /// of a `--filter` or `--where` term.
     #[arg(long)]
     table: String,
     /// Cache file path, or `none` to ignore any existing cache and
@@ -458,7 +458,7 @@ fn quoted_name_note(flag: &str, name: &str) -> Option<String> {
     }
     (name.len() > quote.len_utf8() && name.ends_with(quote)).then(|| {
         format!(
-            "`{flag}` takes the name exactly as given, so `{name}` was matched literally, quote marks included — only a `--filter` term has quoting to strip"
+            "`{flag}` takes the name exactly as given, so `{name}` was matched literally, quote marks included — only a `--filter` or `--where` term has quoting to strip"
         )
     })
 }

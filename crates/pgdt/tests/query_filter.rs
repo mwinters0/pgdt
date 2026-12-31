@@ -158,7 +158,7 @@ fn a_malformed_quote_is_refused() {
     assert!(stderr_of(&out).contains("unbalanced"), "{}", stderr_of(&out));
 }
 
-/// Quoting stops at `--filter`: `--column` takes its name exactly as given,
+/// Only a term has quoting to strip: `--column` takes its name exactly as given,
 /// so a name that looks quoted was matched with the quote marks in it. The
 /// failure was always loud; the note says why.
 #[test]
