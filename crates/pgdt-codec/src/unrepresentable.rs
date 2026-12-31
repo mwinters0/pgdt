@@ -202,6 +202,19 @@ impl ColumnTier {
     pub fn of(&self, text: &str) -> Option<UnrepresentableTier> {
         self.counter.tier_of(&self.counter.columns[self.column], text)
     }
+
+    /// Whether the column holds containers, each of which [`Self::of_field`]
+    /// walks where it lies.
+    pub fn walks(&self) -> bool {
+        self.counter.columns[self.column].longest_counted().is_none()
+    }
+
+    /// [`Self::of`] a field as `COPY` wrote it, tested as the block's count
+    /// tests it ([`FieldCount::tier`]): a container unescaped as it is walked,
+    /// a scalar copied, and SQL `NULL` or a field that is not UTF-8 past none.
+    pub fn of_field(&self, field: &[u8]) -> Option<UnrepresentableTier> {
+        self.counter.tier(self.column, field)
+    }
 }
 
 /// Each of `resolved`'s columns' tier test, `None` for one every value of
@@ -408,7 +421,14 @@ pub(crate) fn holds_value(data_type: &DataType, plan: &NestedPlan, text: &str) -
 /// a test holding no resolved schema.
 #[cfg(any(test, feature = "test-support"))]
 pub fn scalar_tier(data_type: &DataType) -> Option<ColumnTier> {
-    let leaf = Leaf::of(data_type, &NestedPlan::Scalar);
+    column_tier(data_type, &NestedPlan::Scalar)
+}
+
+/// The tier test of a column the typed read emits as `data_type` filled as
+/// `plan` says, for a test holding no resolved schema.
+#[cfg(any(test, feature = "test-support"))]
+pub fn column_tier(data_type: &DataType, plan: &NestedPlan) -> Option<ColumnTier> {
+    let leaf = Leaf::of(data_type, plan);
     (leaf != Leaf::Held).then(|| ColumnTier {
         counter: Arc::new(Counter::new(vec![leaf], calendar_end())),
         column: 0,
@@ -433,11 +453,7 @@ pub fn column_read(
     plan: &NestedPlan,
     reach: UnrepresentableTier,
 ) -> Option<UnrepresentableRead> {
-    let leaf = Leaf::of(data_type, plan);
-    (leaf != Leaf::Held).then(|| UnrepresentableRead {
-        tier: ColumnTier { counter: Arc::new(Counter::new(vec![leaf], calendar_end())), column: 0 },
-        reach,
-    })
+    column_tier(data_type, plan).map(|tier| UnrepresentableRead { tier, reach })
 }
 
 impl Counter {
@@ -477,6 +493,15 @@ impl Counter {
     /// where the walk finds no value of `leaf`'s form, however bad a leaf it
     /// read first, so a value is tested whole or not at all, as a decode of
     /// it would be.
+    ///
+    /// Deficiency register: `deficiency: KD273` — a part is handed over as
+    /// one text, so a long one, a record's `text` of many MiB, is held
+    /// beside the field whatever its leaf tests: an escaped field's token as
+    /// its container wrote it, and its unquoted copy where a quote or a
+    /// backslash in it was doubled, which a field read in place makes too,
+    /// each grown by doubling. The census's walk holds them, and the
+    /// gatherer's after it, and no draw of a parse covers either. Reading
+    /// past a part no leaf tests, unstaged, would hold none.
     fn tier_walked(&self, leaf: &Leaf, text: &mut FieldText<'_>) -> Option<UnrepresentableTier> {
         let mut worst = None;
         let mut test = |leaf: &Leaf, part: Option<&str>| {

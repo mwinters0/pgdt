@@ -69,6 +69,12 @@ impl Field<'_> {
 /// never unescaped whole ([`LongRead`]).
 pub(super) const LONG_FIELD_HEAD: usize = CLIP_BYTES + 3;
 
+/// How long an escaped container is, as `COPY` wrote it, before its tier is
+/// tested off its bytes: a shorter one is unescaped whole, a copy no longer
+/// than this. The walk of an escaped field reads it a byte at a time, slower
+/// than a copy of it and a walk of that (`docs/design/decisions.md`, "D142").
+pub(super) const LONG_CONTAINER: usize = 64 << 10;
+
 /// **A long field's text as its runs went by, never held whole**
 /// (`docs/design/decisions.md`, "D142"): its head, and what a statistic or a
 /// refusal reads of the rest ([`TextRead`]), and in a column whose bounds

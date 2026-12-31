@@ -60,19 +60,17 @@ the work was re-targeted on 2026-11-10.
 
 ## A summed column and a container's tier still read a long field whole
 
-**Fact.** `ColumnGatherer::observe` unescapes a long escaped field whole where
-its column keeps a sum or counts unrepresentable values (D142): a sum needs the
-integer's digits, and a container's tier is read by `decode_*`'s grammar, the
-output grammar's walk testing each leaf as it reads it and staging none (D153).
-No `pg_dump` writes an escape in a summed column or a scalar one; in a record
-holding a `text`, and in an array of ranges or composites holding a timestamp,
-it does, and that copy is as long as the field with no draw covering it
-(`KD273`, `M474`'s to remove). A mapping pass's census holds a
-counted container's field whole for the same reason (`FieldCount::tested`,
-`Kept::Whole`), walked off its bytes with no copy, so a cold query is charged
-for a long `timestamptz[]` field in a table it reads beside it; the `*_in`
-walks a parse streams cannot stand in, reading spellings `decode_*` refuses
-(`{ infinity }` in a `date[]`).
+**Fact.** A field of a column that keeps a sum or counts unrepresentable values
+is held whole, never streamed (D142): a sum needs the integer's digits, and a
+container's tier is read by `decode_*`'s grammar, the output grammar's walk
+testing each leaf as it reads it and staging none (D153). A long escaped
+container is tested off its bytes, none of it unescaped whole, but the walk
+hands each part over as one text, so a record's long `text` is copied beside it
+(`KD273`). A mapping pass's census holds a counted container's field whole for
+the same reason (`FieldCount::tested`, `Kept::Whole`), so a cold query is
+charged for a long `timestamptz[]` field in a table it reads beside it; the
+`*_in` walks a parse streams cannot stand in, reading spellings `decode_*`
+refuses (`{ infinity }` in a `date[]`).
 
 **Why P40 cares.** It was a planned slice: the output grammars' walk resumable, the
 gatherer's sum and tier and the census's count read over it holding a bounded

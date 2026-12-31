@@ -1,5 +1,6 @@
 use super::block::BlockGatherer;
 use super::charge::{grown_map_heap, map_heap, push_charged, reserve_charged};
+use super::clip::LONG_CONTAINER;
 use super::column::ColumnGatherer;
 use super::gatherer::Sizing;
 use crate::statistics::account::{Charge, StatisticsAccount, StatisticsTerms, Term};
@@ -13,7 +14,7 @@ use pgdt_codec::pgtype::NestedPlan;
 use pgdt_model::internal::{BlockObserver, ColumnStatisticsExt, RowObserver, vec_heap};
 use pgdt_model::{
     BlockGathered, BlockStatistics, Bounds, ColumnStatistics, FieldRefusal, GroupSizing,
-    PostgresInvalidValues, RowGroup, Sortedness,
+    PostgresInvalidValues, RowGroup, Sortedness, Unrepresentable,
 };
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
@@ -872,4 +873,60 @@ fn long_escaped_fields_gather_what_they_gather_written_plain() {
         assert_eq!(gathered(&escaped, &offsets, end, group_size), expected, "round {round}");
     }
     assert!(dictionaries > 5, "{dictionaries} dictionaries kept");
+}
+
+/// **A long escaped container is counted as it is written plain**
+/// (`docs/design/decisions.md`, "D142"): a `date[]` past a tier, past the
+/// other, past none or no value of its type, its worst element last, tested
+/// off its bytes as its unescaped text is, over fields on either side of the
+/// length it is read so past ([`LONG_CONTAINER`]), one whose text is shorter
+/// than that among them.
+#[test]
+fn long_escaped_containers_are_counted_as_they_are_written_plain() {
+    use arrow_schema::{DataType, Field};
+    let plan = NestedPlan::array(NestedPlan::Scalar);
+    let data_type = DataType::List(Arc::new(Field::new("item", DataType::Date32, true)));
+    let gathered = |fields: &[Vec<u8>]| {
+        let tier = pgdt_codec::internal::column_tier(&data_type, &plan);
+        assert!(tier.is_some(), "a `date[]` is tested");
+        let column = ColumnGatherer::new(
+            None,
+            None,
+            [None, None],
+            &ComparisonPlan::Refused,
+            &plan,
+            &data_type,
+            tier,
+            PostgresInvalidValues::Default,
+        );
+        let charge = Charge::new(Arc::default(), Term::Gathering);
+        let sizing = sized(4096, None, None);
+        let mut gatherer = BlockGatherer::new(sizing, vec![Some(column)], None, charge);
+        for (row, field) in fields.iter().enumerate() {
+            gatherer.observe_row(row as u64 * 2048, field);
+        }
+        let end = fields.len() as u64 * 2048;
+        Box::new(gatherer).close(end).gathered.gathered().expect("an unbounded account")
+    };
+    let texts: Vec<String> = [1, 60, 400, 5000, 20_000]
+        .into_iter()
+        .flat_map(|elements| {
+            ["infinity}", "262143-01-01}", "NULL}", "2024-01-01}", "infinity"]
+                .map(|last| format!("{{{}{last}", "2024-01-01,".repeat(elements)))
+        })
+        .collect();
+    let plain = gathered(&texts.iter().map(|text| text.clone().into_bytes()).collect::<Vec<_>>());
+    let fields: Vec<Vec<u8>> = texts.iter().map(|text| copy_escaped(text)).collect();
+    let walked = |text: &String, field: &Vec<u8>| {
+        (field.len() > LONG_CONTAINER).then_some(text.len() > LONG_CONTAINER)
+    };
+    let read: Vec<_> = texts.iter().zip(&fields).map(|(text, field)| walked(text, field)).collect();
+    for way in [None, Some(false), Some(true)] {
+        assert!(read.contains(&way), "no field is read {way:?}");
+    }
+    assert_eq!(gathered(&fields), plain);
+    let column = plain.columns[0].clone().unwrap().into_parts();
+    let counts = column.unrepresentable.expect("a column holding values past a tier");
+    let total = |of: fn(&Unrepresentable) -> u64| counts.iter().map(of).sum::<u64>();
+    assert_eq!((total(Unrepresentable::format), total(Unrepresentable::engine)), (5, 5));
 }

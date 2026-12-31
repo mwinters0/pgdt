@@ -24,11 +24,12 @@ Rejected: the byte successor for text, which can end mid-character. Reopens: P26
 Past `LONG_FIELD_HEAD`, an escaped field of a column keeping no sum and counting no unrepresentable value is read a run
 at a time, held or streamed (D138): a head, its length, where its trailing blanks begin and its characters before them,
 a `bytea`'s forms beside them (`ByteaRuns`); a strict parse holds a text to its typmod the same way. Every statistic of
-it keeps a head (D76), so a parse holds nothing of such a value. Rejected: unescaping the field whole, a copy as long as
-the value; reading every field so, which pays for nothing under the head. A column summing, or counting unrepresentable
-values, still unescapes: a sum's values and a scalar's are written by no `pg_dump` with an escape, a container's are
-(`KD273`). Code: `gather/clip.rs` (`LongRead`), `value/text.rs` (`TextFold`). Evidence: `tests/decoded_copies.rs`,
-`gather/tests.rs`, `streamed_line.rs`.
+it keeps a head (D76), so a parse holds nothing of such a value. A counted container is held, and past `LONG_CONTAINER`
+read so, its tier tested by the census's walk (D153; `KD273`): below, that byte-at-a-time walk costs more than the
+bounded copy it saves. Rejected: unescaping the field whole, a copy as long as the value; reading every field so, which
+pays for nothing under the head. A column summing, or counting a scalar, still unescapes, no `pg_dump` writing its
+values with an escape. Code: `gather/clip.rs` (`LongRead`), `value/text.rs` (`TextFold`). Evidence:
+`tests/decoded_copies.rs`, `gather/tests.rs`, `streamed_line.rs`.
 
 ### D77 The statistics request is the mapping pass's argument, and the metadata level is a selection
 `map_file` takes a `&StatisticsRequest` and no query entry point does, so no option a query is handed reads as a request

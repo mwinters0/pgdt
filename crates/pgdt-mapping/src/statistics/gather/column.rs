@@ -22,7 +22,7 @@ use pgdt_model::{
 
 use super::bounds::{BoundsGatherer, GroupBounds, Refused, merge_adjacent};
 use super::charge::{grown_map_heap, map_heap, push_charged, reserve_charged};
-use super::clip::{Field, LONG_FIELD_HEAD, LongRead, LongText};
+use super::clip::{Field, LONG_CONTAINER, LONG_FIELD_HEAD, LongRead, LongText};
 use crate::statistics::account::{Charge, STATISTICS_ACCOUNT_CHARGE_STEP};
 use crate::statistics::stored::Summand;
 
@@ -214,23 +214,26 @@ impl ColumnGatherer {
         }
     }
 
-    /// Whether a field is read whole, never as its runs go by: a column
-    /// summing, whose sum reads every digit, or counting the values its type
-    /// cannot hold, whose test reads every leaf — what
+    /// Whether a field is handed over whole, never as its runs go by: a
+    /// column summing, whose sum reads every digit, or counting the values
+    /// its type cannot hold, whose test reads every leaf — what
     /// [`Self::long`] and [`Self::observe_long`] do not read.
-    ///
-    /// Deficiency register: `deficiency: KD273` — a sum's values and a
-    /// scalar's are written by no `pg_dump` with an escape, but a counting
-    /// container's are: a record holding a `text` with a tab or a backslash,
-    /// and a `tstzrange[]` or an array of a composite holding a timestamp,
-    /// whose elements' quotes `array_out` escapes. A long one is unescaped
-    /// whole in [`Self::observe`], a copy as long as the field that no draw
-    /// covers, the pass's draw charging the held bytes alone. By the code and
-    /// no run. The census tests a container's tier off its escaped bytes with
-    /// no copy; the fix does the same here and reads the rest as a long
-    /// field's runs.
     pub(super) fn reads_whole(&self) -> bool {
         self.summand.is_some() || self.tier.is_some()
+    }
+
+    /// How long an escaped field is, as `COPY` wrote it, before it is read
+    /// off its bytes and never unescaped whole: past a head where nothing
+    /// reads further, past [`LONG_CONTAINER`] where the column counts a
+    /// container, and never where it sums, or counts a scalar, whose values
+    /// no `pg_dump` writes with an escape.
+    fn unescaped_up_to(&self) -> usize {
+        match &self.tier {
+            _ if self.summand.is_some() => usize::MAX,
+            None => LONG_FIELD_HEAD,
+            Some(tier) if tier.walks() => LONG_CONTAINER,
+            Some(_) => usize::MAX,
+        }
     }
 
     /// A reading of a long field of this column as its runs go by, its
@@ -244,17 +247,17 @@ impl ColumnGatherer {
     /// keying it found one, or it is a NULL the column's `NOT NULL` refuses,
     /// and [`Self::invalid`] refuses it.
     pub(super) fn observe(&mut self, field: &[u8]) -> Result<Observed, Refused> {
-        // A long escaped field is read off its bytes, never unescaped whole,
-        // where nothing the column keeps reads past its head
+        // A long escaped field is read off its bytes, never unescaped whole
         // (`docs/design/decisions.md`, "D142").
         if field.len() > LONG_FIELD_HEAD
-            && !self.reads_whole()
+            && field.len() > self.unescaped_up_to()
             && field.contains(&b'\\')
             && unescaped(field).is_some()
         {
+            let tier = self.tier.as_ref().and_then(|tier| tier.of_field(field));
             let mut long = self.long();
             long.run(field);
-            return self.observe_long(long.finish(), field.len());
+            return self.observe_read(long.finish(), field.len(), tier);
         }
         let before = self.open_heap();
         let ignored = match unescape_field(field) {
@@ -272,7 +275,10 @@ impl ColumnGatherer {
                 self.group.nulls += 1;
                 return Ok(Observed { grew: 0, ignored });
             }
-            Ok(Some(text)) => self.observe_text(Field::Whole(&text))?,
+            Ok(Some(text)) => {
+                let tier = self.tier.as_ref().and_then(|tier| tier.of(&text));
+                self.observe_text(Field::Whole(&text), tier)?
+            }
             Err(_) => {
                 self.observe_not_text(field.len());
                 false
@@ -291,11 +297,22 @@ impl ColumnGatherer {
         escaped: usize,
     ) -> Result<Observed, Refused> {
         debug_assert!(!self.reads_whole(), "a column reading its field whole");
+        self.observe_read(text, escaped, None)
+    }
+
+    /// Observe a field read off its bytes, `text` and `escaped` as
+    /// [`Self::observe_long`] takes them, past `tier` where it is past one.
+    fn observe_read(
+        &mut self,
+        text: Option<LongText>,
+        escaped: usize,
+        tier: Option<UnrepresentableTier>,
+    ) -> Result<Observed, Refused> {
         let before = self.open_heap();
         let ignored = match &text {
             Some(long) => match long.whole() {
-                Some(text) => self.observe_text(Field::Whole(text))?,
-                None => self.observe_text(Field::Long(long))?,
+                Some(text) => self.observe_text(Field::Whole(text), tier)?,
+                None => self.observe_text(Field::Long(long), tier)?,
             },
             None => {
                 self.observe_not_text(escaped);
@@ -350,13 +367,13 @@ impl ColumnGatherer {
         self.group.lose_texts();
     }
 
-    /// [`Self::observe`] of a field that is text, answering whether it went
-    /// past a value PostgreSQL refuses.
-    fn observe_text(&mut self, text: Field<'_>) -> Result<bool, Refused> {
-        let tier = match text {
-            Field::Whole(text) => self.tier.as_ref().and_then(|tier| tier.of(text)),
-            Field::Long(_) => None,
-        };
+    /// [`Self::observe`] of a field that is text, past `tier` where it is
+    /// past one, answering whether it went past a value PostgreSQL refuses.
+    fn observe_text(
+        &mut self,
+        text: Field<'_>,
+        tier: Option<UnrepresentableTier>,
+    ) -> Result<bool, Refused> {
         if let Some(tier) = tier {
             self.group.unrepresentable.add(tier);
         }

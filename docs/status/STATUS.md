@@ -235,4 +235,10 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-Nothing is open.
+- **A container's tier is tested off its bytes past 64 KiB, not past a text's 263 bytes (`M474`).** The row had every
+  long escaped field read so, "unescaping none whole". Built that way, a parse of nothing but a `tstzrange[]` column took
+  30 to 40% longer, at 373 bytes a value as at 124 KB, by hand
+  (`runs/cid/m474-container-tier/README.txt`), the escaped walk reading a byte at a time. So `LONG_CONTAINER`
+  (`crates/pgdt-mapping/src/statistics/gather/clip.rs`) leaves a shorter field unescaped whole, a copy of at most
+  64 KiB a reader that no draw covers; the 64 KiB is a judgement, no reading choosing it. Reconsidering means the row as
+  written, at that cost; another bound; or the escaped walk made faster first, which the census would gain by too.

@@ -839,12 +839,13 @@ than reading as a phase nobody has sliced.
   observes it, or a change to what a pass's tasks take their threads of ("D346").
   Detail: `crates/pgdt-io/src/source/holdings/dump/streams.rs`.
 
-- **KD273** — a parse gathering statistics unescapes whole a long escaped field
-  of a container column counting unrepresentable values (a record holding a
-  `text`, a `tstzrange[]`, an array of a composite holding a timestamp), a copy
-  as long as the field that no draw covers. By the code and no run.
-  **(b) owned by `M474`**. Detail:
-  `crates/pgdt-mapping/src/statistics/gather/column.rs`.
+- **KD273** — a parse counting unrepresentable values holds one long part of a
+  container, a record's `text` above all, beside its field where `COPY` or the
+  record escaped something in it, though nothing tests that part: its token and
+  its unquoted copy, buffers of more than twice the field's length at the peak
+  that no draw covers. **(c) unowned**; promoted by a user's parse that runs
+  out of memory on one, or by the output grammars' walk being reworked. Detail:
+  `crates/pgdt-codec/src/unrepresentable.rs`.
 
 - **KD274** — a parse of an `.xz` file of one block its budget does not hold decodes
   that block once more than it has use for: reading back over the preamble leaves

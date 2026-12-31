@@ -36,7 +36,8 @@ use pgdt_io::LocalFileSource;
 use pgdt_io::OwnedSource;
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
-use pgdt_model::PostgresInvalidValues;
+use pgdt_model::internal::ColumnStatisticsExt;
+use pgdt_model::{DumpIndex, PostgresInvalidValues};
 use pgdt_query::{Expr, Predicate, PredicateOp, QueryOptions};
 use tokio_util::sync::CancellationToken;
 
@@ -459,6 +460,14 @@ async fn a_normalized_term_holds_its_positions() {
 /// parse of `path` began, gathering statistics at the data level and
 /// reading values as `invalid` says, or the parse's error.
 async fn parse(path: &Path, invalid: PostgresInvalidValues) -> pgdt_core::Result<usize> {
+    parse_mapped(path, invalid).await.map(|(peak, _)| peak)
+}
+
+/// [`parse`], with the map it made.
+async fn parse_mapped(
+    path: &Path,
+    invalid: PostgresInvalidValues,
+) -> pgdt_core::Result<(usize, DumpIndex)> {
     let opened = CacheMode::DISABLED.open_source(source(path)).await.unwrap();
     let read = ReadOptions::default().with_chunk_size(CHUNK);
     let before = window();
@@ -473,7 +482,7 @@ async fn parse(path: &Path, invalid: PostgresInvalidValues) -> pgdt_core::Result
     .await?;
     let peak = PEAK.load(Ordering::Relaxed) - before;
     assert!(run.index.is_complete(std::fs::metadata(path).unwrap().len()));
-    Ok(peak)
+    Ok((peak, run.index))
 }
 
 /// **A strict parse checks a `bytea` holding none of it**: a field of
@@ -516,6 +525,55 @@ async fn a_parse_holds_no_copy_of_an_escaped_text() {
     let path = dump(dir.path(), &format!("character varying({typmod})"), "short", past.as_bytes());
     let refused = parse(&path, PostgresInvalidValues::Strict).await.unwrap_err();
     assert!(matches!(refused, pgdt_core::Error::FieldRefused { .. }), "{refused:?}");
+}
+
+/// **A parse holds no copy of an escaped container it counts**
+/// (`docs/design/decisions.md`, "D142"): a `tstzrange[]`, a `tsrange[]` and
+/// an array of a composite holding a timestamp, each of eight MiB and written
+/// as `pg_dump` writes it, an escape at every element's quotes, are gathered,
+/// counted and strictly checked with none of them allocated; the value past
+/// its tier, the last element's, is counted.
+#[tokio::test]
+async fn a_parse_holds_no_copy_of_an_escaped_container_it_counts() {
+    let dir = tempfile::tempdir().unwrap();
+    let long = 8usize << 20;
+    let event = "CREATE TYPE public.event AS (\n    s text,\n    \
+                 at timestamp without time zone\n);\n\n";
+    for (preamble, declared, element, last) in [
+        (
+            "",
+            "tstzrange[]",
+            r#""[\"2024-01-01 00:00:00+00\",\"2024-01-02 00:00:00+00\")""#,
+            r#""[\"2024-01-01 00:00:00+00\",infinity)""#,
+        ),
+        (
+            "",
+            "tsrange[]",
+            r#""[\"2024-01-01 00:00:00\",\"2024-01-02 00:00:00\")""#,
+            r#""[\"2024-01-01 00:00:00\",infinity)""#,
+        ),
+        (
+            event,
+            "public.event[]",
+            "\"(\\\"a\tb\\\",\\\"2024-01-01 00:00:00\\\")\"",
+            "\"(\\\"a\tb\\\",infinity)\"",
+        ),
+    ] {
+        let elements = format!("{element},").repeat(long / (element.len() + 1));
+        let field = pgdt_core::escape_field(Some(&format!("{{{elements}{last}}}")));
+        let path = dump_after(dir.path(), preamble, declared, "{}", &field);
+        for invalid in [PostgresInvalidValues::Default, PostgresInvalidValues::Strict] {
+            let (peak, index) = parse_mapped(&path, invalid).await.unwrap();
+            let block = index.blocks().next().unwrap();
+            let census = block.record.unrepresentable().unwrap()[1];
+            let statistics = block.record.statistics.as_deref().unwrap();
+            let column = statistics.columns[1].clone().unwrap().into_parts();
+            let groups: u64 =
+                column.unrepresentable.iter().flatten().map(|count| count.format()).sum();
+            assert_eq!((census.format(), groups), (1, 1), "{declared}, {invalid:?}");
+            assert!(peak < long / 4, "{declared}, {invalid:?}: {peak} bytes allocated at the peak");
+        }
+    }
 }
 
 /// **A strict parse walks a nested, `json` or `jsonb` value holding no tree
