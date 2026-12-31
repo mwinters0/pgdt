@@ -69,9 +69,10 @@ pub enum ArchiveRefusal {
 pub enum NotWhole {
     /// It is not there.
     Missing,
-    /// It ends before its rows do, no `\.` ending a `COPY`'s nor two newlines
-    /// `INSERT`s', or inside the compressed stream holding them, where every
-    /// row may yet decode (`docs/design/decisions.md`, "D313").
+    /// It ends before the end of its rows is marked, by a `\.` and the newline
+    /// after it for a `COPY`'s and by two newlines for `INSERT`s', or inside the
+    /// compressed stream holding them. Every row may yet be there
+    /// (`docs/design/decisions.md`, "D312", "D313").
     Short,
     /// It is a listing of large objects, one of whose files is not there.
     ObjectMissing,
@@ -152,8 +153,8 @@ impl fmt::Display for ArchiveRefusal {
                     }
                     NotWhole::Short => write!(
                         f,
-                        "`{file}`, holding the data of {entry}, is cut short, ending before its \
-                         rows do or inside the compressed stream holding them"
+                        "`{file}`, holding the data of {entry}, is cut short, ending before the \
+                         end of its rows is marked or inside the compressed stream holding them"
                     ),
                     NotWhole::ObjectMissing => write!(
                         f,

@@ -112,7 +112,8 @@ async fn every_table_of_a_directory_reads_as_its_plain_twin_s() {
 
 /// **Over a directory one of whose files is missing or short, a query of
 /// another table answers, and one of its own table is refused by its file**,
-/// a short one's with a cache and with none.
+/// a short one's with a cache and with none, cut before its `\.` or between it
+/// and the newline after it.
 #[tokio::test]
 async fn a_query_of_a_directory_not_whole_answers_what_is_whole() {
     let (mut answered, mut refused) = (0, 0);
@@ -123,15 +124,17 @@ async fn a_query_of_a_directory_not_whole_answers_what_is_whole() {
     let held: Vec<_> = archive.entries.iter().filter(|entry| entry.name.table.is_some()).collect();
     for (damaged, entry) in held.iter().enumerate() {
         let name = entry.file.as_ref().unwrap().found.clone().unwrap();
-        for (missing, cached) in [(true, true), (false, true), (false, false)] {
+        // How much of its `\.` line a short file keeps, or none for a file gone.
+        let damages =
+            [(None, true), (Some(0), true), (Some(0), false), (Some(2), true), (Some(2), false)];
+        for (kept, cached) in damages {
             let (_dir, path) = sandboxed_directory(&fixture, "a.dir");
-            match missing {
-                true => std::fs::remove_file(path.join(&name)).unwrap(),
-                // Ended before its `\.`.
-                false => {
+            match kept {
+                None => std::fs::remove_file(path.join(&name)).unwrap(),
+                Some(kept) => {
                     let bytes = std::fs::read(path.join(&name)).unwrap();
                     let rows = bytes.windows(3).rposition(|w| w == b"\\.\n").unwrap();
-                    std::fs::write(path.join(&name), &bytes[..rows]).unwrap();
+                    std::fs::write(path.join(&name), &bytes[..rows + kept]).unwrap();
                 }
             }
             let cache = match cached {
@@ -141,7 +144,7 @@ async fn a_query_of_a_directory_not_whole_answers_what_is_whole() {
             let cold = Cold { cache, ..Cold::default() };
             for (nth, entry) in held.iter().enumerate() {
                 let table = entry.name.table.as_deref().unwrap();
-                let at = format!("{table}, {name} damaged, missing {missing}, cached {cached}");
+                let at = format!("{table}, {name} damaged, keeping {kept:?}, cached {cached}");
                 match cold.table(directory(&path), table, SchemaMode::Typed).await {
                     Ok(read) => {
                         assert_ne!(nth, damaged, "{at}");
@@ -158,7 +161,7 @@ async fn a_query_of_a_directory_not_whole_answers_what_is_whole() {
                     })) => {
                         assert_eq!(nth, damaged, "{at}");
                         assert_eq!((entry.dump_id, &file), (held[damaged].name.dump_id, &name));
-                        let expected = if missing { NotWhole::Missing } else { NotWhole::Short };
+                        let expected = kept.map_or(NotWhole::Missing, |_| NotWhole::Short);
                         assert_eq!(how, expected, "{at}");
                         refused += 1;
                     }

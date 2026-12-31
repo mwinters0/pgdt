@@ -215,8 +215,8 @@ fn a_short_file_is_refused_by_name_and_said_by_info() {
         std::fs::write(path.join(name), &bytes[..end]).unwrap();
         let said = refused(&["parse", "--source", spelled]);
         assert!(said.contains(&format!("`{name}`, holding the data of entry ")), "{said}");
-        let how = "is cut short, ending before its rows do or inside the compressed stream \
-                   holding them, and only the tables";
+        let how = "is cut short, ending before the end of its rows is marked or inside the \
+                   compressed stream holding them, and only the tables";
         assert!(said.contains(how), "{said}");
         let info = run_ok(&["info", "--source", spelled]);
         assert!(info.contains(&format!("; not whole, its file `{name}` cut short\n")), "{info}");
