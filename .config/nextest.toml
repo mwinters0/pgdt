@@ -95,6 +95,10 @@ filter = 'binary_id(pgdt-query::membership) & test(=a_membership_answers_as_the_
 priority = 86
 
 [[profile.default.overrides]]
+filter = 'binary_id(pgdt-mapping::unread) & test(=every_fixture_s_blocks_read_from_a_listing_are_the_pass_s)'
+priority = 85
+
+[[profile.default.overrides]]
 filter = 'binary_id(datafusion-pgdump::statistics) & test(=statistics_never_change_an_answer)'
 priority = 80
 
