@@ -632,7 +632,7 @@ def container_name(version: str) -> str:
 
 def start_container(version: str, image: str, name: str | None = None, memory: str = "512m") -> str:
     name = name or container_name(version)
-    subprocess.run(RUNTIME + ["rm", "-f", name], capture_output=True)
+    stop_container(name)
     run(
         container_runtime.run_argv(RUNTIME)
         + [
@@ -949,7 +949,9 @@ def dump_flag_set(
 
 
 def stop_container(name: str) -> None:
-    subprocess.run(RUNTIME + ["rm", "-f", name], capture_output=True)
+    """Remove the container and, by `-v`, the anonymous volume its image
+    declares for the cluster, which outlives it otherwise."""
+    subprocess.run(RUNTIME + ["rm", "-f", "-v", name], capture_output=True)
 
 
 # The oracle's cases name user-defined types -- the enum, the composites, the

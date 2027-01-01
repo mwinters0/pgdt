@@ -318,6 +318,14 @@ class TimescalePins(unittest.TestCase):
         self.assertLessEqual(set(gf.ANSWERED_SCHEMAS), set(gf.SCHEMAS))
 
 
+class Containers(unittest.TestCase):
+    def test_every_removal_takes_the_container_s_volume_with_it(self):
+        with mock.patch.object(gf.subprocess, "run") as ran:
+            gf.stop_container(gf.start_container("18", "postgres:18"))
+        removals = [argv for (argv, *_), _ in ran.call_args_list if "rm" in argv]
+        self.assertEqual(removals, [[*gf.RUNTIME, "rm", "-f", "-v", "pgdt-fixture-18"]] * 2)
+
+
 class Answers(unittest.TestCase):
     def test_a_restore_error_loses_its_location_and_nothing_else_is_kept(self):
         stderr = (
