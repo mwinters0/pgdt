@@ -5,8 +5,8 @@
 use std::any::Any;
 
 use pgdt_core::internal::StatisticsScope;
-use pgdt_model::FieldRefusal;
 use pgdt_model::internal::RowObserver;
+use pgdt_model::{FieldRefusal, UnrepresentableTier};
 
 use super::gatherer::{Closing, Groups, OpenGroup};
 use super::read::Reader;
@@ -68,8 +68,8 @@ impl RowObserver for PieceGatherer {
         self.groups.open_row(offset, Closing::Piece(&mut self.head));
     }
 
-    fn fold(&mut self, column: usize, bytes: &[u8], ends: bool) {
-        self.reader.fold(column, bytes, ends, &mut self.groups);
+    fn fold(&mut self, column: usize, bytes: &[u8], ends: bool, tier: Option<UnrepresentableTier>) {
+        self.reader.fold(column, bytes, (ends, tier), &mut self.groups);
     }
 
     fn refused(&mut self, column: usize, field: &[u8]) {

@@ -344,13 +344,13 @@ Code: `pgdt_model::Block`. Evidence: `pgdt-query`'s `a_replay_holds_no_block_s_s
 
 ### D169 One recorder takes a block's rows, a held row split once, and a piece observes rows alone
 `Recorder` holds what a pass records of a block — census and unrepresentable count (D96), observer, rows as text — and
-every host feeds it. A held row is split once, each field to every part (D28), the census reading a row holding no
-array only to its tested columns; a streamed row's runs reach it as `FieldFold`. Row count and longest line are the
-line machine's, as the extent is: pieces sum to the serial `CopyEnd` (D52), a re-read is checked against them. The
-observer contract is `RowObserver` and `BlockObserver` (close, pieces), `Recorder<O>` generic over them, so no piece
-carries a close. Rejected: a split per part; a held row's every field to the census (gate lost); the recorder counting
-rows: a gathered block's groups check each is handed on; one trait, a piece answering close with a panic a one-type
-recorder carries up; the builder hosting the row path. Code: `pgdt_model::internal::Recorder`. Evidence:
+every host feeds it. A held row is split once, each field to every part (D28), a row holding no array read for the
+census only to its tested columns; a streamed row's runs reach it as `FieldFold`. The census tests a field's tier and
+the observer is told it, so none is counted uncensused. Row count, longest line and extent are the line machine's:
+pieces sum to the serial `CopyEnd` (D52), a re-read is checked against them. The observer contract is `RowObserver` and
+`BlockObserver` (close, pieces), `Recorder<O>` generic over them. Rejected: a split per part; a tier tested by each; a
+held row's every field to the census (gate lost); the recorder counting rows: a gathered block's groups check each is
+handed on; one trait, a piece's close a panic. Code: `pgdt_model::internal::Recorder`. Evidence:
 `a_row_held_whole_is_censused_as_one_folded_in_runs`, `pieces_absorbed_in_file_order_record_the_whole_block`.
 
 ### D170 A block is opened in one place under its pass's policy, and a back-fill's re-read merged by the record's one rule

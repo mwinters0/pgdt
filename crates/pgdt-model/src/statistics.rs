@@ -340,7 +340,13 @@ pub trait RowObserver: Send {
     /// The next `bytes` of field `column` of the row begun, still escaped, a
     /// delimiter never among them; `ends` where they are its last. Fields are
     /// handed over in order.
-    fn fold(&mut self, column: usize, bytes: &[u8], ends: bool);
+    ///
+    /// **With its last bytes comes the `tier` the field is past**, which the
+    /// block's census tested (`docs/design/decisions.md`, "D169"): `None` for
+    /// a value its column holds, and before its last. An observer never tests
+    /// one itself, so one gathering statistics is recorded beside a census, as
+    /// [`Recorder::finish`](crate::internal::Recorder::finish) asserts.
+    fn fold(&mut self, column: usize, bytes: &[u8], ends: bool, tier: Option<UnrepresentableTier>);
 
     /// **Field `column` of the row begun, held whole, is one PostgreSQL
     /// refuses to assign to its column whatever its text reads as**: an

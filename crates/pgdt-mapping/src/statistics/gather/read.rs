@@ -8,7 +8,7 @@ use std::sync::Arc;
 use pgdt_codec::internal::FieldWalk;
 use pgdt_core::internal::{PRINTOUT_ESCAPED_BYTES, StatisticsScope, printout_head};
 use pgdt_model::internal::{IgnoredRefusalsExt, PieceJoin};
-use pgdt_model::{FieldRefusal, IgnoredRefusals, StatementPlace};
+use pgdt_model::{FieldRefusal, IgnoredRefusals, StatementPlace, UnrepresentableTier};
 
 use super::bounds::Refused;
 use super::clip::{LONG_FIELD_HEAD, LongRead};
@@ -23,9 +23,15 @@ pub(super) trait Gather {
     /// What reads column `column`'s field past its head, as its runs go by.
     fn long(&self, column: usize) -> Option<LongRead>;
 
-    /// Gather column `column`'s field held whole: whether it is one
-    /// PostgreSQL refuses and was gone past, or a refusal.
-    fn observe(&mut self, column: usize, field: &[u8]) -> Option<Result<bool, Refused>>;
+    /// Gather column `column`'s field held whole, past `tier` where the
+    /// census found it past one: whether it is one PostgreSQL refuses and was
+    /// gone past, or a refusal.
+    fn observe(
+        &mut self,
+        column: usize,
+        field: &[u8],
+        tier: Option<UnrepresentableTier>,
+    ) -> Option<Result<bool, Refused>>;
 
     /// [`Self::observe`] of a field `escaped` bytes long read past its head
     /// by `long`.
@@ -34,6 +40,7 @@ pub(super) trait Gather {
         column: usize,
         long: LongRead,
         escaped: usize,
+        tier: Option<UnrepresentableTier>,
     ) -> Option<Result<bool, Refused>>;
 
     /// Gather column `column`'s field held whole as one PostgreSQL refuses
@@ -59,11 +66,22 @@ impl Gather for () {
         None
     }
 
-    fn observe(&mut self, _: usize, _: &[u8]) -> Option<Result<bool, Refused>> {
+    fn observe(
+        &mut self,
+        _: usize,
+        _: &[u8],
+        _: Option<UnrepresentableTier>,
+    ) -> Option<Result<bool, Refused>> {
         None
     }
 
-    fn observe_long(&mut self, _: usize, _: LongRead, _: usize) -> Option<Result<bool, Refused>> {
+    fn observe_long(
+        &mut self,
+        _: usize,
+        _: LongRead,
+        _: usize,
+        _: Option<UnrepresentableTier>,
+    ) -> Option<Result<bool, Refused>> {
         None
     }
 
@@ -271,23 +289,24 @@ impl Reader {
         debug_assert!(self.run.is_none(), "a row ends with its last field");
     }
 
-    /// The next `bytes` of field `column`, `ends` where they are its last.
-    /// `gather` is handed in and not held by the reader, which would be a saving
-    /// resting on codegen (`docs/design/decisions.md`, "D108").
+    /// The next `bytes` of field `column`, `ends` where they are its last, the
+    /// field past `tier` where the census found it past one. `gather` is
+    /// handed in and not held by the reader, which would be a saving resting
+    /// on codegen (`docs/design/decisions.md`, "D108").
     pub(super) fn fold(
         &mut self,
         column: usize,
         bytes: &[u8],
-        ends: bool,
+        (ends, tier): (bool, Option<UnrepresentableTier>),
         gather: &mut impl Gather,
     ) {
         if self.stopped() {
             return;
         }
         if ends && self.run.is_none() {
-            self.field(column, bytes, gather);
+            self.field(column, bytes, tier, gather);
         } else {
-            self.field_run(column, bytes, ends, gather);
+            self.field_run(column, bytes, (ends, tier), gather);
         }
     }
 
@@ -489,7 +508,13 @@ impl Reader {
     }
 
     /// One field of the row begun, held whole: checked, then gathered.
-    fn field(&mut self, column: usize, field: &[u8], gather: &mut impl Gather) {
+    fn field(
+        &mut self,
+        column: usize,
+        field: &[u8],
+        tier: Option<UnrepresentableTier>,
+        gather: &mut impl Gather,
+    ) {
         let check = self.checks.as_deref().and_then(|checks| checks.get(column)?.as_ref());
         if let Some(check) = check {
             let walk = walk_of(&mut self.walks, check, column);
@@ -498,7 +523,7 @@ impl Reader {
                 let _attributed = StatisticsScope::enter();
                 if self.statements {
                     // A run's is gathered as gone past.
-                    if let Some(Ok(false)) = gather.observe(column, field) {
+                    if let Some(Ok(false)) = gather.observe(column, field, tier) {
                         gather.lose(column);
                     }
                 }
@@ -506,7 +531,7 @@ impl Reader {
             }
         }
         let _attributed = StatisticsScope::enter();
-        let Some(observed) = gather.observe(column, field) else { return };
+        let Some(observed) = gather.observe(column, field, tier) else { return };
         self.observed(column, observed, gather, || printout_head(field));
     }
 
@@ -514,7 +539,13 @@ impl Reader {
     /// they are its last: held while they fit its head, and past it read
     /// as they go by — by its column's statistics and its check — and never
     /// held (`docs/design/decisions.md`, "D138").
-    fn field_run(&mut self, column: usize, bytes: &[u8], ends: bool, gather: &mut impl Gather) {
+    fn field_run(
+        &mut self,
+        column: usize,
+        bytes: &[u8],
+        (ends, tier): (bool, Option<UnrepresentableTier>),
+        gather: &mut impl Gather,
+    ) {
         let mut run = self.run.take().unwrap_or_else(|| RunField::new(column));
         debug_assert_eq!(run.column, column, "a field's runs are handed over in turn");
         run.escaped += bytes.len();
@@ -522,7 +553,7 @@ impl Reader {
             if run.head.len() + bytes.len() <= RUN_HEAD {
                 run.head.extend_from_slice(bytes);
                 if ends {
-                    self.field(column, &run.head, gather);
+                    self.field(column, &run.head, tier, gather);
                 } else {
                     self.run = Some(run);
                 }
@@ -540,7 +571,7 @@ impl Reader {
         }
         self.read_run(&mut run, Some(bytes));
         if ends {
-            self.end_run(run, gather);
+            self.end_run(run, tier, gather);
         } else {
             self.run = Some(run);
         }
@@ -564,7 +595,12 @@ impl Reader {
 
     /// A field read past its head has ended: checked, then gathered, as a
     /// field held whole is.
-    fn end_run(&mut self, mut run: RunField, gather: &mut impl Gather) {
+    fn end_run(
+        &mut self,
+        mut run: RunField,
+        tier: Option<UnrepresentableTier>,
+        gather: &mut impl Gather,
+    ) {
         let column = run.column;
         let check = self.checks.as_deref().and_then(|checks| checks.get(column)?.as_ref());
         if let Some(check) = check {
@@ -576,7 +612,7 @@ impl Reader {
                 if self.statements {
                     // A run's is gathered as gone past.
                     let observed =
-                        long.and_then(|long| gather.observe_long(column, long, run.escaped));
+                        long.and_then(|long| gather.observe_long(column, long, run.escaped, tier));
                     if let Some(Ok(false)) = observed {
                         gather.lose(column);
                     }
@@ -586,7 +622,8 @@ impl Reader {
         }
         let _attributed = StatisticsScope::enter();
         let Some(long) = run.long.take() else { return };
-        let Some(observed) = gather.observe_long(column, long, run.escaped) else { return };
+        let observed = gather.observe_long(column, long, run.escaped, tier);
+        let Some(observed) = observed else { return };
         self.observed(column, observed, gather, || printout_head(&run.head));
     }
 

@@ -413,8 +413,14 @@ impl CensusFold {
 
     /// Fold in `bytes`, the next of field `column` of the row being folded,
     /// a delimiter never among them; `ends` where they are its last. A field
-    /// [`holds`](Self::holds) says is held is handed over whole, once.
-    pub(crate) fn fold(&mut self, column: usize, bytes: &[u8], ends: bool) {
+    /// [`holds`](Self::holds) says is held is handed over whole, once. The
+    /// tier the field is past is answered with its last bytes.
+    pub(crate) fn fold(
+        &mut self,
+        column: usize,
+        bytes: &[u8],
+        ends: bool,
+    ) -> Option<UnrepresentableTier> {
         self.shaped |= memchr::memchr2(b'{', b'[', bytes).is_some();
         self.shape.feed(bytes);
         let kept = self.kept(column);
@@ -434,7 +440,7 @@ impl CensusFold {
         }
         if !ends {
             debug_assert!(kept != Some(Kept::Whole), "a held field handed over in pieces");
-            return;
+            return None;
         }
         let shape = std::mem::take(&mut self.shape);
         if shape.contributes() {
@@ -452,14 +458,17 @@ impl CensusFold {
         self.census.count(column, tier);
         self.head.clear();
         self.outgrown = false;
+        tier
     }
 
     /// Count `field`, column `column`'s whole field in a held row holding
     /// no `{` or `[` ([`Reach::Tested`]): it has no shape to fold, so only
-    /// its tier is read, as [`Self::fold`] reads one handed over in one run.
-    pub(crate) fn test(&mut self, column: usize, field: &[u8]) {
+    /// its tier is read and answered, as [`Self::fold`] reads one handed over
+    /// in one run.
+    pub(crate) fn test(&mut self, column: usize, field: &[u8]) -> Option<UnrepresentableTier> {
         let tier = self.whole_tier(column, self.kept(column), field);
         self.census.count(column, tier);
+        tier
     }
 
     /// The tier `field`, the whole of column `column`'s, is past, by what

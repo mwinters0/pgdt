@@ -12,9 +12,10 @@
 //! a column its comparison equates exactly keeps a dictionary per group; and a
 //! column the typed read emits as an integer or a `Decimal128` keeps a sum per
 //! group; and every column keeps its values' text bytes per group. **A column
-//! whose type cannot hold every value counts those per group**, and its
-//! bounds and row order are over the values it holds, each other view kept
-//! apart only where a group holds one it reads otherwise
+//! whose type cannot hold every value counts those per group**, by the tier
+//! the block's census found each past, and its bounds and row order are over
+//! the values it holds, each other view kept apart only where a group holds
+//! one it reads otherwise
 //! (`docs/design/decisions.md`, "D97"; [`KeyedGroup`](self::bounds::KeyedGroup), [`ViewOrders`](self::order::ViewOrders)).
 //!
 //! **A leader piece gathers into an observer of its own, and the pieces join
@@ -148,7 +149,7 @@ pub(crate) fn observer_tracking(
                     record.comparison(),
                     record.plan(),
                     record.data_type(),
-                    tiers[i].clone(),
+                    tiers[i].is_some(),
                     if plan.requested.get(i).copied().unwrap_or(false) {
                         invalid
                     } else {

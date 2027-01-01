@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use pgdt_core::internal::StatisticsScope;
 use pgdt_model::internal::{BlockObserved, BlockObserver, PieceJoin, RowObserver};
-use pgdt_model::{BlockGathered, FieldRefusal, IgnoredRefusals};
+use pgdt_model::{BlockGathered, FieldRefusal, IgnoredRefusals, UnrepresentableTier};
 
 use super::read::{Absorbed, Reader};
 use super::strict::FieldCheck;
@@ -52,8 +52,8 @@ impl RowObserver for Checker {
         self.reader.begin_row(offset);
     }
 
-    fn fold(&mut self, column: usize, bytes: &[u8], ends: bool) {
-        self.reader.fold(column, bytes, ends, &mut ());
+    fn fold(&mut self, column: usize, bytes: &[u8], ends: bool, tier: Option<UnrepresentableTier>) {
+        self.reader.fold(column, bytes, (ends, tier), &mut ());
     }
 
     fn refused(&mut self, column: usize, field: &[u8]) {

@@ -60,23 +60,23 @@ the work was re-targeted on 2026-11-10.
 
 ## A summed column and a container's tier still read a long field whole
 
-**Fact.** A field of a column that keeps a sum or counts unrepresentable values
-is held whole, never streamed (D142): a sum needs the integer's digits, and a
-container's tier is read by `decode_*`'s grammar, the output grammar's walk
-testing each leaf as it reads it and staging none (D153). A long escaped
-container is tested off its bytes, none of it unescaped whole, but the walk
-hands each part over as one text, so a record's long `text` is copied beside it
-(`KD273`). A mapping pass's census holds a counted container's field whole for
-the same reason (`FieldCount::tested`, `Kept::Whole`), so a cold query is
-charged for a long `timestamptz[]` field in a table it reads beside it; the
-`*_in` walks a parse streams cannot stand in, reading spellings `decode_*`
-refuses (`{ infinity }` in a `date[]`).
+**Fact.** A field of a column that keeps a sum, and a container of one counting
+unrepresentable values, is held whole, never streamed (D142): a sum needs the
+integer's digits, and a container's tier is read by `decode_*`'s grammar, the
+output grammar's walk testing each leaf as it reads it and staging none (D153).
+A long escaped container is tested off its bytes, none of it unescaped whole,
+but the walk hands each part over as one text, so a record's long `text` is
+copied beside it (`KD273`). A mapping pass's census holds a counted container's
+field whole for the same reason (`FieldCount::tested`, `Kept::Whole`), so a
+cold query is charged for a long `timestamptz[]` field in a table it reads
+beside it; the `*_in` walks a parse streams cannot stand in, reading spellings
+`decode_*` refuses (`{ infinity }` in a `date[]`).
 
-**Why P40 cares.** It was a planned slice: the output grammars' walk resumable, the
-gatherer's sum and tier and the census's count read over it holding a bounded
-state, a range's bounds fed as parts. The walk exists, and the tier reads
-through it, over a field held whole (`nested/output/walk.rs`,
-`unrepresentable.rs`'s `tier_walked`).
+**Why P40 cares.** It was a planned slice: the output grammars' walk resumable,
+the gatherer's sum and the census's tier read over it holding a bounded state,
+a range's bounds fed as parts. The walk exists, and the tier reads through it,
+over a field held whole (`nested/output/walk.rs`, `unrepresentable.rs`'s
+`tier_walked`).
 
 **Origin.** The slice row at `49f3cf05`'s `docs/status/STATUS.md`, and the
 re-target of 2026-11-10.

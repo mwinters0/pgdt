@@ -8,6 +8,7 @@ use std::sync::Arc;
 use pgdt_core::internal::StatisticsScope;
 use pgdt_model::{
     BlockGathered, BlockStatistics, FieldRefusal, GroupSizing, IgnoredRefusals,
+    UnrepresentableTier,
     internal::{BlockObserved, BlockObserver, PieceJoin, RowObserver},
 };
 
@@ -267,8 +268,8 @@ impl RowObserver for BlockGatherer {
         }
     }
 
-    fn fold(&mut self, column: usize, bytes: &[u8], ends: bool) {
-        self.reader.fold(column, bytes, ends, &mut self.groups);
+    fn fold(&mut self, column: usize, bytes: &[u8], ends: bool, tier: Option<UnrepresentableTier>) {
+        self.reader.fold(column, bytes, (ends, tier), &mut self.groups);
     }
 
     fn refused(&mut self, column: usize, field: &[u8]) {

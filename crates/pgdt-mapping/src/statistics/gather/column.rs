@@ -9,7 +9,6 @@ use std::mem::{self, size_of};
 use arrow_schema::DataType;
 
 use pgdt_codec::compare::{CompareKind, ComparisonPlan, ComparisonSemantics};
-use pgdt_codec::internal::ColumnTier;
 use pgdt_codec::pgtype::NestedPlan;
 use pgdt_core::internal::unescaped;
 use pgdt_core::unescape_field;
@@ -22,7 +21,7 @@ use pgdt_model::{
 
 use super::bounds::{BoundsGatherer, GroupBounds, Refused, merge_adjacent};
 use super::charge::{grown_map_heap, map_heap, push_charged, reserve_charged};
-use super::clip::{Field, LONG_CONTAINER, LONG_FIELD_HEAD, LongRead, LongText};
+use super::clip::{Field, LONG_FIELD_HEAD, LongRead, LongText};
 use crate::statistics::account::{Charge, STATISTICS_ACCOUNT_CHARGE_STEP};
 use crate::statistics::stored::Summand;
 
@@ -48,11 +47,11 @@ pub(super) struct ColumnGatherer {
     sums: Option<Vec<i128>>,
     /// Each closed group's text bytes ([`ColumnStatistics::value_bytes`]).
     value_bytes: Vec<u64>,
-    /// Which tier a value is past, for a column whose type cannot hold every
-    /// value its declared type can (`pgdt_codec::unrepresentable`).
-    tier: Option<ColumnTier>,
-    /// Each closed group's count of such values, for a column `tier` tests
-    /// ([`ColumnStatisticsParts::unrepresentable`]).
+    /// Each closed group's count of the values past a tier, for a column
+    /// whose type cannot hold every value its declared type can
+    /// (`pgdt_codec::unrepresentable`): the tiers the block's census tested
+    /// ([`RowObserver::fold`](pgdt_model::internal::RowObserver::fold);
+    /// [`ColumnStatisticsParts::unrepresentable`]).
     unrepresentable: Option<Vec<Unrepresentable>>,
     /// One per [`pgdt_model::BoundsSet`], in its order.
     bounds: [Option<BoundsGatherer>; 2],
@@ -75,9 +74,9 @@ impl ColumnGatherer {
     /// and a dictionary where the comparison equates exactly
     /// (`docs/design/decisions.md`, "D79"); a sum per group where the typed
     /// read emits `data_type` as an integer or a `Decimal128`; a count per
-    /// group of the values past `tier`, where the type cannot hold every one;
-    /// and, as for every tracked column, its NULLs and text bytes per group
-    /// ([`ColumnStatistics`]).
+    /// group of the values past a tier, where the type cannot hold every one
+    /// (`counts`); and, as for every tracked column, its NULLs and text bytes
+    /// per group ([`ColumnStatistics`]).
     // Each argument is a resolved column's part; the tests build a gatherer
     // from a bare `ComparisonPlan`, with no resolved column to take whole.
     #[allow(clippy::too_many_arguments)]
@@ -88,7 +87,7 @@ impl ColumnGatherer {
         comparison: &ComparisonPlan,
         plan: &NestedPlan,
         data_type: &DataType,
-        tier: Option<ColumnTier>,
+        counts: bool,
         invalid: PostgresInvalidValues,
     ) -> Self {
         let postgres = ComparisonSemantics::Postgres;
@@ -100,7 +99,7 @@ impl ColumnGatherer {
         };
         let bounds = bounds.map(|kind| kind.map(BoundsGatherer::new));
         let summand = Summand::of(data_type, plan);
-        Self::with(declared_type, collation, bounds, dictionary, summand, tier, invalid)
+        Self::with(declared_type, collation, bounds, dictionary, summand, counts, invalid)
     }
 
     fn with(
@@ -109,7 +108,7 @@ impl ColumnGatherer {
         bounds: [Option<BoundsGatherer>; 2],
         dictionary: Option<DictionaryGatherer>,
         summand: Option<Summand>,
-        tier: Option<ColumnTier>,
+        counts: bool,
         invalid: PostgresInvalidValues,
     ) -> Self {
         let group = GroupState::fresh(&bounds);
@@ -120,8 +119,7 @@ impl ColumnGatherer {
             summand,
             sums: summand.map(|_| Vec::new()),
             value_bytes: Vec::new(),
-            unrepresentable: tier.as_ref().map(|_| Vec::new()),
-            tier,
+            unrepresentable: counts.then(Vec::new),
             bounds,
             dictionary,
             group,
@@ -169,7 +167,7 @@ impl ColumnGatherer {
             self.bounds.each_ref().map(|b| b.as_ref().map(BoundsGatherer::fresh)),
             self.dictionary.as_ref().map(DictionaryGatherer::fresh),
             self.summand,
-            self.tier.clone(),
+            self.unrepresentable.is_some(),
             self.invalid,
         );
         Self { not_null: self.not_null, ..fresh }
@@ -215,25 +213,10 @@ impl ColumnGatherer {
     }
 
     /// Whether a field is handed over whole, never as its runs go by: a
-    /// column summing, whose sum reads every digit, or counting the values
-    /// its type cannot hold, whose test reads every leaf — what
-    /// [`Self::long`] and [`Self::observe_long`] do not read.
+    /// column summing, whose sum reads every digit — what [`Self::long`] and
+    /// [`Self::observe_long`] do not read.
     pub(super) fn reads_whole(&self) -> bool {
-        self.summand.is_some() || self.tier.is_some()
-    }
-
-    /// How long an escaped field is, as `COPY` wrote it, before it is read
-    /// off its bytes and never unescaped whole: past a head where nothing
-    /// reads further, past [`LONG_CONTAINER`] where the column counts a
-    /// container, and never where it sums, or counts a scalar, whose values
-    /// no `pg_dump` writes with an escape.
-    fn unescaped_up_to(&self) -> usize {
-        match &self.tier {
-            _ if self.summand.is_some() => usize::MAX,
-            None => LONG_FIELD_HEAD,
-            Some(tier) if tier.walks() => LONG_CONTAINER,
-            Some(_) => usize::MAX,
-        }
+        self.summand.is_some()
     }
 
     /// A reading of a long field of this column as its runs go by, its
@@ -242,22 +225,26 @@ impl ColumnGatherer {
         LongRead::new(self.bounds.iter().flatten().any(BoundsGatherer::reads_bytea))
     }
 
-    /// Observe one field, answering what the column's heap grew by and
-    /// whether it went past a value PostgreSQL refuses, or [`Refused`] where
-    /// keying it found one, or it is a NULL the column's `NOT NULL` refuses,
-    /// and [`Self::invalid`] refuses it.
-    pub(super) fn observe(&mut self, field: &[u8]) -> Result<Observed, Refused> {
+    /// Observe one field, past `tier` where the census found it past one,
+    /// answering what the column's heap grew by and whether it went past a
+    /// value PostgreSQL refuses, or [`Refused`] where keying it found one, or
+    /// it is a NULL the column's `NOT NULL` refuses, and [`Self::invalid`]
+    /// refuses it.
+    pub(super) fn observe(
+        &mut self,
+        field: &[u8],
+        tier: Option<UnrepresentableTier>,
+    ) -> Result<Observed, Refused> {
         // A long escaped field is read off its bytes, never unescaped whole
         // (`docs/design/decisions.md`, "D142").
         if field.len() > LONG_FIELD_HEAD
-            && field.len() > self.unescaped_up_to()
+            && !self.reads_whole()
             && field.contains(&b'\\')
             && unescaped(field).is_some()
         {
-            let tier = self.tier.as_ref().and_then(|tier| tier.of_field(field));
             let mut long = self.long();
             long.run(field);
-            return self.observe_read(long.finish(), field.len(), tier);
+            return self.observe_long(long.finish(), field.len(), tier);
         }
         let before = self.open_heap();
         let ignored = match unescape_field(field) {
@@ -275,10 +262,7 @@ impl ColumnGatherer {
                 self.group.nulls += 1;
                 return Ok(Observed { grew: 0, ignored });
             }
-            Ok(Some(text)) => {
-                let tier = self.tier.as_ref().and_then(|tier| tier.of(&text));
-                self.observe_text(Field::Whole(&text), tier)?
-            }
+            Ok(Some(text)) => self.observe_text(Field::Whole(&text), tier)?,
             Err(_) => {
                 self.observe_not_text(field.len());
                 false
@@ -289,25 +273,16 @@ impl ColumnGatherer {
 
     /// [`Self::observe`] of a field read off its bytes as [`Self::long`]
     /// reads it, never SQL `NULL`: `text`, `None` where it is not UTF-8,
-    /// `escaped` bytes long as `COPY` wrote it. A column that
-    /// [`reads_whole`](Self::reads_whole) is never read so.
+    /// `escaped` bytes long as `COPY` wrote it, past `tier` where the census
+    /// found it past one. A column that [`reads_whole`](Self::reads_whole) is
+    /// never read so.
     pub(super) fn observe_long(
-        &mut self,
-        text: Option<LongText>,
-        escaped: usize,
-    ) -> Result<Observed, Refused> {
-        debug_assert!(!self.reads_whole(), "a column reading its field whole");
-        self.observe_read(text, escaped, None)
-    }
-
-    /// Observe a field read off its bytes, `text` and `escaped` as
-    /// [`Self::observe_long`] takes them, past `tier` where it is past one.
-    fn observe_read(
         &mut self,
         text: Option<LongText>,
         escaped: usize,
         tier: Option<UnrepresentableTier>,
     ) -> Result<Observed, Refused> {
+        debug_assert!(!self.reads_whole(), "a column reading its field whole");
         let before = self.open_heap();
         let ignored = match &text {
             Some(long) => match long.whole() {

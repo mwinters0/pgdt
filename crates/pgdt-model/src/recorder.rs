@@ -22,14 +22,15 @@ use crate::{BlockGathered, BlockRecord, FieldRefusal, FileLine, LongestLine};
 ///
 /// **A held row is split once** ([`Self::row`]), each field handed to every
 /// part recording it, as a streamed row's runs are ([`Self::fold`]) — D28's
-/// rule on the recording path. A pass holds the block's recorder,
-/// `Recorder<dyn BlockObserver>`, from its `CopyStart` to its `CopyEnd`, and
-/// [`Self::finish`]es it into the block's record; a leader splitting the block
-/// hands each piece one [`Self::piece`] made, a `Recorder<dyn RowObserver>`,
-/// and [`Self::absorb`]s them in file order. Which of the two a recorder is,
-/// its type says: a piece's can neither finish nor split. One type generic
-/// over its observer rather than two composing a shared row part, a piece's
-/// recorder holding each field as a block's does.
+/// rule on the recording path — and its tier is tested once, by the census,
+/// which the observer is told ([`RowObserver::fold`]). A pass holds the
+/// block's recorder, `Recorder<dyn BlockObserver>`, from its `CopyStart` to
+/// its `CopyEnd`, and [`Self::finish`]es it into the block's record; a leader
+/// splitting the block hands each piece one [`Self::piece`] made, a
+/// `Recorder<dyn RowObserver>`, and [`Self::absorb`]s them in file order.
+/// Which of the two a recorder is, its type says: a piece's can neither finish
+/// nor split. One type generic over its observer rather than two composing a
+/// shared row part, a piece's recorder holding each field as a block's does.
 pub struct Recorder<O: ?Sized = dyn BlockObserver> {
     /// The block's first data byte, which its observer places a row against.
     data: Position,
@@ -139,7 +140,9 @@ impl Recorder {
     ///
     /// **A gathered block's groups hold its `row_count` rows**, asserted in a
     /// debug build: a row the scanner counted and no host handed here fails
-    /// every host's tests (`docs/design/decisions.md`, "D169").
+    /// every host's tests (`docs/design/decisions.md`, "D169"). **It is censused**,
+    /// asserted beside it: its groups count values past a tier by what the
+    /// census found ([`RowObserver::fold`]), and none without one.
     ///
     /// **A block whose observer met a field PostgreSQL refuses fails**, with
     /// [`pgdt_core::Error::FieldRefused`] naming `header`'s table and column
@@ -175,6 +178,11 @@ impl Recorder {
                         statistics.groups.iter().map(|group| group.rows).sum::<u64>(),
                         row_count,
                         "{}: a gathered block's groups hold every row its scanner counted",
+                        header.table
+                    );
+                    debug_assert!(
+                        record.census.is_some(),
+                        "{}: a gathered block is censused, its groups counting by its tiers",
                         header.table
                     );
                     record.statistics = Some(Arc::new(statistics));
@@ -346,18 +354,18 @@ impl<O: ?Sized + RowObserver> Recorder<O> {
         let mut recorded = self.rows.as_ref().map(|_| Vec::new());
         let mut fields = 0;
         for (column, field) in split_fields(raw).take(reach).enumerate() {
-            match (&mut self.census, census) {
+            let tier = match (&mut self.census, census) {
                 (Some(fold), Some(Reach::Shaped)) => fold.fold(column, field, true),
                 (Some(fold), Some(Reach::Tested(fields))) if column < fields => {
-                    fold.test(column, field);
+                    fold.test(column, field)
                 }
-                _ => {}
-            }
+                _ => None,
+            };
             if let Some(observer) = &mut self.observer {
                 if !refused.is_empty() && refused.contains(&column) {
                     observer.refused(column, field);
                 } else {
-                    observer.fold(column, field, true);
+                    observer.fold(column, field, true, tier);
                 }
             }
             if let Some(recorded) = &mut recorded {
@@ -383,11 +391,9 @@ impl<O: ?Sized + RowObserver> Recorder<O> {
     /// The next `bytes` of field `column` of the row begun, `ends` where
     /// they are its last, to every part folding it.
     pub fn fold(&mut self, column: usize, bytes: &[u8], ends: bool) {
-        if let Some(census) = &mut self.census {
-            census.fold(column, bytes, ends);
-        }
+        let tier = self.census.as_mut().and_then(|census| census.fold(column, bytes, ends));
         if let Some(observer) = &mut self.observer {
-            observer.fold(column, bytes, ends);
+            observer.fold(column, bytes, ends, tier);
         }
     }
 

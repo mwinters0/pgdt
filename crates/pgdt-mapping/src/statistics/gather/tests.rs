@@ -1,6 +1,5 @@
 use super::block::BlockGatherer;
 use super::charge::{grown_map_heap, map_heap, push_charged, reserve_charged};
-use super::clip::LONG_CONTAINER;
 use super::column::ColumnGatherer;
 use super::gatherer::Sizing;
 use crate::statistics::account::{Charge, StatisticsAccount, StatisticsTerms, Term};
@@ -9,18 +8,22 @@ use crate::statistics::test_support::{
 };
 use pgdt_codec::compare::{CompareKind, ComparisonPlan};
 use pgdt_codec::decode::render_bytea;
-use pgdt_codec::internal::{compare_keys, order_key};
+use pgdt_codec::internal::{ColumnTier, compare_keys, order_key, scalar_tier};
 use pgdt_codec::pgtype::NestedPlan;
-use pgdt_model::internal::{BlockObserver, ColumnStatisticsExt, RowObserver, vec_heap};
+use pgdt_model::internal::{
+    BlockObserver, ColumnStatisticsExt, Recorder, RowObserver, UnrepresentableExt, vec_heap,
+};
 use pgdt_model::{
-    BlockGathered, BlockStatistics, Bounds, ColumnStatistics, FieldRefusal, GroupSizing,
-    PostgresInvalidValues, RowGroup, Sortedness, Unrepresentable,
+    BlockGathered, BlockStatistics, Bounds, ColumnDef, ColumnStatistics, DatabaseMetadata,
+    DumpMetadata, FieldRefusal, FileLine, GroupSizing, PostgresInvalidValues, RowGroup, Sortedness,
+    TableDef, Unrepresentable, UnrepresentableTier,
 };
 use std::collections::{HashMap, VecDeque};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 /// **A row held whole, fed to an observer as a block's recorder feeds it**:
-/// split once, each field folded whole (`pgdt_model::internal::Recorder`).
+/// split once, each field folded whole with the tier it is past
+/// (`pgdt_model::internal::Recorder`), its columns [`JOIN_KINDS`]'.
 trait HeldRow {
     fn observe_row(&mut self, offset: u64, raw: &[u8]);
 }
@@ -30,7 +33,7 @@ impl<O: RowObserver + ?Sized> HeldRow for O {
         self.begin_row(offset);
         let mut fields = 0;
         for (column, field) in pgdt_core::split_fields(raw).enumerate() {
-            self.fold(column, field, true);
+            self.fold(column, field, true, join_tier(column, field));
             fields = column + 1;
         }
         self.end_row(fields);
@@ -48,6 +51,15 @@ const JOIN_KINDS: [CompareKind; 6] = [
     CompareKind::Date,
     CompareKind::Timestamp { with_tz: false },
 ];
+
+/// The tier `field`, one of column `column` of [`JOIN_KINDS`]', is past, as
+/// its block's census tests it.
+fn join_tier(column: usize, field: &[u8]) -> Option<UnrepresentableTier> {
+    static TIERS: LazyLock<Vec<Option<ColumnTier>>> =
+        LazyLock::new(|| JOIN_KINDS.iter().map(|kind| scalar_tier(&join_type(kind))).collect());
+    let tier = TIERS.get(column)?.as_ref()?;
+    tier.of(&pgdt_core::unescape_field(field).ok()??)
+}
 
 /// A block's columns: one per [`JOIN_KINDS`], each keeping bounds, a
 /// dictionary and text bytes — the integer sums too, and the date and
@@ -75,7 +87,7 @@ fn join_columns_under(invalid: PostgresInvalidValues) -> Vec<Option<ColumnGather
                 &plan,
                 &NestedPlan::Scalar,
                 &data_type,
-                pgdt_codec::internal::scalar_tier(&data_type),
+                scalar_tier(&data_type).is_some(),
                 invalid,
             ))
         })
@@ -824,7 +836,7 @@ fn long_escaped_fields_gather_what_they_gather_written_plain() {
                     &plan,
                     &NestedPlan::Scalar,
                     &data_type,
-                    pgdt_codec::internal::scalar_tier(&data_type),
+                    scalar_tier(&data_type).is_some(),
                     PostgresInvalidValues::Ignore,
                 ))
             })
@@ -875,58 +887,111 @@ fn long_escaped_fields_gather_what_they_gather_written_plain() {
     assert!(dictionaries > 5, "{dictionaries} dictionaries kept");
 }
 
-/// **A long escaped container is counted as it is written plain**
-/// (`docs/design/decisions.md`, "D142"): a `date[]` past a tier, past the
-/// other, past none or no value of its type, its worst element last, tested
-/// off its bytes as its unescaped text is, over fields on either side of the
-/// length it is read so past ([`LONG_CONTAINER`]), one whose text is shorter
-/// than that among them.
+/// **A group counts each value by the tier its block's census found it
+/// past** (`docs/design/decisions.md`, "D169"), a long escaped one as it is
+/// written plain ("D142"): a `date[]` past a tier, past the other, past none
+/// or no value of its type, its worst element last, short and long, beside a
+/// `date` past each, one padded past the head a count keeps of it. Opened as
+/// a parse opens the block, and handed each row whole, written plain and with
+/// escapes, and its fields in runs of each length, the block gathers the
+/// same, its groups counting what its census does.
 #[test]
-fn long_escaped_containers_are_counted_as_they_are_written_plain() {
-    use arrow_schema::{DataType, Field};
-    let plan = NestedPlan::array(NestedPlan::Scalar);
-    let data_type = DataType::List(Arc::new(Field::new("item", DataType::Date32, true)));
-    let gathered = |fields: &[Vec<u8>]| {
-        let tier = pgdt_codec::internal::column_tier(&data_type, &plan);
-        assert!(tier.is_some(), "a `date[]` is tested");
-        let column = ColumnGatherer::new(
-            None,
-            None,
-            [None, None],
-            &ComparisonPlan::Refused,
-            &plan,
-            &data_type,
-            tier,
-            PostgresInvalidValues::Default,
-        );
-        let charge = Charge::new(Arc::default(), Term::Gathering);
-        let sizing = sized(4096, None, None);
-        let mut gatherer = BlockGatherer::new(sizing, vec![Some(column)], None, charge);
-        for (row, field) in fields.iter().enumerate() {
-            gatherer.observe_row(row as u64 * 2048, field);
-        }
-        let end = fields.len() as u64 * 2048;
-        Box::new(gatherer).close(end).gathered.gathered().expect("an unbounded account")
+fn a_block_s_groups_count_the_tiers_its_census_found() {
+    use crate::context::Gathering;
+    use crate::open::{OpenBlock, Pass, Policy, open};
+    use crate::statistics::StatisticsRequest;
+    use pgdt_core::{BlockHeader, Position};
+    let header = BlockHeader {
+        schema: Some("public".to_owned()),
+        table: "t".to_owned(),
+        columns: vec!["a".to_owned(), "b".to_owned()],
     };
-    let texts: Vec<String> = [1, 60, 400, 5000, 20_000]
+    let metadata = declaring("public.t", &[("a", "date[]"), ("b", "date")]);
+    let opened = || {
+        let (request, account) = (StatisticsRequest::DATA, Arc::default());
+        let invalid = PostgresInvalidValues::Default;
+        let gathering = Gathering { request: &request, account: &account, invalid };
+        let at = (Position::in_file(0), FileLine::FIRST);
+        let OpenBlock { recorder, .. } =
+            open(&header, at, Some(&metadata), None, Policy::Maps(Pass::Parse(gathering)));
+        recorder
+    };
+    let padded = format!("{}2024-01-01", " ".repeat(5000));
+    let lasts = [
+        ("infinity}", "infinity"),
+        ("262143-01-01}", "262143-01-01"),
+        ("NULL}", "2024-01-01"),
+        ("2024-01-01}", padded.as_str()),
+        ("infinity", "-infinity"),
+    ];
+    let rows: Vec<[String; 2]> = [1, 60, 400, 5000, 20_000]
         .into_iter()
         .flat_map(|elements| {
-            ["infinity}", "262143-01-01}", "NULL}", "2024-01-01}", "infinity"]
-                .map(|last| format!("{{{}{last}", "2024-01-01,".repeat(elements)))
+            let dates = "2024-01-01,".repeat(elements);
+            lasts.map(|(last, date)| [format!("{{{dates}{last}"), date.to_owned()])
         })
         .collect();
-    let plain = gathered(&texts.iter().map(|text| text.clone().into_bytes()).collect::<Vec<_>>());
-    let fields: Vec<Vec<u8>> = texts.iter().map(|text| copy_escaped(text)).collect();
-    let walked = |text: &String, field: &Vec<u8>| {
-        (field.len() > LONG_CONTAINER).then_some(text.len() > LONG_CONTAINER)
+    let apart = 1u64 << 20;
+    let finished = |recorder: Recorder| {
+        let count = rows.len() as u64;
+        let record = recorder.finish(&header, count, count * apart, None).expect("no refusal");
+        (record.census.clone().expect("censused"), record.statistics.clone().expect("gathered"))
     };
-    let read: Vec<_> = texts.iter().zip(&fields).map(|(text, field)| walked(text, field)).collect();
-    for way in [None, Some(false), Some(true)] {
-        assert!(read.contains(&way), "no field is read {way:?}");
+    let held = |written: fn(&str) -> Vec<u8>| {
+        let mut recorder = opened();
+        for (i, [a, b]) in rows.iter().enumerate() {
+            recorder.row(i as u64 * apart, &[written(a), written(b)].join(&b'\t'));
+        }
+        finished(recorder)
+    };
+    let (census, statistics) = held(|text| text.as_bytes().to_vec());
+    let counted = |column: usize| {
+        let column = statistics.columns[column].clone().expect("a tracked column").into_parts();
+        let mut sum = Unrepresentable::default();
+        column.unrepresentable.expect("a date's is counted").iter().for_each(|of| sum.merge(of));
+        sum
+    };
+    assert_eq!(counted(0), Unrepresentable::counted(5, 5));
+    assert_eq!(counted(1), Unrepresentable::counted(10, 5));
+    assert_eq!(census.unrepresentable, [counted(0), counted(1)]);
+    let escaped = held(copy_escaped);
+    assert_eq!(escaped.0.unrepresentable, census.unrepresentable);
+    assert_eq!(escaped.1, statistics, "written with escapes");
+    for run in [1usize, 700, 64 << 10] {
+        let mut recorder = opened();
+        for (i, row) in rows.iter().enumerate() {
+            recorder.begin_row(i as u64 * apart);
+            for (column, text) in row.iter().enumerate() {
+                let field = copy_escaped(text);
+                let run = if recorder.holds(column) { field.len() } else { run };
+                let mut runs = field.chunks(run).peekable();
+                while let Some(bytes) = runs.next() {
+                    recorder.fold(column, bytes, runs.peek().is_none());
+                }
+            }
+            recorder.end_row(row.len());
+        }
+        let folded = finished(recorder);
+        assert_eq!(folded.0.unrepresentable, census.unrepresentable, "runs of {run}");
+        assert_eq!(folded.1, statistics, "runs of {run}");
     }
-    assert_eq!(gathered(&fields), plain);
-    let column = plain.columns[0].clone().unwrap().into_parts();
-    let counts = column.unrepresentable.expect("a column holding values past a tier");
-    let total = |of: fn(&Unrepresentable) -> u64| counts.iter().map(of).sum::<u64>();
-    assert_eq!((total(Unrepresentable::format), total(Unrepresentable::engine)), (5, 5));
+}
+
+/// A plain dump's DDL declaring `table` with `columns`, each a name and a
+/// type.
+fn declaring(table: &str, columns: &[(&str, &str)]) -> DumpMetadata {
+    let columns = columns.iter().map(|(name, of)| ColumnDef::new(*name, *of)).collect();
+    let database = DatabaseMetadata {
+        name: None,
+        preamble_complete: true,
+        server_version: None,
+        pg_dump_version: None,
+        collation: None,
+        encoding: None,
+        extensions: Vec::new(),
+        types: Vec::new(),
+        collations: Vec::new(),
+        tables: [(table.to_owned(), TableDef::with_columns(columns))].into_iter().collect(),
+    };
+    DumpMetadata { databases: vec![database] }
 }

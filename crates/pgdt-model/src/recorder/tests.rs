@@ -5,11 +5,11 @@ use pgdt_core::{BlockHeader, Position, split_fields};
 
 use super::Recorder;
 use crate::block::{CensusFold, FieldCount, Kept};
-use crate::internal::{BlockCensusExt, IgnoredRefusalsExt};
+use crate::internal::{BlockCensusExt, IgnoredRefusalsExt, UnrepresentableExt};
 use crate::statistics::{BlockObserved, BlockObserver, PieceJoin, RowObserver};
 use crate::{
     BlockCensus, BlockGathered, BlockStatistics, FieldRefusal, FileLine, GroupSizing,
-    IgnoredRefusals, RowGroup, UnrepresentableTier,
+    IgnoredRefusals, RowGroup, Unrepresentable, UnrepresentableTier,
 };
 
 /// Counts a first column's `inf` past the format, from a head as long,
@@ -32,12 +32,14 @@ impl FieldCount for Infs {
 
 /// An observer keeping each row it is handed as its fields' bytes, a run
 /// at a time joined, and its offset, each field it is told PostgreSQL
-/// refuses to assign, by its row's offset and its column, each tuple's
-/// place and its fields' offsets, and each statement's end.
+/// refuses to assign, by its row's offset and its column, each field past a
+/// tier, by its row and its column, each tuple's place and its fields'
+/// offsets, and each statement's end.
 #[derive(Default)]
 struct Rows {
     rows: Vec<(u64, Vec<Vec<u8>>)>,
     refused: Vec<(u64, usize)>,
+    tiers: Vec<(usize, usize, UnrepresentableTier)>,
     placed: Vec<(u64, Vec<u64>)>,
     ended: Vec<u64>,
 }
@@ -51,7 +53,11 @@ impl RowObserver for Rows {
         self.rows.push((offset, vec![Vec::new()]));
     }
 
-    fn fold(&mut self, column: usize, bytes: &[u8], _ends: bool) {
+    fn fold(&mut self, column: usize, bytes: &[u8], ends: bool, tier: Option<UnrepresentableTier>) {
+        if let Some(tier) = tier {
+            assert!(ends, "a tier comes with a field's last bytes");
+            self.tiers.push((self.rows.len() - 1, column, tier));
+        }
         let (_, fields) = self.rows.last_mut().expect("a row begun");
         if fields.len() <= column {
             fields.resize(column + 1, Vec::new());
@@ -60,7 +66,7 @@ impl RowObserver for Rows {
     }
 
     fn refused(&mut self, column: usize, field: &[u8]) {
-        self.fold(column, field, true);
+        self.fold(column, field, true, None);
         let offset = self.rows.last().expect("a row begun").0;
         self.refused.push((offset, column));
     }
@@ -187,6 +193,52 @@ fn a_row_held_whole_is_censused_as_one_folded_in_runs() {
     }
 }
 
+/// **An observer is told the tier the census found each field past**
+/// (`docs/design/decisions.md`, "D169"), once and with its last bytes: over
+/// every row below handed over whole, one holding an array and one holding
+/// none, and a run at a time, each field the census counts and no other.
+#[test]
+fn an_observer_is_told_the_tier_the_census_found() {
+    use UnrepresentableTier::{Engine, Format};
+    let observed = || {
+        Recorder::new(Position::in_file(0), FileLine::FIRST)
+            .with_census(3, Arc::new(Infs))
+            .with_observer(Box::new(Rows::default()))
+    };
+    let past = [(0, 0, Format), (0, 1, Engine), (1, 1, Engine), (8, 0, Format)];
+    let told = |mut recorder: Recorder, label: &str| {
+        let observer = recorder.observer.take().expect("an observer");
+        let rows = observer.into_any().downcast::<Rows>().expect("these rows");
+        assert_eq!(rows.tiers, past, "{label}");
+        let counts = census_of(recorder).unrepresentable;
+        let counted = [(2, 0), (0, 2), (0, 0)].map(|(f, e)| Unrepresentable::counted(f, e));
+        assert_eq!(counts, counted, "{label}");
+    };
+    let mut held = observed();
+    for raw in ROWS {
+        held.row(0, raw);
+    }
+    told(held, "held");
+    for run in 1..=12 {
+        let mut streamed = observed();
+        for raw in ROWS {
+            streamed.begin_row(0);
+            let fields: Vec<&[u8]> = split_fields(raw).collect();
+            for (column, field) in fields.iter().enumerate() {
+                let run = if streamed.holds(column) { field.len().max(1) } else { run };
+                let mut bytes = *field;
+                while bytes.len() > run {
+                    streamed.fold(column, &bytes[..run], false);
+                    bytes = &bytes[run..];
+                }
+                streamed.fold(column, bytes, true);
+            }
+            streamed.end_row(fields.len());
+        }
+        told(streamed, &format!("runs of {run}"));
+    }
+}
+
 /// **A block read in pieces records what it would have read whole**: its
 /// rows dealt out to pieces in file order and absorbed back answer the
 /// census and the rows, each placed against the block's first data byte,
@@ -288,7 +340,14 @@ impl RowObserver for Counts {
         self.rows += 1;
     }
 
-    fn fold(&mut self, _column: usize, _bytes: &[u8], _ends: bool) {}
+    fn fold(
+        &mut self,
+        _column: usize,
+        _bytes: &[u8],
+        _ends: bool,
+        _tier: Option<UnrepresentableTier>,
+    ) {
+    }
 
     fn refused(&mut self, _column: usize, _field: &[u8]) {}
 
@@ -357,6 +416,7 @@ impl BlockObserver for Counts {
 /// A recorder gathering the block, handed `ROWS` but the last.
 fn gathering_all_but_one() -> Recorder {
     let mut recorder = Recorder::new(Position::in_file(0), FileLine::FIRST)
+        .with_census(3, Arc::new(Infs))
         .with_observer(Box::new(Counts::default()));
     for raw in &ROWS[..ROWS.len() - 1] {
         recorder.row(0, raw);
@@ -383,13 +443,25 @@ fn a_row_counted_and_never_handed_fails_the_close() {
     let _ = gathering_all_but_one().finish(&header(), counted, 0, None);
 }
 
+/// **A gathered block is censused**, its groups counting the values past a
+/// tier by what the census found: in a debug build one that is not fails its
+/// close, where it would count none.
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "a gathered block is censused")]
+fn a_block_gathered_without_a_census_fails_the_close() {
+    let recorder = Recorder::new(Position::in_file(0), FileLine::FIRST)
+        .with_observer(Box::new(Counts::default()));
+    let _ = recorder.finish(&header(), 0, 0, None);
+}
+
 /// **A run a read could contradict keeps only what its observer went past**,
 /// finished short of the rows its scanner counted without failing the close
 /// (`docs/design/decisions.md`, "D182"): its census, statistics and rows are
 /// dropped, and it is never checked in full.
 #[test]
 fn a_run_finished_unkept_keeps_only_what_it_went_past() {
-    let recorder = gathering_all_but_one().with_census(3, Arc::new(Infs)).with_rows();
+    let recorder = gathering_all_but_one().with_rows();
     let record = recorder.finish_unkept();
     let went_past = record.ignored_refusals.as_deref().expect("the observer was asked");
     assert_eq!(went_past.columns[0].first.line, ROWS.len() as u64 - 1);

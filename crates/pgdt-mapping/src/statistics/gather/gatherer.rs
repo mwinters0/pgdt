@@ -5,7 +5,7 @@
 use std::mem;
 
 use pgdt_core::internal::StatisticsScope;
-use pgdt_model::{GroupSizing, RowGroup, internal::vec_heap};
+use pgdt_model::{GroupSizing, RowGroup, UnrepresentableTier, internal::vec_heap};
 
 use super::bounds::{Refused, merge_adjacent};
 use super::charge::{push_charged, reserve_charged};
@@ -445,8 +445,13 @@ impl Gather for Groups {
         self.columns.get(column)?.as_ref().map(ColumnGatherer::long)
     }
 
-    fn observe(&mut self, column: usize, field: &[u8]) -> Option<Result<bool, Refused>> {
-        let observed = self.columns.get_mut(column)?.as_mut()?.observe(field);
+    fn observe(
+        &mut self,
+        column: usize,
+        field: &[u8],
+        tier: Option<UnrepresentableTier>,
+    ) -> Option<Result<bool, Refused>> {
+        let observed = self.columns.get_mut(column)?.as_mut()?.observe(field, tier);
         Some(self.grown(observed))
     }
 
@@ -455,9 +460,10 @@ impl Gather for Groups {
         column: usize,
         long: LongRead,
         escaped: usize,
+        tier: Option<UnrepresentableTier>,
     ) -> Option<Result<bool, Refused>> {
         let gatherer = self.columns.get_mut(column)?.as_mut()?;
-        let observed = gatherer.observe_long(long.finish(), escaped);
+        let observed = gatherer.observe_long(long.finish(), escaped, tier);
         Some(self.grown(observed))
     }
 
