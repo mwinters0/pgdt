@@ -151,7 +151,7 @@ const ROWS: [&[u8]; 9] = [
 ];
 
 /// **A row held whole is censused as one folded a run at a time**: every
-/// row below, held by a recorder censusing alone — split only as far as the
+/// row above, held by a recorder censusing alone — split only as far as the
 /// census reads — and by one observing it too — split whole — answers the
 /// census and count its fields fed in runs of each length to 12 answer: a
 /// shape split inside its prefix or its brace run, a head outgrown, a row
@@ -195,7 +195,7 @@ fn a_row_held_whole_is_censused_as_one_folded_in_runs() {
 
 /// **An observer is told the tier the census found each field past**
 /// (`docs/design/decisions.md`, "D169"), once and with its last bytes: over
-/// every row below handed over whole, one holding an array and one holding
+/// every row above handed over whole, one holding an array and one holding
 /// none, and a run at a time, each field the census counts and no other.
 #[test]
 fn an_observer_is_told_the_tier_the_census_found() {

@@ -16,7 +16,7 @@
 //! them `crate::open`'s (`OpenRun`; "D197").
 //!
 //! **A piece is the lines from the first cut line past its range's first byte
-//! to the first past its last**, a cut line being one its bytes alone make one
+//! to the first past the next range's first**, a cut line being one its bytes alone make one
 //! ([`RunEntry::at_cut`]). So the pieces tile the run wherever they are cut, a
 //! piece no cut line starts in is empty, and none reads the byte before its
 //! range, its neighbour's.
@@ -312,7 +312,7 @@ impl<'a> Pieces<'a> for Statements<'a> {
             holder.park(ctx.source, 0).await;
         }
         let drawn = (holder, past);
-        // The first cut line past its range's last byte ends it, and is what
+        // The first cut line past the next range's first byte ends it, and is what
         // the piece after it is entered at.
         let to = limit + 1;
         let own_reads = |piece: ChunkedRunPiece| match whole {

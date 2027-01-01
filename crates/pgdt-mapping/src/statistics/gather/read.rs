@@ -364,7 +364,7 @@ impl Reader {
     }
 
     /// **The statement holding every tuple placed since the last ends**, its
-    /// `;` `end_lines` LFs into the block: the first refusal it would stop at
+    /// `;` `end_lines` LFs into the block, or into a piece of it: the first refusal it would stop at
     /// and each first gone past in it are named by that line, and the
     /// refusal is answered ("D183"). What it went past is kept with the
     /// block's — a column's first staying the earliest — apart where it holds
@@ -639,8 +639,8 @@ impl Reader {
     }
 
     /// What gathering column `column`'s field answered: a value PostgreSQL
-    /// refuses, by type or `NOT NULL`, gone past or refused, quoted as
-    /// `value` quotes the field.
+    /// refuses, by type, `NOT NULL` or assignment to the column, gone past or
+    /// refused, quoted as `value` quotes the field.
     fn observed(
         &mut self,
         column: usize,

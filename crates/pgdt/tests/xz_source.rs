@@ -181,7 +181,8 @@ fn seekable_xz_parses_to_the_same_index_as_plain() {
 /// numbers are what a user would otherwise run `xz --list` for, and
 /// `largest block` is the largest term of what the read-buffer budget has to
 /// clear — four times over, plus a read buffer and the decoder's own working
-/// memory, and `--memory` has to clear that plus the reserve.
+/// memory, and `--memory` has to clear that plus the reserve, the margin and
+/// what the allocator retains.
 #[test]
 fn info_detail_states_the_container_shape_from_the_cache_alone() {
     let (_xd, xz_path) = seekable_xz();
@@ -238,9 +239,8 @@ fn non_seekable_xz_parses_to_the_same_index_plus_a_warning() {
     assert!(!has_non_seekable_warning(&plain_json), "a plain file never earns this warning");
     assert!(has_non_seekable_warning(&xz_json), "the non-seekable source must warn");
 
-    // Everything else — spans, resolution, coverage, and any diagnostic
-    // both sides earn regardless of compression (this DDL-less dump's
-    // `TocCoverage` note) — must agree exactly.
+    // Everything else — spans, resolution, coverage — must agree exactly. The
+    // diagnostics both sides earn are the seekable shape's test's to compare.
     plain_json.as_object_mut().unwrap().remove("diagnostics");
     xz_json.as_object_mut().unwrap().remove("diagnostics");
     // The container's shape, its index and the recorded identity differ
@@ -284,13 +284,11 @@ fn query_widgets(source: &Path, extra: &[&str]) -> std::process::Output {
 /// differential parity at the row-decoding level, run through `pgdt` end to
 /// end rather than through the library.
 ///
-/// It also exercises the mapping pass's own backward read for the
-/// non-seekable fixture: a cold query's replay re-reads the target block
-/// after the mapping pass has already walked past it
-/// (`docs/design/decisions.md`, "The compressed source and the cache" — one of the
-/// library's two backward-reading call sites), which for a single-block `.xz`
-/// file is the decode-from-zero path. A wrong answer here
-/// would mean that path decodes the wrong bytes, not just that it is slow.
+/// Each file is parsed first, so a query reads the block alone, which in a
+/// single-block `.xz` file is decoded from the file's start
+/// (`docs/design/decisions.md`, "The compressed source and the cache"). A
+/// wrong answer here would mean that path decodes the wrong bytes, not just
+/// that it is slow.
 #[test]
 fn query_widgets_agrees_across_plain_and_both_xz_shapes() {
     let (_pd, plain_path) = plain();
@@ -317,7 +315,7 @@ fn query_widgets_agrees_across_plain_and_both_xz_shapes() {
     assert_eq!(
         plain_rows,
         stdout_of(&non_seekable_out),
-        "non-seekable .xz must render the same rows, via its decode-from-zero backward read"
+        "non-seekable .xz must render the same rows, decoded from the file's start"
     );
 }
 

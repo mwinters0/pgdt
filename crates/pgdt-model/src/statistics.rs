@@ -369,7 +369,8 @@ pub trait RowObserver: Send {
     fn place_tuple(&mut self, place: u64, field: &dyn Fn(usize) -> u64);
 
     /// **The statement holding every tuple placed since the last ends**, its
-    /// `;` `end_lines` LFs past the block's first data byte: each refusal met
+    /// `;` `end_lines` LFs past the block's first data byte, or, of a piece, past
+    /// the line it was entered on, moved as it folds: each refusal met
     /// in it is named by that line, and the first refusal this observer would
     /// stop at, if any, is answered — what a pass raises as the statement
     /// closes, as a restore under `ON_ERROR_STOP` fails it
@@ -469,8 +470,8 @@ pub struct BlockObserved {
     /// The block's statistics, or [`BlockGathered::Declined`] where the
     /// allowance could not hold them.
     pub gathered: BlockGathered,
-    /// The fields PostgreSQL refuses, by type or `NOT NULL`, that the
-    /// observer keyed and went past, being told to ignore them
+    /// The fields PostgreSQL refuses, by type, `NOT NULL` or assignment to
+    /// their column, that the observer went past, being told to ignore them
     /// ([`crate::PostgresInvalidValues::Ignore`]):
     /// [`crate::BlockRecord::ignored_refusals`].
     pub ignored_refusals: Option<IgnoredRefusals>,

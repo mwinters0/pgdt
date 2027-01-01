@@ -163,7 +163,7 @@ fn random_block(rng: &mut Rng, round: usize) -> RandomBlock {
                 .map(|v| match rng.below(40) {
                     0..=4 => None,
                     5 if !sorted && !short => Some(vec![0xff, b'a']),
-                    // Read by `int4in`, a blank around the number, and
+                    // Read by `int8in`, a blank around the number, and
                     // keyed by no reader here.
                     6 if !sorted && matches!(kind, CompareKind::Int { .. }) => Some(b" 7".to_vec()),
                     // Read by `byteain`, and placed by no bound here.

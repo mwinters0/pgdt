@@ -23,7 +23,7 @@ worker count — over the two kinds of bytes that answer it differently:
 
 Why a prefix rather than the whole file: the download is 40,397,009,888 bytes
 of 31,150 concatenated streams, and building its seek table means walking
-31,150 footers — 85 s on the HDD, before any decode
+31,150 footers — minutes off the HDD, before any decode
 (`docs/design/decisions.md`, "The compressed source and the cache"). A figure whose every
 reading paid that would be a figure about the walk. The prefix is also small
 enough to stage on tmpfs, which is what puts both legs in the same regime: the
@@ -181,8 +181,7 @@ def xz_totals(path: Path) -> tuple[int, int]:
     indexes and nowhere a `stat` can reach it, so this is the only cheap way
     to divide one by the other. It costs a seek per stream rather than a read:
     `xz --list` walks footers backwards, and 128 of them return instantly on a
-    local file — the 85 s the koji *download* takes is 31,150 of them on an
-    HDD.
+    local file, where the koji *download*'s 31,150 take minutes off an HDD.
     """
     if shutil.which("xz") is None:
         raise SystemExit("xz is not on PATH, and an .xz file's plaintext size is in its index")

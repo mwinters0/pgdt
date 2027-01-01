@@ -64,12 +64,11 @@ candidates are two:
   waits on the page's `xthread_free` list until its owner collects, unless
   the page is abandoned (`free.c`, `mi_free_block_mt`); `purge_delay` does
   not reach it. `pgdt` frees cross-thread on every path — each read and each
-  parse is its own `spawn_blocking` task but a mapping pass's piece's, both on
-  one thread the piece keeps (`docs/design/decisions.md`, "D281"), and a block's last `Arc` drops on
+  parse is its own `spawn_blocking` task but a mapping pass's piece's and a
+  serial loop's, each both on one thread it keeps (`docs/design/decisions.md`, "D281"), and a block's last `Arc` drops on
   whichever task evicts it or ends a scan holding its
   view (`source/compressed/parcels.rs`, `ParcelCache::slot`, `claim`; `source/pool.rs`, `PooledBuffer`'s
-  `Drop`); a
-  straddling first read's chunk buffer, never pooled, likewise.
+  `Drop`).
 
 An option is set by `MIMALLOC_<NAME>` at init or `mi_option_set` at any time,
 each purge reading the delay afresh; upstream DataFusion sets none. The

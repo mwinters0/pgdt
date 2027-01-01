@@ -31,9 +31,10 @@ use crate::source::{BlockingRead, OwnedSource, ParcelHold};
 /// Deficiency register: `deficiency: KD278` — a serial loop dropped with no cancel
 /// fired reads and scans on, its draw held, until the job comes to an event the
 /// loop awaits on, a draw that would wait or the file's end: to the end of the
-/// `COPY` block it was in, where no such draw comes first. A replay's reads no
-/// cancel at all. By the code and no run. **(c) unowned**; promoted by an embedder
-/// that drops a run's future and goes on, or a front end with a timeout.
+/// `COPY` block or `INSERT` run it was in, where no such draw comes first. A
+/// replay's reads no cancel at all. By the code and no run. **(c) unowned**;
+/// promoted by an embedder that drops a run's future and goes on, or a front end
+/// with a timeout.
 pub struct ReaderThread<'a> {
     /// The source it reads, with the owner of what the readers of its dump
     /// hold, whom its reader's parks go to ([`ReaderThread::source`]).

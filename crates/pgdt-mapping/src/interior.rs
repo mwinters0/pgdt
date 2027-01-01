@@ -538,8 +538,8 @@ trait Pieces<'a> {
     type Read: Send;
 
     /// Whether its fold tells `source` its place ([`Folded`]): not where a
-    /// piece views no parcel between two of its reads, which the place would
-    /// have dropped as one gone by.
+    /// piece neither views nor holds the parcel it is in between two of its
+    /// reads, which the place would have dropped as one gone by.
     fn tells(source: &OwnedSource) -> bool;
 
     /// Where the next piece begins, the last cut ending at `at` and `out`
@@ -802,8 +802,9 @@ async fn run_region<'a, P: Pieces<'a>>(
 }
 
 /// **The pieces out whose own rows are read**, each told by its [`OwnRead`]:
-/// counted over a source cut at its pallets alone, whose pieces free their
-/// readers so ([`run_region`]).
+/// counted over a source read by whole parcels alone
+/// ([`PartitionRead::Whole`]), whose pieces free their readers so
+/// ([`run_region`]).
 #[derive(Clone)]
 struct OwnReads(Option<Arc<Counted>>);
 

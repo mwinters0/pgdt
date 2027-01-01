@@ -292,7 +292,7 @@ pub trait FieldCount: Send + Sync {
 /// `timestamptz[]` beside it. The shape census takes no head, which would move
 /// a `text` column's persisted census for no array's sake; and a counted
 /// container is held and tested by `decode_*`'s grammar, never the `*_in`
-/// walks a gathering parse streams, which read spellings `decode_*` refuses
+/// walks a strict parse streams, which read spellings `decode_*` refuses
 /// (`{ infinity }` in a `date[]`), so the census would count a field the query
 /// reading it refuses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

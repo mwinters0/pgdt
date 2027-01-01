@@ -61,10 +61,12 @@ rise of the metadata level over held statements, accepted (`runs/callgrind-41.3-
 
 **Fact.** The file's source of a compressed archive recommends what its widest stream allows ("D336") and is billed
 the larger, at each count, of the widest indexed entry's readers and first passes: one for a mapping pass, which reads one
-entry at a time, with the parcels it keeps ahead and a parcel for each worker beside it, and one for each reader of a
+entry at a time, with the parcels it keeps ahead and a parcel for each worker beside it where it gathers or checks rows,
+a read buffer a worker where it does not, and one for each reader of a
 replay ("D344"; `EntryCharge::memory`, asked with `RowWork`). So a replay's batch span is narrowed for readers an entry
 with no index yet, its one sub-stream, never seats, and an allowance lowers the count of an archive wholly indexed as
-though each reader ran a pass. A gzip file of a directory bills its tasks beside, one for each worker past two. lz4's pass is charged at its
+though each reader ran a pass. A gzip file of a directory bills a mapping pass its tasks
+beside, one for each worker past two where rows are gathered or checked and past one where not. lz4's pass is charged at its
 legacy maximum ("D285"), zstd's at the first entry's window.
 
 **Why P52 cares.** Once entries are read beside one another a mapping pass runs several first passes, each keeping
@@ -84,7 +86,7 @@ twice, unattributed; at 4 jobs and up one ahead read 3 to 15% slower over lz4 an
 ## A short `.gz` entry costs more at several workers than at one
 
 **Fact.** Over a directory of 3,000 `.gz` files of 20 KB of text each, a gathering parse at 4 jobs is 3% slower than
-before a file of one reach was shared, and at 24 jobs 7%, some 13 and 27 microseconds of processor time an entry, one job
+before a file of one reach was shared, and at 24 jobs 7%, some 13 and 27 microseconds of wall time an entry, one job
 being level (`runs/51.10-gzip-bill/README.txt`, 4). Unattributed: such a file's pass now files its one parcel ahead of a
 lone reader, as a custom archive's does, and a hand across threads costs about that much.
 
@@ -93,14 +95,14 @@ a pass going ahead: whether it does could be asked of the entry's stored size, a
 widest unread one's (`cores::sharing`, "D336"), which keeps an archive of short entries at one worker and not one of
 them beside a long one.
 
-**Origin.** Gzip's bill, 2026-12-29. *Contingent on* `CompressedEntry::decodes_ahead`.
+**Origin.** Gzip's bill, 2026-12-29. *Contingent on* `Reading::decodes_ahead` (`source/entry/compressed.rs`).
 
 ---
 
 ## First passes abreast share one chunk pool and split the tasks ahead evenly
 
-**Fact.** Each first pass running over an archive takes its chunks from the one decode budget's pool, as deep as one
-stream's parcels need whatever reads it ("D332"), and an even share of the tasks the runs afford ahead, its archive's
+**Fact.** Each first pass running over an archive takes its chunks from the one decode budget's pool, four slots
+whatever reads it (`POOL_DEPTH`, fewer where the bytes are short; "D332"), and an even share of the tasks the runs afford ahead, its archive's
 passes counted (`FirstPass::ahead_tasks`, `Holdings::passes`; "D333"). A share is taken as a pass begins, by a stream
 that may be too short to run a task or run none, as lz4's and zstd's, and given back as it ends.
 
@@ -139,12 +141,12 @@ parse of a custom archive learns it by reading that one to its end, and a query 
 passes a chunk over only past what one 64 KiB read holds
 (`crates/pgdt-io/src/source/entry/walk.rs`, `FRAMED_READ`), so over chunks of 4 KiB or a row
 (I111) it reads the whole file, and one read is in flight at a time. A tar's walk reads
-headers alone, each entry's end known once its header is, but decodes what lies between them
+a member's header and its last byte, which says the file holds it, but decodes what lies between them
 under a whole-file compression. Its speed is unmeasured.
 
 **Why P52 cares.** Entries read beside one another need their places ahead of the readers: a
-walk running before them is a second reading of the file where the chunks are short, and all
-but free where they are v19's. Such an archive may have to stay one reader's.
+walk running before them is a second reading of the file where the chunks are short, and of half of it where they
+are v19's, 128 KiB (I111), a walk asking `FRAMED_READ` at each where its length alone would do. Such an archive may have to stay one reader's.
 
 **Origin.** The unplaced archives' landing, 2026-12-13. *Contingent on* both files.
 
@@ -175,8 +177,8 @@ count; the dump's owner is told how many of a fold's workers are scanning, a gzi
 at a read and never at a cut: begun by the leader's first cut, off its thread, it cost an archive of 3,000 small tables
 some 20 microseconds of processor time an entry (`runs/51.8.1-entry-fold/`).
 
-**Why P52 cares.** Its readers across entries are pieces in that queue. Its sketch's "a compressed archive recommends
-a count" is to be read against the ceiling, and "First passes abreast share one chunk pool and split the tasks ahead
+**Why P52 cares.** Its readers across entries are pieces in that queue. What its sketch has an
+archive recommend, its widest stream's count, is that ceiling, and "First passes abreast share one chunk pool and split the tasks ahead
 evenly" (above) against the tasks' division.
 
 **Origin.** P51's grilling, 2026-12-27, and built so. *Contingent on* `run_region` staying the one fold.
@@ -186,11 +188,12 @@ evenly" (above) against the tasks' division.
 ## A fold's place is one stream's, and another stream's parcels are dropped first
 
 **Fact.** The parcel cache holds one place, the last a fold told it, in one stream (`Retention::folded`), and drops every
-other stream's parcels ahead of any the fold is still to come to (`Retention::first_dropped`; "D342"). Each compressed
+other stream's parcels ahead of any the fold is still to come to (`Retention::first_dropped`; "D342"), but one a first
+pass filed that no read has come for, kept as those are. Each compressed
 entry is a stream of its own ("D332"); a tar's members inside a whole-file codec are one.
 
 **Why P52 cares.** Pieces of several entries folded in file order fit P51's queue, and there the next entry's parcels,
-which the fold comes to next, are the first dropped. What a source is told, a place within its stream, is unchanged by
+which the fold comes to next, are the first dropped once a piece has read them, or where the entry is indexed already. What a source is told, a place within its stream, is unchanged by
 that; how the cache orders streams is not said.
 
 **Origin.** The review of the fold's place, 2026-12-27. *Contingent on* `Retention::first_dropped` holding one stream's place.

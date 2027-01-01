@@ -232,8 +232,9 @@ FlagSet = list[str] | Dumpall | Setting | Archive
 # short of two), and the conflict suffix
 # (docs/design/decisions.md, "D210"). No set they write holds a `\v`, a row
 # past twice its tuple, an unread or `\v` statement past its run's first line,
-# a value its column refuses, a cut line inside a literal, or an
-# `information_schema` domain column: each is a hand-written run in its test.
+# a cut line inside a literal, or an `information_schema` domain column: each is
+# a hand-written run in its test. Of a value its column refuses they hold
+# `REFUSED_FIELDS`' alone.
 INSERT_FLAG_SETS: dict[str, list[str]] = {
     "inserts": ["--inserts"],
     "column-inserts": ["--column-inserts"],
@@ -732,7 +733,7 @@ def create_fixture_db(name: str, version: str, schema: str) -> None:
     if schema == TENANT_SCHEMA:
         # A second database in the same cluster, so this schema's `dumpall`
         # flag set has two `COPY`-carrying segments. Gated here rather than in
-        # dump_flag_set, which stays a pure dump-and-write function.
+        # dump_flag_set, which leaves the cluster as it found it.
         run(RUNTIME + ["exec", name, "createdb", "-U", DB_USER, TENANT_DB_NAME], capture_output=True)
         load_sql(name, TENANT_DB_NAME, tenant_schema_file().read_text())
 
@@ -1336,11 +1337,11 @@ def generate_for_version(
         stop_container(name)
 
 
-# Past this, a regeneration no longer fits inside one session and has to be
-# handed off to a later one (CLAUDE.md, "Long-running processes"), so a run
-# that crosses it changes what a later session has to plan for. The trigger is
-# this print rather than a comment asking someone to notice, because a comment
-# is read when the file is edited and this has to fire when the run is slow.
+# Past this, a regeneration is to be handed to a later session rather than run
+# inline, so a run that crosses it changes what that session has to plan for.
+# The trigger is this print rather than a comment asking someone to notice,
+# because a comment is read when the file is edited and this has to fire when
+# the run is slow.
 HANDOFF_AFTER_SECONDS = 30 * 60
 
 

@@ -29,7 +29,7 @@ A query's batch reads an array, record, range, multirange or `int2vector` field 
 text, or off its bytes unescaped as read, each part appended to its builder as handed over. A tier test (D98) walks it
 first, testing each leaf as read, as the census's does. A refused field's parts stay, the refusal ending the query. Why:
 a query holds its line and one decoded copy (D141); a tested container grows as long as any. Rejected: `decode_*`'s
-elements, a `Cow` and its text an element; unescaping the field first; finding a stretch's end ahead of reading it;
+elements, a `Cow` and its text an element; unescaping the field first; a `memchr` for a stretch's end;
 builders of our own for every leaf type, truncating a refused or nulled field's parts, so one walk could test and
 decode. Code: `batch/builder.rs` (`append_walked`), `nested/output/walk.rs`, `unrepresentable.rs` (`tier_walked`).
 Evidence: `tests/decoded_copies.rs`, `batch/tests.rs`.

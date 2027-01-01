@@ -69,7 +69,7 @@ map's it writes there, and through which.
 
 ## The library discovers its memory from the process's cgroup
 
-**Fact.** `pgdt_io::Arrangement::discover` and
+**Fact.** `pgdt_io::Allowance::discover` and
 `pgdt_io::discover_memory_limit` read the calling process's cgroup limit, and
 an embedder may state its allowance instead, as `datafusion-pgdump`'s
 `ScanBudget` holds one per session ([`roadmap.md`](roadmap.md), "Two tunables

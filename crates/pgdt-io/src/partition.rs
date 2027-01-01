@@ -129,8 +129,9 @@ pub enum PartitionRead {
     ///
     /// **An interior split's piece alone holds**: a query's scan and a serial
     /// loop read such an entry as [`PartitionRead::Chunked`]. An `INSERT` run's
-    /// piece reads so over any source its worker's own thread reads
-    /// ([`PartitionRead::next_len`]), one read by the leader alone holding nothing.
+    /// piece reads so over any source whose read can hold, on its worker's own
+    /// thread or on the runtime ([`PartitionRead::next_len`]), one read by the
+    /// leader alone holding nothing.
     Holding,
 }
 

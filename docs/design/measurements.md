@@ -114,7 +114,8 @@ Eighteen standing rules for reading anything below:
   register's image has moved under it"). **Which
   glibc a figure ran under is asked, not assumed**: `measurement.builds.leg_binaries.glibc_of` runs
   `getconf GNU_LIBC_VERSION` in whichever image a figure's program runs — the
-  base, or the release image itself for `nested-decode-micro`'s `cargo bench`
+  base, or the release image itself for `nested-decode-micro`'s and
+  `resumable-reader-micro`'s `cargo bench`
   (`measurement.figures.micro.bench_in_image`) — and refuses an image answering with none. The
   session stamp names the base's, and a figure's marker names its own
   wherever the stamp does not speak for it: a program run under another
@@ -719,9 +720,9 @@ it.** Anything under `docs/`, `crates/` or `scripts/` that spells the id —
 `` `peak-rss` ``, the family glob `` `scan-throughput-*` ``, or the
 `figure: peak-rss` marker — is what a fold-in must re-read. A declared list is
 corrected only by whoever happens to notice. Dated history entries are out: an
-entry states what was true on its day and is never revised. `Figure.also_quoted_by` is the residue the scan cannot find — the
-manual and the README, which state a figure's claim to a reader who will never
-see a figure id.
+entry states what was true on its day and is never revised. `Figure.also_quoted_by` is the residue the scan cannot find: a
+document stating a figure's claim and no figure id, as the manual and the README
+do for a reader who will never see one.
 
 **A figure taken outside the sweep declares its sitting inside that same
 marker.** The condition is the standing rule above; what the marker adds is

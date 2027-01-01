@@ -177,9 +177,10 @@ class Figure:
     #: residue the scan cannot find. `depends` is the edge into a figure; the
     #: edge out is `consumers()`, computed from who spells the figure's id, and
     #: declaring it beside each figure is what left every tuple pointing at a
-    #: document a retarget had already replaced. What stays here is the manual
-    #: and the README: they state the claim to a reader who will never see a
-    #: figure id, so nothing in their text can be matched against one.
+    #: document a retarget had already replaced. What stays here is a document
+    #: stating the claim and no figure id, so nothing in its text can be
+    #: matched against one: the manual and the README, whose reader will never
+    #: see an id, and a design doc that leaves it out.
     also_quoted_by: tuple[str, ...] = ()
     #: Whether every `pgdt` leg of this figure runs under the instruction
     #: counter (`COUNT_INSTRUCTIONS`), its count kept beside the wall clock
@@ -194,8 +195,8 @@ class Figure:
     #: reach every division it performs, as `test_stand_ins` holds every
     #: selectable figure's to. `None` reports nothing.
     stand_in: Callable[[RunSpec, bytes], StandIn] | None = None
-    #: The cache this figure's legs read built ahead of the sweep, where a
-    #: cold leg cannot build it in its own timed container.
+    #: The cache this figure's legs read built ahead of the sweep, its
+    #: build being no part of what a leg times.
     prebuilt: Prebuilt | None = None
     #: The setting this figure's legs choose, where they vary one the shipped build fixes;
     #: `None` for a workload figure, which a gate takes wherever a change moves a path it

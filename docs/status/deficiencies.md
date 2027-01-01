@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD278 -->
+rather than being deleted. <!-- deficiency-watermark: KD279 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -869,7 +869,15 @@ than reading as a phase nobody has sliced.
   `crates/pgdt-codec/src/value/float.rs`.
 
 - **KD278** — a parse or a query's mapping whose future a program drops without
-  cancelling it reads on in the background, to the end of the `COPY` block it was
-  in at the longest, holding what it drew. By the code and no run. **(c)
-  unowned**; promoted by an embedder that drops one and goes on. Detail:
+  cancelling it reads on in the background, to the end of the block or `INSERT`
+  run it was in, or past the last of them the file's, holding what it drew. By
+  the code and no run. **(c) unowned**; promoted by an embedder that drops one
+  and goes on. Detail:
   `crates/pgdt-io/src/kept/reader.rs`.
+
+- **KD279** — a memory refusal of a query reading a compressed entry not indexed
+  yet can name an allowance that admits it while some larger ones refuse it
+  again, the decode and the batch's span each moving the floor. Not under `pgdt`,
+  whose allocator term hides it. **(c) unowned**; promoted by an embedder that
+  raises its allowance past the one named and is refused. Detail:
+  `crates/pgdt-io/src/arrangement.rs`.

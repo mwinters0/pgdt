@@ -93,9 +93,9 @@ impl<'a> FieldText<'a> {
     }
 
     /// Copy an escaped field's bytes into its token as they stand, up to a
-    /// backslash or a byte `stops` answers for, left unread: where either is
-    /// is found as they are read, not ahead (`docs/design/decisions.md`,
-    /// "D153").
+    /// backslash or a byte `stops` answers for, left unread. Either is looked
+    /// for a byte at a time, no wider search ahead paying for itself over
+    /// short stretches (`docs/design/decisions.md`, "D153").
     #[inline]
     fn collect_stretch(&mut self, stops: impl Fn(u8) -> bool) {
         let Source::Escaped { field, next_at, .. } = &self.source else { return };

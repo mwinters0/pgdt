@@ -624,6 +624,16 @@ fn one_reader_leaves(
 /// allowance below it that does, the floor never falling under the end's
 /// across the ramp; one it does not, only past it. Below the ramp's end the
 /// least is halved back to from that end; past it, from a doubling.
+///
+/// Deficiency register: `deficiency: KD279` — a request with both a decode and
+/// a batch's span has two such ramps, [`ramp_end`] standing inside the second:
+/// [`Parallelism::fit`] holds the decode beside the cap as the budget reaches
+/// the span's floor, and inside it as the span rises. A reader of 25 MiB, 24 of
+/// them its decode, with a span of 1 to 64 MiB, leaves a floor of 46 MiB at an
+/// allowance of 410 and of 33 at 473, so a charge of 36 refused at 390 is told
+/// some 398, and 470 refuses it again. **(c) unowned**; promoted by an embedder
+/// that states no `retained` and meets it, `pgdt`'s own ramps falling below the
+/// allowances it runs at.
 fn least_admitting(
     allowance: Allowance,
     request: ArrangementRequest,

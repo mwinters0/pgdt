@@ -30,10 +30,10 @@ pub(super) use self::stream::{OpenParcels, Stream};
 
 /// One parcel's plaintext, decoded into a pooled slot.
 ///
-/// The slot returns to its pool when the last [`Bytes`](bytes::Bytes) viewing it drops
-/// together with the retention list's own reference, which is what lets a
-/// read inside this parcel be a zero-copy slice rather than a copy
-/// (`docs/design/decisions.md`, "D15").
+/// The slot returns to its pool when its last reference drops, whether a
+/// [`Bytes`](bytes::Bytes) viewing it, a reader's hold or the retention list's
+/// own, which is what lets a read inside this parcel be a zero-copy slice
+/// rather than a copy (`docs/design/decisions.md`, "D15").
 pub(super) struct DecodedParcel {
     /// A slot at least as long as its stream's *largest* parcel, so one a
     /// stream's parcel leaves fits its next; `len` is what this parcel actually
@@ -805,7 +805,8 @@ pub(crate) struct DecodeBudget {
     /// as its owner seats them: what they may hold together, in bytes, is
     /// what **both** pools share, and the largest of them decides the arm a
     /// read takes. The **parcel** pool's depth is the readers still reading
-    /// past [`POOL_DEPTH`], one retained parcel per concurrent reader. The
+    /// past [`POOL_DEPTH`], one retained parcel per concurrent reader, and
+    /// deeper while a first pass files ahead ([`ParcelCache::depth`]). The
     /// chunk pool's is not: a chunk buffer here is taken by one read and
     /// returned when its bytes are dropped, and keeps the replay path's depth.
     pub(super) seats: Arc<Seats>,
@@ -876,7 +877,8 @@ impl DecodeBudget {
     /// its own ceiling and the parcel pool takes the rest, so the bytes a run
     /// states bound the dump's sources together rather than each of its pools;
     /// the runs' readers less those parked are the parcel pool's depth past
-    /// [`POOL_DEPTH`], one retained parcel per concurrent reader. A run ending
+    /// [`POOL_DEPTH`], but while a first pass files ahead
+    /// ([`ParcelCache::depth`]). A run ending
     /// or a reader parking drops at once the retained parcels over what the
     /// readers still reading keep, in a drain's order
     /// ([`ParcelCache::give_back`]) and the decoders standing past them

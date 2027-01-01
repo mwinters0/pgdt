@@ -26,11 +26,13 @@ pub enum EvaluationPart {
     /// A leaf finding its field in the row (`copy::RowSplit::field`), which
     /// extends the row's one shared split as far as that field.
     Locate,
-    /// A leaf unescaping its field (`copy::RawRow::decode`).
+    /// A leaf reading its field, unescaped whole where its term reads text
+    /// whole (`copy::RawRow::decode`). A term reading it a run at a time, or
+    /// walking it, unescapes as it compares or looks it up, in that part.
     Unescape,
     /// A leaf reading the unescaped text as its column's comparison key
-    /// (`pgdt_codec::internal::order_key` or its nested counterpart); a
-    /// comparison of text has none.
+    /// (pgdt-codec's `read_key` or its nested counterpart, `nested_key`); a
+    /// comparison of text, a nested value's or a `jsonb`'s has none.
     Key,
     /// A term comparing that key or text with its bound.
     Compare,

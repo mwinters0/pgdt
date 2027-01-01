@@ -1,5 +1,5 @@
 """The harness's configuration: where everything is on this machine (`Config`), and the image
-every figure's binary runs in.
+every binary the harness builds is run in.
 
 **What only a machine can name has no default** (`LOCATIONS`): the input cache, the NVMe and HDD
 staging areas, the build root and the koji sample are each a variable a machine sets, usually in
@@ -54,8 +54,8 @@ REGISTER_MEMORY = "2g"
 
 
 def register_image() -> str:
-    """The image every figure's binary runs in: the release image's base, by
-    the digest `release/Dockerfile` pins (`release.pinned_base`).
+    """The image every binary the harness builds is run in, a `cargo bench`
+    running in the release image itself: the release image's base, by the digest `release/Dockerfile` pins (`release.pinned_base`).
 
     **One pin names the build's glibc and the runtime's**, so the binary a
     figure times runs under the glibc it was linked against, which is the
@@ -186,7 +186,7 @@ class Config:
     out_dir: Path = Path(_env("PGDT_MEASURE_OUT_DIR", str(REPO / run_output.RUNS)))
 
     container: str = field(default_factory=lambda: container_runtime.CONTAINER)
-    # **The one image every figure's binary runs in**, the release image's base
+    # **The one image every binary the harness builds is run in**, the release image's base
     # (`register_image`), so every binary the release image builds runs under
     # the glibc it linked against (`measurements.md`, "The apparatus").
     # **Pinned by digest**, the tag before it being for a reader only: what a
@@ -207,7 +207,7 @@ class Config:
 
     bin_pgdt: Path = Path(_env("PGDT_MEASURE_BIN", str(REGISTER_BIN)))
     # The `allocator` figure's three legs, the `release-profile` figure's
-    # three, the instrument, and the host builds the printed recipes make.
+    # three, the instrument, and the builds the printed recipes make.
     # Each is a full cargo target dir, so it goes on scratch rather than
     # under `runs/`, which holds logs and small binaries; the binaries
     # themselves are copied into `runs/`. A separate
@@ -371,9 +371,10 @@ class Config:
 
     @property
     def publishable(self) -> bool:
-        """A run whose apparatus departs from the recorded one, or which took
-        figures apart from what they borrow (`--alone`), must not have its
-        tables pasted into the doc."""
+        """Whether this run's tables may be pasted into the doc: not one
+        `unpublishable_reason` names. It reads neither the memory limit
+        (`PGDT_MEASURE_MEMORY`) nor the governor, so a sitting that changed
+        either is the sitter's to keep out."""
         return self.unpublishable_reason is None
 
     @property

@@ -81,11 +81,11 @@ the middle of a run, with statistics already held.
 **Fact.** *A remainder that grows with the statistics volume is billed, not
 reserved*: `pgdt query`'s mapping pass bills a loaded cache's statistics
 against its allowance before resolving its worker count, so it resolves fewer
-workers rather than being killed, and its replay, which keeps none, is billed
-nothing ([`decisions.md`](decisions.md), "D85"). It was taken before the
+workers rather than being killed, and its replay is carved around the settled
+table's, which it and its plan keep ([`decisions.md`](decisions.md), "D85"). It was taken before the
 constant it is priced against, which this phase may replace. Its instrument is
 kept: `instrument::statistics::statistics_loaded`, the heap a cache load hands a pass,
-which is the only statistics term a query has.
+the first of those two terms and the one the instrument reads.
 
 **Why P22 cares.** The billing is a fourth consumer resolving against the same
 number, which is this phase's subject. Whether a query bills or reserves is

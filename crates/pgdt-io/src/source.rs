@@ -195,7 +195,7 @@ pub trait ByteRangeSource: Send + Sync {
     ///
     /// **The default holds nothing and says so**, `None`, so what asks is told of
     /// a source reading through another that forgets this one: its reader reads as
-    /// any other, and its fold tells no place to drop parcels by
+    /// any other, and an `INSERT` run's fold tells no place to drop parcels by
     /// (`docs/design/decisions.md`, "D343").
     fn read_holding<'a>(
         &'a self,

@@ -39,7 +39,9 @@
 //! all things `*_in` accepts and `*_out` never emits — are rejected rather than
 //! guessed at. A dimension prefix `array_out` would not write (every lower
 //! bound 1, or a bound with leading zeros) is read as the bounds it states and
-//! renders as `array_out` writes them. The other deliberate leniency is that a bare `NULL` array element
+//! renders as `array_out` writes them. A token quoted without need, and a
+//! backslash in one before a byte needing none, are read as the text they
+//! spell. The last leniency is that a bare `NULL` array element
 //! is matched case-insensitively, as `array_in` does: `array_out` force-quotes
 //! any element whose text *is* `null` in any casing, so agreeing with
 //! PostgreSQL here can never misread real output.
@@ -70,10 +72,11 @@ enum Escape {
 
 /// A set of bytes as 256 bits, tested by index rather than by search.
 ///
-/// `needs_quote` asks it once per byte of every token, in both directions, so
-/// one indexed bit answers in a shift and a mask where a byte slice would be
-/// a linear `[u8]::contains` (`nested-decode-micro`). Every `Syntax` is a
-/// `const`, so every set is built at compile time.
+/// `needs_quote` asks it once per byte of every token rendered and every
+/// unquoted one decoded, so one indexed bit answers in a shift and a mask
+/// where a byte slice would be a linear `[u8]::contains`
+/// (`nested-decode-micro`). Every `Syntax` is a `const`, so every set is built
+/// at compile time.
 #[derive(Debug, Clone, Copy)]
 struct ByteSet([u64; 4]);
 

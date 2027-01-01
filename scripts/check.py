@@ -1379,9 +1379,10 @@ def tested_target(repo: Path) -> Path:
 def run_tested(
     repo: Path, names: Collection[str] = (), load: Callable[[Path], list[Package]] = workspace
 ) -> int:
-    """Run the suite under each tested set, one cargo run each, every one
-    though one fails. The output is the cargo runs', each opened by a line
-    naming its set, then a count: `summarize_tested` reads it."""
+    """Run each tested set's tests, every set though one fails: the suite
+    under it, or of a gated one what `select_gated` lists. The output is the
+    cargo runs', each opened by a line naming its set, then a count:
+    `summarize_tested` reads it."""
     packages = load(repo)
     builds = tested_builds(packages, names)
     sets = {s.name: s for s in feature_sets(packages)}
@@ -1938,7 +1939,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--tested",
         nargs="*",
         metavar="SET",
-        help="run the suite under each tested feature set named, or every one: the tested check",
+        help="run the tests of each tested feature set named, or every one: the tested check",
     )
     args = parser.parse_args(argv)
     if args.alone is not None and args.tested is not None:
