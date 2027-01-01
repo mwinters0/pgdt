@@ -371,11 +371,13 @@ impl Finding for Diagnostic {
             DiagnosticKind::NonSeekableCompressedSource {
                 container: CompressedContainer::Xz,
                 pallet_count,
+                largest_pallet,
                 ..
             } => format!(
-                "this .xz source has no seek structure ({pallet_count} block(s), one stream) — \
-                 a read behind another decodes it again from byte 0 unless its one block is \
-                 held; recompress with `xz -T0` or `--block-size=<size>` for random access"
+                "this .xz source has no seek structure: its largest block holds {largest_pallet} \
+                 byte(s) of plaintext ({pallet_count} block(s)) — a read behind another decodes it \
+                 again from byte 0 unless that block is held; recompress with `xz -T0` or \
+                 `--block-size=<size>` for random access"
             ),
             DiagnosticKind::NonSeekableCompressedSource {
                 container: CompressedContainer::Gzip { spacing },

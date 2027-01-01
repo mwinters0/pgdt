@@ -214,13 +214,13 @@ reading anything but the start of it means decoding from the beginning:
 
 ```
 diagnostics:
-    [warning] this .xz source has no seek structure (1 block(s), one stream) — a read behind another decodes it again from byte 0 unless its one block is held; recompress with `xz -T0` or `--block-size=<size>` for random access
+    [warning] this .xz source has no seek structure: its largest block holds 1503238553 byte(s) of plaintext (1 block(s)) — a read behind another decodes it again from byte 0 unless that block is held; recompress with `xz -T0` or `--block-size=<size>` for random access
 ```
 
-You would feel it only on a large one: a single-block file the budget has room
-to hold four times over, with room to spare for the decoder itself, is decoded
-once and read from there, whatever `--jobs` says. A bigger one is decoded again
-on every backward read. A `parse` of it from the start decodes it three times:
+You would feel it only on a large one, and the warning says how large its block
+is: a single-block file the budget has room to hold four times over, with room
+to spare for the decoder itself, is decoded once and read from there, whatever
+`--jobs` says. A bigger one is decoded again on every backward read. A `parse` of it from the start decodes it three times:
 to check the block its first read stopped inside, for the rows, and at the end
 of the scan to collect the schema text it saves. A `query` pays it at each read
 behind the last. How large a block there is room for depends on the read-buffer

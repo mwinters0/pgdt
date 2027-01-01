@@ -222,8 +222,8 @@ fn has_non_seekable_warning(json: &serde_json::Value) -> bool {
 
 /// The non-seekable shape agrees with the plain file on everything **but**
 /// the diagnostics: it alone carries the warning
-/// (`docs/design/decisions.md`, "D19"), which names the one block
-/// a bare `xz` invocation produced.
+/// (`docs/design/decisions.md`, "D19"), which names the size of the one
+/// block a bare `xz` invocation produced, the whole dump's.
 #[test]
 fn non_seekable_xz_parses_to_the_same_index_plus_a_warning() {
     let (_pd, plain_path) = plain();
@@ -254,10 +254,13 @@ fn non_seekable_xz_parses_to_the_same_index_plus_a_warning() {
     assert_eq!(plain_json, xz_json, "the warning is the only thing that may differ");
 
     // And the warning itself is the same diagnostic's, in its rendered text
-    // form — the human-readable side, naming the cause and the remedy
-    // (`docs/design/decisions.md`, "D19").
+    // form — the human-readable side, naming the cause, the block's size and
+    // the remedy (`docs/design/decisions.md`, "D19").
     let text = stdout_of(&run(&["info", "--source", xz_path.to_str().unwrap(), "--detail"]));
     assert!(text.contains("no seek structure"), "{text}");
+    let block = std::fs::metadata(&plain_path).unwrap().len();
+    let sized = format!("its largest block holds {block} byte(s) of plaintext (1 block(s))");
+    assert!(text.contains(&sized), "{text}");
     assert!(text.contains("xz -T0"), "{text}");
     assert!(text.contains("--block-size=<size>"), "{text}");
     let plain_text = stdout_of(&run(&["info", "--source", plain_path.to_str().unwrap()]));
