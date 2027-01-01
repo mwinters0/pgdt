@@ -20,7 +20,7 @@ use super::{ARRAY, MAXDIM, RANGE_BOUND, RECORD, Syntax, canonical_int2, scan_tok
 /// one looked ahead, over a text in place, or over a field as `COPY` wrote
 /// it, unescaped as it is read. A token is borrowed from a text where it
 /// carries no escape of its own, and an escaped field's is collected, one
-/// at a time.
+/// at a time, each stretch of it ahead of a backslash copied as it stands.
 #[derive(Debug, Clone)]
 pub struct FieldText<'a> {
     source: Source<'a>,
@@ -92,6 +92,22 @@ impl<'a> FieldText<'a> {
         }
     }
 
+    /// Copy an escaped field's bytes into its token as they stand, up to a
+    /// backslash or a byte `stops` answers for, left unread: where either is
+    /// is found as they are read, not ahead (`docs/design/decisions.md`,
+    /// "D153").
+    #[inline]
+    fn collect_stretch(&mut self, stops: impl Fn(u8) -> bool) {
+        let Source::Escaped { field, next_at, .. } = &self.source else { return };
+        let (start, rest) = (*next_at, &field[*next_at..]);
+        let len = rest.iter().position(|&byte| byte == b'\\' || stops(byte));
+        let stretch = &rest[..len.unwrap_or(rest.len())];
+        if !stretch.is_empty() {
+            self.token.extend_from_slice(stretch);
+            self.seek(start + stretch.len());
+        }
+    }
+
     /// Read `byte` where it is next, answering whether it was.
     pub(crate) fn eat(&mut self, byte: u8) -> bool {
         let next = self.peek() == Some(byte);
@@ -140,6 +156,7 @@ impl<'a> FieldText<'a> {
         if self.eat(b'"') {
             self.token.push(b'"');
             loop {
+                self.collect_stretch(|byte| byte == b'"');
                 let byte = self.peek()?;
                 self.bump();
                 self.token.push(byte);
@@ -157,10 +174,10 @@ impl<'a> FieldText<'a> {
                 }
             }
         } else {
-            while let Some(byte) = self.peek() {
-                if byte == syntax.separator || terminators.contains(&byte) {
-                    break;
-                }
+            let stops = |byte: u8| byte == syntax.separator || terminators.contains(&byte);
+            loop {
+                self.collect_stretch(stops);
+                let Some(byte) = self.peek().filter(|&byte| !stops(byte)) else { break };
                 self.token.push(byte);
                 self.bump();
             }
@@ -448,3 +465,6 @@ pub fn walk_int2vector(
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
