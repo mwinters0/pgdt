@@ -5,17 +5,18 @@ commit, `d388501e`, each run good: `first-parse-readers` against itself, no cell
 `4a9aa2d5`, whose tables are [`measurements.md`](../design/measurements.md)'s; and the six that share a reading, whose
 tables wait for a sweep.
 
-## What 51.14 has before it
+## What the cells are
+
+[51.14](roadmap-P51.14-cells-settled-notes.md) settled each.
 
 - **Two must-pass lines are missed.** A plain dump's metadata-level `parse` is slower warm from eight jobs up; and a
   zstd archive's metadata-level first parse is slower than before P56 by what it was at P50, where it was accepted.
 - **The plain cells are one cause, 51.3's fold**, by hand and no figure (`plain-ladder/` in that directory: the builds
-  earlier slices left, in rotation). All of the rise is system time, the copy off tmpfs. The ramp is not in it, and why
-  the copy costs more is unattributed: a kernel-side profile would say, which `perf_event_paranoid` refuses here. It
-  does not show where rows are gathered, cold, or with no `--jobs`.
+  earlier slices left, in rotation). All of the rise is system time, the copy off tmpfs. The ramp is not in it. It does
+  not show where rows are gathered, cold, or with no `--jobs`.
 - **The arrays' typed query, the many-block parse and the unmatched query run no more instructions** than the baseline's
   (`instructions/`), so a rework of code would find nothing to take out of them.
-- **`held-unit-join`'s unstated leg is just under the 5% line and in no earlier sitting**, all user time, unattributed.
+- **`held-unit-join`'s unstated leg is just under the 5% line and in no earlier sitting**, all user time.
 - **The archive's two cells past four jobs at the data level read as they were accepted** at P51's grilling.
 
 ## What the next readers inherit

@@ -162,3 +162,32 @@ is the question it opens. One file of one shape is read, and no strict parse and
 
 **Origin.** P51's sitting, 2026-12-31 (`runs/cid/51.13-sitting/READING.md`). *Contingent on* no later change to the fold
 or the parcel cache.
+
+---
+
+## P51 accepted its slower cells, two of them attributed
+
+**Fact.** Against `4a9aa2d5`, the tree at `d388501e` reads slower, or behind its plain twin, in these cells, each accepted
+by the maintainer (`runs/cid/51.13-sitting/READING.md`). What is attributed was read by hand, no figure
+(`runs/cid/51.14-plain-copy/README.txt`).
+
+- **A plain dump's metadata-level `parse`, warm, at 8 to 24 stated jobs, by 9 to 19%.** The rolling fold's ("D52"): the
+  same bytes copied out of tmpfs at more cycles each, in the copy itself and no lock or page fault. That memory is what the
+  copies contend for is inferred and no counter read. Four workers were the fastest count before it and are still. A run
+  stating no count, a cold one and one that gathers are not slower.
+- **`held-unit-join`'s unstated leg, by about 5%**, 8% in user CPU. The joined `INSERT` loop's ("D199"): a cut inside a
+  statement past a read chunk has the rest of it read twice, 0.47 GB of this input's 3.2. The baseline landed no cut in one,
+  the input's long rows starting a piece's width apart. `insert_run`, holding none, is level.
+- **A zstd archive's metadata-level first parse, by 7%**, and its data-level one at one job by 5%: P50's cell, above.
+- **A gzip archive's first parse, 1.40 times its twin's at the metadata level** and four jobs: P50's cell, above. Its
+  data-level ones past four workers are their own entry, above.
+- **The typed query over `arrays`, by 7% in the sitting** and under 2% by the median of six pairs by hand, on level
+  instructions; P50's sitting read it 2% slower.
+- **Scattered cells**: `map-only` at 1000 and 4000 blocks, `dynamic-filter-topk` with its filter on, `gzip-resident`'s BGZF
+  wall at 24 jobs, `per-block-quadratic`'s one block, and the walls of `peak-rss` and `rss-attribution` at 4000 blocks.
+  `peak-rss`'s was slower in three pairs of three, as at P56's and not at P50's, on level instructions.
+
+**Why P58 cares.** The first two name what a remedy would have to change. Two were refused for the plain one: windows that
+drain kept beside the fold for one case, and fewer readers than a stated count. The blocks' group is the one P56's entry leaves open.
+
+**Origin.** 51.14, 2027-01-01. *Contingent on* P53's sitting, which reads every one of these cells again.

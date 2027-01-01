@@ -198,8 +198,8 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
   metadata-level first parse, P50's cell, and a plain dump's, slower warm from eight jobs up by the rolling fold.
   `measurements.md`'s 22 tables with the prose under them, a first pass's bill and what heaptrack said of it among it
   ([notes](roadmap-P51.13-sitting-notes.md)).
-- [ ] **51.14** *The maintainer's:* each cell 51.13's reading names, reworked or accepted
-  (`runs/cid/51.13-sitting/READING.md`).
+- [x] **51.14** *The maintainer's:* each cell 51.13's reading names accepted, none reworked, the plain dump's and the long
+  `INSERT` rows' attributed ([notes](roadmap-P51.14-cells-settled-notes.md)).
 
 ## Not started
 

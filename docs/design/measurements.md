@@ -3083,6 +3083,13 @@ rep's width, part of what a gate cell over the unstated leg holds. No other
 sitting's reading is set beside these, reps being exchangeable neither across
 sittings nor within one an hour apart ("The apparatus").
 
+**The unstated leg was slower than `4a9aa2d56e`'s build in five pairs of five**, by
+4.9%, and what it does more of is read: a cut inside a held unit has the rest of that
+unit read twice, by the piece before it and by the next one looking for its cut line.
+This input's held units start 8 MiB apart, a piece's own width, so the re-anchored
+windows of that build fell into step with them and cut none; by hand, no figure
+(`runs/cid/51.14-plain-copy/`).
+
 ## What row-group statistics buy a query
 
 <!-- figure: statistics-pruning — taken at `d388501e` — under glibc 2.41 — beside `4a9aa2d56e`'s build — reproduce with `cd scripts && uv run measure.py --figure statistics-pruning` -->
@@ -4098,10 +4105,10 @@ above the last and eight's range (0.209–0.217 s) wholly above four's
 - **What grows is system time**, by the medians of each run's `cpu_seconds`:
   0.56 s at four, 1.27 s at eight and 4.16 s at twenty-four, where user time goes
   from 0.10 s to 0.41 s. A plain read is a copy off tmpfs in the kernel, so the
-  copy costs seven times what it does with four readers making it. What
-  they contend for is unattributed; `perf_event_paranoid` hides the kernel's
-  frames from a profile here ("What an instrument can see, and what only a
-  sitting can").
+  copy costs seven times what it does with four readers making it. Read by hand,
+  no figure (`runs/cid/51.14-plain-copy/`), that time is in the copy's own
+  instructions and in no lock or page fault; what the copies contend for, the
+  memory by inference, no counter was read for.
 - **At eight and above it is also slower than `4a9aa2d56e`'s build**, by 9% to
   19% in five pairs of five, and the rolling fold brought it
   ([`decisions.md`](decisions.md), "D52"): read by hand over the builds between,
