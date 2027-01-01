@@ -166,19 +166,20 @@ renamed in the phase that touches its file ([`roadmap.md`](roadmap.md), "The arc
 
 ## P51 leaves one fold, readers seated as parcels arrive, and an open stream a ceiling
 
-**Fact.** P51's spec ([`roadmap-P51-first-parse.md`](roadmap-P51-first-parse.md), "Settled") has one fold for a
-block and a run, pieces in flight up to a width and folded in file order with nothing drained; a first parse's text
-filed in the owner's parcel cache by its pass and claimed by readers seated as parcels are ready; an unstated count
-over an open stream a ceiling at what its length can feed, up to the quota ("D2"), where an indexed file keeps a
-count; the dump's owner told how many of a fold's workers are scanning, a gzip pass taking the rest as tasks; and a
-first pass billed what it holds, once, and its readers their parcels ("D344").
+**Fact.** One fold reads a block and a run, `run_region` (`crates/pgdt-mapping/src/interior.rs`), pieces in flight up
+to a width and folded in file order with nothing drained ("D52", "D199"); a first parse's text is filed in the owner's
+parcel cache by its pass and claimed by readers seated as parcels are ready ("D295", "D345"); an unstated count
+over an open stream is a ceiling at what its length can feed, up to the quota ("D2"), where an indexed file keeps a
+count; the dump's owner is told how many of a fold's workers are scanning, a gzip pass taking the rest as tasks
+("D346"); and a first pass is billed what it holds, once, and its readers their parcels ("D344"). An entry's pass begins
+at a read and never at a cut: begun by the leader's first cut, off its thread, it cost an archive of 3,000 small tables
+some 20 microseconds of processor time an entry (`runs/51.8.1-entry-fold/`).
 
 **Why P52 cares.** Its readers across entries are pieces in that queue. Its sketch's "a compressed archive recommends
 a count" is to be read against the ceiling, and "First passes abreast share one chunk pool and split the tasks ahead
 evenly" (above) against the tasks' division.
 
-**Origin.** P51's grilling, 2026-12-27, and built so ([notes](../status/roadmap-P51-first-parse-notes.md)). *Contingent
-on* `run_region` staying the one fold.
+**Origin.** P51's grilling, 2026-12-27, and built so. *Contingent on* `run_region` staying the one fold.
 
 ---
 
@@ -193,3 +194,32 @@ which the fold comes to next, are the first dropped. What a source is told, a pl
 that; how the cache orders streams is not said.
 
 **Origin.** The review of the fold's place, 2026-12-27. *Contingent on* `Retention::first_dropped` holding one stream's place.
+
+---
+
+## A custom archive of many small tables is read over eight times
+
+**Fact.** A first parse of a zstd custom archive of 3,000 small tables reads its file 8.57 times over, at every count,
+where the same tables in a tar are read 1.02 times (`runs/51.8.3-archive-insert-run/README.txt`). Unattributed, and no
+later change's: a trace of the reads by offset would name it.
+
+**Why P52 cares.** Readers across entries multiply whatever each entry reads twice, and over HTTP (P53) each such read is
+a download.
+
+**Origin.** An archive's `INSERT` run shared, 2026-12-28. *Contingent on* no change since to how an entry is opened.
+
+---
+
+## Two shapes of entry that gain nothing from readers
+
+**Fact.** An archive's `INSERT` entry of one parcel or two takes as long at any count as at one job, where a `COPY` entry
+of two takes little over half the time (`runs/cid/51.10.4-cap/README.txt`, 4); a run's first piece being its leader's
+alone ("D199") is the candidate. A directory's `.gz` file of one wide block gains from one job to three and nothing
+from three to four (`runs/51.9.2-gzip-entry/README.txt`). Both are unattributed: the pieces out by offset would say of the
+first, and how its threads were divided at each moment of the second.
+
+**Why P52 cares.** A worker given to such an entry does more on the next one, so what each shape can use is what its
+schedule asks of an entry.
+
+**Origin.** The ceiling over a short stream, 2026-12-30, and a directory's `.gz` entry, 2026-12-29. *Contingent on* "D199"
+and "D346".

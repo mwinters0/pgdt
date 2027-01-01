@@ -15,8 +15,7 @@ reused, including a struck phase's.
 
 | Phase | State | Where it is |
 |---|---|---|
-| P1–P20, P25, P27–P31, P33, P35, P36, P38, P41, P42, P43, P47, P48, P50, P54, P55, P56 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
-| P51 — a first parse shared among readers | Complete | [spec](roadmap-P51-first-parse.md), [notes](../status/roadmap-P51-first-parse-notes.md) |
+| P1–P20, P25, P27–P31, P33, P35, P36, P38, P41, P42, P43, P47, P48, P50, P51, P54, P55, P56 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
 | P52 — an archive's entries read beside one another | Sketched; not grilled | this file, below; [inbox](roadmap-P52-entries-abreast-inbox.md) |
 | P53 — an archive read wherever a dump is | Sketched; not grilled | this file, below; [inbox](roadmap-P53-archive-reach-inbox.md) |
 | P57 — readings compared across sittings, so a few figures can be sat routinely | Specified; grilled again when taken up | [roadmap-P57-routine-sittings.md](roadmap-P57-routine-sittings.md), "Open" — after P53 |
@@ -757,9 +756,9 @@ item; see below.
 ## The archive arc
 
 An archive is read correctly by one model ([`decisions.md`](decisions.md), "D298" to "D316"), an entry some read has
-finished by its index ("D333"), and is made fast in what is left by three phases, each shipping alone, on a cache written
-once ("D114", "D318") and one owner of what a run's readers hold ("D327"): P51 the first read of one stream, P52 a run
-over many entries, P53 an archive over HTTP or compressed twice.
+finished by its index ("D333"), the first read of a large one shared among readers ("D295", "D345"), and is made fast in
+what is left by two phases, each shipping alone, on a cache written once ("D114", "D318") and one owner of what a run's
+readers hold ("D327"): P52 a run over many entries, P53 an archive over HTTP or compressed twice.
 
 **The arc, P56 to P53, ends at a design an outside reader can follow**: query engine reviewers read the tree once P53
 wraps, so a cleaner shape is preferred to a few percent of speed. **The arc is the refactoring**, by the maintainer's
@@ -803,15 +802,6 @@ and each phase's grilling redraws; **each wrap sits the blind read it states**, 
 two things is renamed in the phase that touches its file**, and the house terms stay ("P53"). **A doc comment in a file
 a slice touches opens by saying what its item does** ([`../process.md`](../process.md), "The decision register"), and
 P53's last slice before its sitting holds the reviewers' path to it, the provider down to the line the byte sources are read through.
-
-## P51 — A first parse shared among readers
-
-Specified in [`roadmap-P51-first-parse.md`](roadmap-P51-first-parse.md), and complete, its notes
-[`../status/roadmap-P51-first-parse-notes.md`](../status/roadmap-P51-first-parse-notes.md).
-
-**The first read of one compressed stream, an archive's entry or a plain dump through gzip, zstd or lz4, is scanned by
-several readers** while one decode goes forward, its text handed to them and folded in file order by the scheduler an
-indexed block's pieces have, rebuilt as a rolling fold.
 
 ## P52 — An archive's entries read beside one another
 

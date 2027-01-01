@@ -357,6 +357,10 @@ impl Groups {
     /// here, as though its rows had been observed there
     /// (`docs/design/decisions.md`, "D82"). `following` is its first closed
     /// group's index at its own size.
+    ///
+    /// *Rejected:* `later` doubled in place to this size and then appended: its
+    /// first group is held open apart from its closed ones, so each doubling
+    /// moves the front of every list.
     pub(super) fn merge_up(&mut self, later: &mut Groups, following: u64, mut end: u64) {
         debug_assert!(self.group_size > later.group_size, "a block only ever coarsens");
         let nested = self.group_size / later.group_size;

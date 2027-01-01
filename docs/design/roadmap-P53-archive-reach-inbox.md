@@ -199,3 +199,18 @@ an entry's is its walk's over that file's, which holds one place for all its rea
 synchronous read (`EntrySource::fill`), so it is one reader's until that moves.
 
 **Origin.** The fetched dump's shared first parse, 2026-12-31. *Contingent on* `read_holding`.
+
+---
+
+## What a sitting of every gated figure meets
+
+**Fact.** The harness builds `gzip-resident`'s gate twin and `zstd-resident`'s `introspect` leg with a figure's inputs
+already staged on tmpfs, and a build is refused short of 16 GiB of available memory (`scripts/memory_limits.py`). Built
+ahead from the same commit, both are found fresh. A sitting of hours runs as a system unit of its own, an agent's session
+having a `/tmp` and `/var/tmp` no container sees (`runs/cid/51.13-sitting/launch.sh`), and there a gzip input still to be
+generated needs `TMPDIR` set to a directory under `runs/`. `READING.md` beside it is made by that directory's scripts, which take a
+run directory: cells beside earlier sittings', and the hand paragraphs quoting a number a fold took out.
+
+**Why P53 cares.** Its sitting is the longest of the arc, over every gated figure, and each of these stops one partway.
+
+**Origin.** P51's sitting, 2026-12-31. *Contingent on* the harness building those two legs where it does.

@@ -585,6 +585,10 @@ enum On<Ask> {
 /// wherever they are cut, before any is read (`docs/design/decisions.md`,
 /// "D52", "D199").
 ///
+/// *Rejected:* the leader scanning the structure and handing out rows cut at
+/// line starts, which guesses nothing and cannot serve an indexed block, whose
+/// readers each decode their own text.
+///
 /// **A piece counts against the width until its own rows are read, over a
 /// source cut at its pallets** ([`PartitionRead::Whole`], [`OwnReads`]). It ends
 /// its last line in its neighbour's first parcel, and waits there for the
@@ -600,7 +604,8 @@ enum On<Ask> {
 /// time from the places kept in its entry, the first past each pallet's start,
 /// so its pieces read rows of their own out of a neighbour's parcel and count
 /// until they are folded: one uncounted sooner would be a worker past the count
-/// with rows still to scan. **(c) unowned**.
+/// with rows still to scan, and one cut at the place before its pallet's start
+/// would begin in the parcel before its own. **(c) unowned**.
 ///
 /// **The pieces reading rows of their own are `workers` at most**, so the
 /// memory the region holds at its peak is what the source said that many
@@ -617,7 +622,9 @@ enum On<Ask> {
 /// the pieces out, for the one its next begins in to be decoded, and so hands no
 /// reader text to wait for but its last line's. Where nothing is decoding it, no
 /// read having begun the pass, or it having failed there or lost its thread, a
-/// piece is one read, alone, whose reader decodes it or meets the failure.
+/// piece is one read, alone, whose reader decodes it or meets the failure. The
+/// pass's decode is one of the count's threads ("D345"): beside as many readers
+/// as the count it would be a thread nobody stated.
 /// **A pass running tasks shares its threads with the pieces** ([`FoldThreads`]):
 /// each piece takes one as it is cut, waiting for a task to end where they hold
 /// the rest, and those whose own rows are read by then hold none

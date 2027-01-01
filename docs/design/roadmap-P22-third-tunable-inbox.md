@@ -49,7 +49,9 @@ table's, where one worker, and `--jobs 4` at the ceiling's speed, keep them
 
 **Why P22 cares.** Who has first claim on that stretch is this phase's to say: "D85" carves the workers first. The answer
 also reopens how far a first pass decodes ahead under a tight allowance ("D295"), refused while it would move where
-statistics are lost.
+statistics are lost. Reopened, the form worth building is one parcel ahead until three readers are seated, then the
+depth, then more readers; over a gzip dump at 1 GiB it costs a table its statistics. Four ahead was never read, three
+being the most tried.
 
 **Origin.** The reviews of how many parcels a pass keeps ahead and of 51.10's split, 2026-12-29. *Contingent on* "D85",
 "D344" and "D2".

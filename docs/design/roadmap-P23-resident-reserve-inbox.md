@@ -321,3 +321,20 @@ is, rather than an apparatus failure.
 read by a contained `pgdt parse` on the 12-20 release-image build. *Contingent
 on* `RETAINED_BOUND`, `MEMORY_RESERVE` and the decode floor at `19f9f5a0`.
 
+---
+
+## Two peaks a first parse leaves unattributed
+
+**Fact.** Over `.xz` blocks of 128 MiB, four readers stood 281 MiB over their bill in one rep of three, past
+`MEMORY_UNPOOLED_BOUND` (`runs/51.3.1-freed-reader/README.txt`, `tight.log`). 128 were the leader's parcel, which a split
+no longer holds, about 34 what one job stands over its own bill, and about 119 are unattributed, a parcel freed and kept by mimalloc
+(`KD34`) the candidate. A fetched gzip dump's gathering parse at eight jobs, inside its bill, peaks some 100 MiB above
+the local one, 56 of them its download's pieces and the rest unattributed (`runs/cid/51.11-fetched/bill.log`); the copy of
+a piece (`KD152`) is a candidate.
+
+**Why P23 cares.** The bound is what it re-fits, and the first went past it, by less than the parcel a split has since let
+go. The `introspect` build's block tracker says of the first whether the bytes are live, and a reading of the
+fetched pass's allocations names the second.
+
+**Origin.** The rolling fold's freed reader, 2026-12-27, and the fetched dump shared, 2026-12-31. *Contingent on* no
+re-take of `tight.log`'s arrangement since.

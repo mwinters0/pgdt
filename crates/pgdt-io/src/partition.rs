@@ -172,7 +172,9 @@ pub(crate) trait Places: Send + Sync {
     /// for where it is not yet known and nothing is making it.
     fn piece_end(&self, start: u64) -> Placed;
 
-    /// Until more is known: a parcel filed, or the pass resting or over.
+    /// Until more is known: a parcel filed, or the pass resting or over. **Each
+    /// must be told**, a stream's end and a failure among them: a fold's leader
+    /// waits for its next cut on this alone, and on no thread.
     fn moved(&self) -> Notified<'_>;
 }
 

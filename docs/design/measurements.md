@@ -1498,6 +1498,16 @@ many entries runs the same instructions at any width, for more CPU the wider
 (`runs/p50.14-causes-20261225/`). Two builds are told apart on few CPUs as well
 as on all before a rise is called the change's.
 
+**Two builds' peaks a few MiB apart may be the binary's own mapped pages**: a
+binary just written holds more of its file resident than one read back from disk,
+until its pages are dropped from the page cache
+(`runs/cid/51.10.4-cap/maps.py`, which reads the file's pages and the anonymous
+ones apart).
+
+**Where a pallet is one parcel, the bytes a parse reads count its decodes**: a
+compressed file read more than once over is parcels decoded again, seen with no
+instrumented build.
+
 **What this does not license.** An instrument reading taken outside a
 registered figure's sitting — an ad-hoc probe, a `runs/` artifact — is not a
 figure and no document may quote one as a measurement: it has no reps, no
@@ -5592,9 +5602,10 @@ reading (`measurement.figures.first_parse.run_first_parse`), and each is met:
 - **More workers never cost a first parse**: no file is slower at any count than
   at one, nor at 24 workers than at 4.
 - **An archive costs no more to parse than its twin at four workers**: gzip's and
-  zstd's are both level there, so P51's trigger for a zlib entry's inflate ahead
-  is not tripped ([`roadmap-P51-first-parse.md`](roadmap-P51-first-parse.md),
-  "What is checked").
+  zstd's are both level there, so a zlib entry's inflate ahead, which a gzip
+  archive slower there would have called for, stays filed
+  ([`roadmap-P53-archive-reach-inbox.md`](roadmap-P53-archive-reach-inbox.md), "A
+  custom entry's zlib stream inflated ahead wants de-framed bytes fed to its tasks").
 - **A stream whose decode is no floor is shared**: the gzip and the lz4 dump are
   both faster at four workers than at one.
 
@@ -5611,7 +5622,8 @@ from 4 up. The twin's tasks inflate ahead, and it is held by its four workers:
 10.5 s of CPU in 3.03 s of wall is about three and a half of them busy. So the
 twin goes on falling at 12 and 24, where the archive does not, and those two
 **slower** cells are that one inflate's, which the maintainer accepted ahead of
-the reading (the same section of the spec). A change that made the gzip dump
+the reading ([`roadmap-P58-cost-of-shape-inbox.md`](roadmap-P58-cost-of-shape-inbox.md),
+"A gzip archive of one large table falls behind its twin past four workers"). A change that made the gzip dump
 alone cheaper would part the two at four as well.
 
 **From 12 workers to 24 the gzip dump gains 14% of its wall for 37% more CPU**,

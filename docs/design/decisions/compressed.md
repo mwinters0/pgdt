@@ -402,10 +402,12 @@ held waiting each; the leader's text decoded again, its pallet with it. Code: `p
 The frontier keeps one thread of the count, and the rest are its tasks' and the fold's pieces' (`Division`, the dump
 owner's). A piece takes one as it is cut, those whose own rows are read by then holding none; a task takes a free one
 until it is done; a piece refused is given the next. Why: the best split moves with the count and the rows' cost. What
-they hold is billed apart (D344), so the division is of threads alone. Rejected: a fixed split; the readers seated taken
-off, which leaves the tasks none; a thread given back between cuts, level in every reading; a method on the source, a
-tar's member being read through another (D327). Code: `holdings/division.rs`, `run_region`, `Ahead::top_up`. Evidence:
-`a_gzip_file_s_tasks_and_readers_divide_the_count`, `runs/51.9-gzip-fold/`, `runs/51.9.2-gzip-entry/`.
+they hold is billed apart (D344), so the division is of threads alone. Rejected: a fixed split; a task scanning the
+text it inflated, which crosses no thread, and read slower at every count for more CPU and memory; the readers seated
+taken off, which leaves the tasks none; a thread given back between cuts, level in every reading; a method on the source,
+a tar's member being read through another (D327). Code: `holdings/division.rs`, `run_region`, `Ahead::top_up`. Evidence:
+`a_gzip_file_s_tasks_and_readers_divide_the_count`, `runs/51.9-gzip-fold/`, `runs/51.9.2-gzip-entry/`,
+`runs/p51-proto/`.
 
 ### D347 A gzip task's text is copied into its parcel, a parcel being one slot whoever fills it
 The frontier copies what tasks decoded into the slot of the parcel it files. Why: a slot's

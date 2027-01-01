@@ -94,7 +94,7 @@ is level, and of a zstd dump unread, both builds ranging from 12 to 46 s.
 reader's narrowing to a plain dump (`KD220`, "D84"). An `introspect` build's `slots_parcel_*`, both arms, says whether
 the narrowed scans' parcels are decoded again. The cause found and removed, the condition goes.
 
-**Origin.** `M428`'s review, 2026-12-27. *Contingent on* a lone reader keeping its span whole over a gzip dump
+**Origin.** The review of a lone reader's narrowing, 2026-12-27. *Contingent on* a lone reader keeping its span whole over a gzip dump
 (`BlockSources::batch_span`); the arm that narrows it is that method answering `true` for every source.
 
 ---
@@ -191,3 +191,16 @@ by the maintainer (`runs/cid/51.13-sitting/READING.md`). What is attributed was 
 drain kept beside the fold for one case, and fewer readers than a stated count. The blocks' group is the one P56's entry leaves open.
 
 **Origin.** 51.14, 2027-01-01. *Contingent on* P53's sitting, which reads every one of these cells again.
+
+---
+
+## A gzip dump of blocks a few pallets long gains nothing past four jobs
+
+**Fact.** Over 20 blocks of some 137 MiB, a gzip dump's gathering first parse takes as long at 24 jobs as at 4, where one
+block of 1.5 GiB takes half the time (`runs/51.9-gzip-fold/README.txt`). What a block costs to enter, one piece wide and
+widened by one a fold ("D341"), would account for it, and nothing traced it.
+
+**Why P58 cares.** It is a cost of the shape, on a dump of many middling tables, where `first-parse-readers` reads one
+large block a file.
+
+**Origin.** The fold over a gzip dump, 2026-12-29. *Contingent on* "D341".

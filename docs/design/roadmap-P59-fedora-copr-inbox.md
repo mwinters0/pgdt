@@ -41,7 +41,7 @@ one installed version by another; the C libraries the crates compile in, declare
 **Why P59 cares.** What is left of the phase is the COPR itself: its builders' memory, arm64, who makes the source RPM
 there, and what is promised of the binary.
 
-**Origin.** `M463`, the maintainer's request for a spec file anyone can build from, 2026-12-27.
+**Origin.** The maintainer's request for a spec file anyone can build from, 2026-12-27.
 
 ---
 

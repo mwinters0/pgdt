@@ -256,6 +256,10 @@ impl Retention {
     /// fold ([`Retention::finely`]), each is what a pallet's only one is, and the one
     /// the fold stands in is kept until it goes past, an `INSERT` run's piece
     /// viewing none between two of its reads.
+    ///
+    /// *Rejected:* a fold telling that a place is its block's end, each claim made
+    /// before it forgotten there. It is what is true of a claim, and saved no decode
+    /// over this order on any file, for more asked of every source.
     fn first_dropped(&self) -> usize {
         let order = |(at, held): &(usize, &Held<Arc<DecodedParcel>>)| {
             let Held { key: ParcelKey { stream, parcel }, what, taken, unread } = held;

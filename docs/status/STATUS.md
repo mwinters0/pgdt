@@ -87,9 +87,7 @@ commits the same way, as the account their pairs must sum to.
 
 ## Not started
 
-- **No phase is current**: P51 is complete
-  ([`roadmap-P51-first-parse-notes.md`](roadmap-P51-first-parse-notes.md)).
-  P52 is next, to be grilled; P57, specified, follows P53, its checklist written
+- **No phase is current.** P52 is next, to be grilled; P57, specified, follows P53, its checklist written
   here when it is taken up.
 - **arm64's archive built, attested and drafted by CI** — the maintainer's answer, a runner shown to hold the build
   ("D109"); to be grilled before it is a row or a slice, on what [2026-12-26](history/2026-12-26.md), "Who builds

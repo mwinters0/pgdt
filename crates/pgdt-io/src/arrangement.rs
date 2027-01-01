@@ -508,7 +508,8 @@ impl Arrangement {
     /// the count asked for, before an allowance lowered it, spends of the cost it
     /// was stated beside. It is what a pass short of a stated count names as the bytes
     /// that seat it, over every table it reads, and it names none where a table's
-    /// readers need more (`docs/design/decisions.md`, "D64"). `None` where the budget
+    /// readers need more (`docs/design/decisions.md`, "D64"). It is not cut to the
+    /// pieces a file has, which would be the bytes of a count nobody stated. `None` where the budget
     /// was carved of no request, so any number may be stated.
     pub fn most_budget(&self) -> Option<u64> {
         self.most_budget
