@@ -177,7 +177,8 @@ first pass billed what it holds, once, and its readers their parcels ("D344").
 a count" is to be read against the ceiling, and "First passes abreast share one chunk pool and split the tasks ahead
 evenly" (above) against the tasks' division.
 
-**Origin.** P51's grilling, 2026-12-27. *Contingent on* P51 landing as specified.
+**Origin.** P51's grilling, 2026-12-27, and built so ([notes](../status/roadmap-P51-first-parse-notes.md)). *Contingent
+on* `run_region` staying the one fold.
 
 ---
 

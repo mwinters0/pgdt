@@ -124,7 +124,7 @@ run, so the caches are right, but only a build of format 139 reads them; `runs/5
 **Why P58 cares.** Its search by profile reads both archives. With a later build each is parsed again first, at about
 2 h 45 min.
 
-**Origin.** 51.6, 2026-12-28 ([notes](../status/roadmap-P51.6-run-fold-notes.md)). *Contingent on* neither having been
+**Origin.** 51.6, 2026-12-28. *Contingent on* neither having been
 parsed again since.
 
 ---

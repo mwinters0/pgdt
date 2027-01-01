@@ -1,7 +1,7 @@
 # P51 — A first parse shared among readers
 
-**Specified and sliced**, grilled with the maintainer 2026-12-27. Its checklist is
-[`../status/STATUS.md`](../status/STATUS.md)'s "P51 progress".
+**Specified**, grilled with the maintainer 2026-12-27, and complete; its notes are
+[`../status/roadmap-P51-first-parse-notes.md`](../status/roadmap-P51-first-parse-notes.md).
 
 ## What it does, and why
 

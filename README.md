@@ -170,7 +170,7 @@ formats until we reach v1.0.**
         - [x] custom, as a local file (see:
         [archives](docs/manual/dump-inspection.md#archives---formatcustom-directory-and-tar))
             - [x] Repeat queries that skip to their rows and read them in parallel
-            - [ ] Parallel first reads
+            - [x] Parallel first reads
     - `psql` COPY formats
         - [ ] CSV
         - [ ] text

@@ -50,7 +50,8 @@ query down the layers, plain, compressed and archive; a glossary with the field'
 opening with what the item does; and a picture of what wraps what, the byte sources and the memory objects, which of
 those blocks and which only counts. The one given [`concepts.md`](concepts.md) wanted a row a concept with a plain
 sentence, and the scripts' concepts elsewhere. Each stopped at memory: no `MemoryReservation`, an account of our own.
-Three more at P50's wrap asked for the same, and all three for `replay` to be called a scan.
+Three more at P50's wrap asked for the same, and all three for `replay` to be called a scan. Three at P51's asked for it
+again, two for the rename and two for `stream/replay.rs` split, and all three met two types called `Draw`.
 
 **Why P53 cares.** Its last slice before its sitting writes that page and replaces the forecast with it; holds the reviewers' path, the
 provider down to the line the byte sources are read through, to the comment rule

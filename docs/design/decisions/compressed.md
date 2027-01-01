@@ -455,7 +455,7 @@ its first checkpoint is the stream's header. No CRC-32 gives an Adler-32, so eac
 decode combines them to compare the trailer (D297); a pallet decode compares the CRC-32. Bytes after the stream are
 refused. The BGZF walk and the parallel pass read gzip's framing alone. Rejected: recognising the framing by its first
 bytes, which the caller is told; the inflater's own zlib mode, whose check is its state and cannot be seeded at a
-resume; the Adler-32 in place of the CRC-32, the weaker check of a parcel. Reopens: P51, an entry inflated ahead. Code:
+resume; the Adler-32 in place of the CRC-32, the weaker check of a parcel. Reopens: an entry inflated ahead. Code:
 `pgdt_gzip_seek::Framing`, `Check`. Evidence: `a_resumed_pass_compares_the_whole_stream_s_adler`,
 `a_stream_is_indexed_as_a_member_of_the_same_data_is`.
 

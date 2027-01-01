@@ -16,7 +16,7 @@ reused, including a struck phase's.
 | Phase | State | Where it is |
 |---|---|---|
 | P1–P20, P25, P27–P31, P33, P35, P36, P38, P41, P42, P43, P47, P48, P50, P54, P55, P56 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
-| P51 — a first parse shared among readers | Current | [roadmap-P51-first-parse.md](roadmap-P51-first-parse.md); its checklist is [`STATUS.md`](../status/STATUS.md)'s |
+| P51 — a first parse shared among readers | Complete | [spec](roadmap-P51-first-parse.md), [notes](../status/roadmap-P51-first-parse-notes.md) |
 | P52 — an archive's entries read beside one another | Sketched; not grilled | this file, below; [inbox](roadmap-P52-entries-abreast-inbox.md) |
 | P53 — an archive read wherever a dump is | Sketched; not grilled | this file, below; [inbox](roadmap-P53-archive-reach-inbox.md) |
 | P57 — readings compared across sittings, so a few figures can be sat routinely | Specified; grilled again when taken up | [roadmap-P57-routine-sittings.md](roadmap-P57-routine-sittings.md), "Open" — after P53 |
@@ -806,8 +806,8 @@ P53's last slice before its sitting holds the reviewers' path to it, the provide
 
 ## P51 — A first parse shared among readers
 
-Specified in [`roadmap-P51-first-parse.md`](roadmap-P51-first-parse.md) and sliced, its checklist
-[`../status/STATUS.md`](../status/STATUS.md)'s.
+Specified in [`roadmap-P51-first-parse.md`](roadmap-P51-first-parse.md), and complete, its notes
+[`../status/roadmap-P51-first-parse-notes.md`](../status/roadmap-P51-first-parse-notes.md).
 
 **The first read of one compressed stream, an archive's entry or a plain dump through gzip, zstd or lz4, is scanned by
 several readers** while one decode goes forward, its text handed to them and folded in file order by the scheduler an

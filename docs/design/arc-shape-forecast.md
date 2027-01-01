@@ -58,9 +58,9 @@ message and for nothing else, and no cut names either.
 ## What a cold reader said
 
 Three readers, each told it was a query engine engineer reading the tree cold, traced one query from its SQL to the
-`pread` and placed three features, over the tree at `75e93269`, and three more over P50's at its wrap. Their briefs and
-reports are `runs/blind-read-20261224/` and `runs/blind-read-20261226/`, on the machine that sat them. **The two agree
-but where a line says otherwise.**
+`pread` and placed three features, over the tree at `75e93269`, and three more over P50's at its wrap and P51's at its
+own. Their briefs and reports are `runs/blind-read-20261224/`, `runs/blind-read-20261226/` and
+`runs/cid/blind-read-20270101/`, on the machine that sat them. **The three agree but where a line says otherwise.**
 
 - **The structure holds.** Each found the whole path, an archive's fork with it, and placed all three features where
   [`concepts.md`](concepts.md) would, two of them without the map.
@@ -76,6 +76,9 @@ but where a line says otherwise.**
   `EntryRead`s for one, there being one. All three want `replay` called a scan, where one did. New to it are
   `source/compressed/entry.rs` beside `source/entry/compressed.rs`, which one could not tell apart, and what
   `CompressedEntry`, `CompressedFileSource` and a first pass each own of an entry's first read, which another could not.
+- **At P51's wrap**: the same four things are asked for. Two would split `stream/replay.rs`, or the loop that scans in
+  it, and the third names its length. New among the names are two types called `Draw`, the provider's and `pgdt_io`'s,
+  which all three met, and `Hold`, `ParcelHold`, `Holdings` and `Holder`, which one could not tell apart.
 - **Memory is where each stopped**: no `MemoryReservation`, an account of our own beside the pool's limit.
 - **The map helped and did not read**: the one reader given it placed faster, could not parse its longest lines, and
   wanted a row a concept with a plain sentence.
