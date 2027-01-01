@@ -259,7 +259,7 @@ def heaptrack_recipe(cfg: config.Config) -> str:
     out = cfg.out_dir
     printer = f"{HEAPTRACK}_print"
 
-    lines: list[str] = []
+    lines: list[str] = [cfg.mkdir_line(), ""]
     step = 0
 
     def head(*text: str) -> None:

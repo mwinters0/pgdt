@@ -194,8 +194,10 @@ def cmd_count_cells(run_dirs: Sequence[str], cfg: Config, log: Callable[[str], N
     log(f"counting {len(keys)} cell(s) of {run_dirs[0]} on the tree's build and {cfg.baseline[:10]}'s"
         + (", both aligned" if cfg.aligned else ""))
     # A cell whose regime drops the page cache elevates before every rep.
-    drops = any(machine_state.regime_spec(spec.regime).drops_caches for _, spec in specs.values())
-    problems = cfg.location_problems() or [
+    regimes = [machine_state.regime_spec(spec.regime) for _, spec in specs.values()]
+    drops = any(regime.drops_caches for regime in regimes)
+    areas = {area: any(regime.area == area for regime in regimes) for area in ("nvme", "hdd")}
+    problems = cfg.location_problems(**areas) or cfg.make_directories(**areas) or [
         *preflight.counter_preflight(cfg, log),
         *(preflight.elevation_preflight(cfg, log, required=True) if drops else []),
     ]

@@ -193,7 +193,7 @@ def placement_recipe(cfg: config.Config, commit: str, control: ControlArms | Non
         raise ValueError("the cold leg reads the NVMe, and PGDT_MEASURE_NVME_DIR names none")
     cold = cfg.nvme_dir / inputs.input_file(COLD_INPUT)
 
-    lines: list[str] = []
+    lines: list[str] = [cfg.mkdir_line(nvme=True), ""]
     step = 0
 
     def head(*text: str) -> None:

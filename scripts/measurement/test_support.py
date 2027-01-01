@@ -42,7 +42,7 @@ from measurement.figures import register
 
 
 #: A module's stand-in locations, while it runs (`setUpModule`).
-_LOCATIONS: list[tuple[tempfile.TemporaryDirectory, object]] = []
+_LOCATIONS: list[tuple[tempfile.TemporaryDirectory, list]] = []
 
 
 def appending(path: Path, word: str, status: int = 0) -> str:
@@ -69,14 +69,21 @@ def setUpModule() -> None:
         else:
             path.touch()
         env[loc.var] = str(path)
-    patch = unittest.mock.patch.dict("os.environ", env)
-    patch.start()
-    _LOCATIONS.append((root, patch))
+    # The stand-ins are on a `/tmp` that may be this session's own, which a
+    # location is refused for: no mount is private while a module runs.
+    patches = [
+        unittest.mock.patch.dict("os.environ", env),
+        unittest.mock.patch.object(config, "mountinfo", return_value=""),
+    ]
+    for patch in patches:
+        patch.start()
+    _LOCATIONS.append((root, patches))
 
 
 def tearDownModule() -> None:
-    root, patch = _LOCATIONS.pop()
-    patch.stop()
+    root, patches = _LOCATIONS.pop()
+    for patch in patches:
+        patch.stop()
     root.cleanup()
     runtimes.tearDownModule()
 

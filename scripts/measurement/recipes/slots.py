@@ -104,7 +104,7 @@ def slot_recipe(cfg: config.Config, commit: str) -> str:
     cache = warm / "slots.pgdt"
     staged = list(dict.fromkeys(name for name, _, _ in SLOT_LEGS))
 
-    lines: list[str] = []
+    lines: list[str] = [cfg.mkdir_line(), ""]
     step = 0
 
     def head(*text: str) -> None:

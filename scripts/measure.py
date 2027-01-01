@@ -364,9 +364,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 + ". Take the whole doc (`--all`), which re-stamps it, or `--alone` for a "
                 "diagnostic sitting, whose tables come back marked NOT PUBLISHABLE."
             )
-    problems = sitting_location_problems(cfg, figures)
+    problems = sitting_location_problems(cfg, figures) or cfg.make_directories(**device_areas(figures))
     if problems:
-        parser.error("this sitting needs what this machine has not named: " + "; ".join(problems))
+        parser.error("this sitting needs what this machine does not give: " + "; ".join(problems))
     # The shipped binary, built in the first second, before the run directory
     # exists, and about provenance rather than existence. `print` rather than
     # the sitting's log, which `emit` has not opened yet — a build that fails
@@ -385,13 +385,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     return emit.emit(cfg, figures)
 
+
+def device_areas(figures) -> dict[str, bool]:
+    """Which device staging areas the selected figures read, as `Config`'s
+    location methods take them."""
+    return {"nvme": any(f.nvme_inputs for f in figures), "hdd": any(f.hdd_inputs for f in figures)}
+
+
 def sitting_location_problems(cfg: config.Config, figures) -> list[str]:
-    """What the selected figures need that this machine has not named: the
+    """What the selected figures need that this machine does not give: the
     cache and the build root always, the NVMe and HDD staging areas and the
     koji download where a figure reads them."""
-    problems = cfg.location_problems(
-        nvme=any(f.nvme_inputs for f in figures), hdd=any(f.hdd_inputs for f in figures)
-    )
+    problems = cfg.location_problems(**device_areas(figures))
     wanted = {n for f in figures for n in f.read_inputs}
     if "koji_xz" in wanted:
         problem = config.location_problem(config.KOJI_XZ, config.from_env(config.KOJI_XZ))

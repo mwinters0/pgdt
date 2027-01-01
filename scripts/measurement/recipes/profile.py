@@ -295,8 +295,8 @@ def release_diff_invocation(
 
 
 def generate_line(cfg: config.Config, name: str) -> str:
-    """A printed line generating input `name` into the cold cache where its
-    stamp is not `input_stamp`'s, and stamping it, as `Stager.ensure_generated`
+    """A printed line generating input `name` into the cold cache where it is
+    missing or its stamp is not `input_stamp`'s, and stamping it, as `Stager.ensure_generated`
     does: an input the cold cache may lack (`insert_held`, which one figure
     and the count pair read) is then on hand, and one
     whose generator moved is regenerated rather than profiled stale."""
@@ -305,8 +305,8 @@ def generate_line(cfg: config.Config, name: str) -> str:
     stamp = cfg.cache_dir / f"{name}.stamp"
     want = inputs.input_stamp(spec, cfg)
     return (
-        f'[ "$(cat {stamp} 2>/dev/null)" = {want} ] || '
-        f"{{ (cd {config.SCRIPTS} && {shlex.join(spec.argv(cfg, cold))}) && echo {want} > {stamp}; }}"
+        f'[ -f {cold} ] && [ "$(cat {stamp} 2>/dev/null)" = {want} ] || '
+        f"{{ rm -f {stamp}; (cd {config.SCRIPTS} && {shlex.join(spec.argv(cfg, cold))}) && echo {want} > {stamp}; }}"
     )
 
 
@@ -402,7 +402,7 @@ def profile_recipe(cfg: config.Config) -> str:
     account_dump = warm / f"{account_input}.sql"
     account_cache = warm / f"{account_input}.sql.pgdt"
 
-    lines: list[str] = []
+    lines: list[str] = [cfg.mkdir_line(), ""]
     step = 0
 
     def head(*text: str) -> None:

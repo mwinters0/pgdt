@@ -3,11 +3,13 @@ every figure's binary runs in.
 
 **What only a machine can name has no default** (`LOCATIONS`): the input cache, the NVMe and HDD
 staging areas, the build root and the koji sample are each a variable a machine sets, usually in
-`mise.local.toml`, listed in `CONTRIBUTING.md`, "Measurement locations". A sitting, a count pair
-or a printed recipe needing one that is unset, or names no such file or directory, is refused
-before anything runs or prints (`location_problems`): a recipe is printed with every path filled
-in, and one it cannot fill is no recipe. The apparatus's own settings -- the size, the memory
-limit, the arms -- keep the defaults that make them the recorded apparatus."""
+`mise.local.toml`, listed in `CONTRIBUTING.md`, "Measurement locations". A sitting, a count pair or
+a printed recipe needing one that is unset, or a koji file that is not there, is refused before
+anything runs or prints (`location_problems`): a recipe is printed with every path filled in, and
+one it cannot fill is no recipe. A directory that is not there is created, parents included, by the
+harness (`make_directories`) or by the recipe's first line (`mkdir_line`). The apparatus's own
+settings -- the size, the memory limit, the arms -- keep the defaults that make them the recorded
+apparatus."""
 
 from __future__ import annotations
 
@@ -107,11 +109,39 @@ def from_env(loc: Location) -> Path | None:
     return Path(value) if value else None
 
 
+def mountinfo() -> str:
+    """This process's mounts, one a line (`proc_pid_mountinfo(5)`)."""
+    try:
+        return Path("/proc/self/mountinfo").read_text()
+    except OSError:
+        return ""
+
+
+def privately_mounted(path: Path, mounts: str) -> bool:
+    """Whether `path` is on a `/tmp` or `/var/tmp` systemd made for this
+    process's unit alone (`PrivateTmp=`), by the root of the last mount in
+    `mounts` holding it. The container runtime, outside the unit, mounts the
+    machine's directory at that path, so what is staged here no run reads."""
+    path = path.resolve()
+    at, root = Path("/"), "/"
+    for line in mounts.splitlines():
+        source, point = line.split()[3:5]
+        if path.is_relative_to(point) and Path(point).is_relative_to(at):
+            at, root = Path(point), source
+    return "/systemd-private-" in root
+
+
 def location_problem(loc: Location, value: Path | None) -> str | None:
-    """Why `value` cannot stand for `loc`, or `None` when it can."""
+    """Why `value` cannot stand for `loc`, or `None` when it can: a directory
+    not there yet can, and is created (`Config.make_directories`)."""
     if value is None:
         return f"{loc.var} is unset; it names {loc.holds}. Set it ({LISTED_AT})"
-    is_kind = value.is_dir() if loc.kind == "directory" else value.is_file()
+    if privately_mounted(value, mountinfo()):
+        return (
+            f"{loc.var} is {str(value)!r}, private to this session's systemd unit (`PrivateTmp=`), "
+            "where a container sees the machine's instead: run from a session outside the unit"
+        )
+    is_kind = value.is_dir() or not value.exists() if loc.kind == "directory" else value.is_file()
     if not is_kind:
         return f"{loc.var} is {str(value)!r}, which is not a {loc.kind}; it names {loc.holds}"
     return None
@@ -235,15 +265,36 @@ class Config:
     # makes the tables -- see `unpublishable_reason`.
     alone: bool = False
 
-    def location_problems(self, nvme: bool = False, hdd: bool = False) -> list[str]:
-        """Why this config cannot take a sitting: the cache and the build root
+    def _directories(self, nvme: bool, hdd: bool) -> list[tuple[Location, Path | None]]:
+        """The directories a sitting writes to: the cache and the build root
         always, the NVMe and HDD staging areas when a figure reads from them."""
         wanted = [(CACHE, self.cache_dir), (ALLOC_BUILDS, self.alloc_build_root)]
         if nvme:
             wanted.append((NVME, self.nvme_dir))
         if hdd:
             wanted.append((HDD, self.hdd_dir))
-        return [p for loc, value in wanted if (p := location_problem(loc, value))]
+        return wanted
+
+    def location_problems(self, nvme: bool = False, hdd: bool = False) -> list[str]:
+        """Why this config cannot take a sitting reading those areas."""
+        return [p for loc, value in self._directories(nvme, hdd) if (p := location_problem(loc, value))]
+
+    def make_directories(self, nvme: bool = False, hdd: bool = False) -> list[str]:
+        """Create each of those directories, parents included, and why one
+        could not be; a dry run creates none. Called once `location_problems`
+        finds none, before anything is built or staged."""
+        problems: list[str] = []
+        for loc, value in self._directories(nvme, hdd) if not self.dry_run else ():
+            assert value is not None, loc.var
+            try:
+                value.mkdir(parents=True, exist_ok=True)
+            except OSError as exc:
+                problems.append(f"{loc.var} could not be created: {exc}")
+        return problems
+
+    def mkdir_line(self, nvme: bool = False) -> str:
+        """A printed recipe's first line, creating what it reads and builds in."""
+        return shlex.join(["mkdir", "-p", *(str(value) for _, value in self._directories(nvme, hdd=False))])
 
     @property
     def unpublishable_reason(self) -> str | None:

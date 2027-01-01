@@ -169,7 +169,7 @@ def callgrind_recipe(cfg: config.Config) -> str:
     dumps = {name: work / inputs.input_file(name) for name in names}
     cache = work / "x.pgdt"
 
-    lines: list[str] = []
+    lines: list[str] = [cfg.mkdir_line(), ""]
     step = 0
 
     def head(*text: str) -> None:

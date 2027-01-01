@@ -200,6 +200,9 @@ class Stager:
         if spec.derives_from:
             self.ensure_generated(spec.derives_from)
         self.log(f"  generating {name} -> {out}")
+        # A stamp left without its file would vouch for a partial one, were
+        # this generation cut short.
+        stamp.unlink(missing_ok=True)
         host.run(spec.argv(self.cfg, out), cwd=config.SCRIPTS)
         stamp.write_text(want + "\n")
         # A regenerated input invalidates whatever was profiled or staged off
@@ -236,12 +239,14 @@ class Stager:
         `ensure_generated` exists to prevent, one device along. Kept because
         this is disk rather than RAM: eviction buys nothing here, and a cold
         figure that had to re-copy 3 GiB before every sitting would pay for
-        nothing."""
+        nothing. **Held to the cache's size as well**: a reclaimed copy leaves
+        its stamp, which would vouch for the next one cut short."""
         src = self.ensure_generated(name)
         dst = root / inputs.input_file(name)
         stamp = root / f"{name}.stamp"
         want = inputs.input_stamp(inputs.INPUTS[name], self.cfg)
-        if dst.exists() and stamp.exists() and stamp.read_text().strip() == want:
+        whole = dst.exists() and dst.stat().st_size == file_size(self.cfg, src, name)
+        if whole and stamp.exists() and stamp.read_text().strip() == want:
             return dst
         if self.cfg.dry_run:
             self.log(f"  [dry-run] would stage {name} -> {dst}")
@@ -393,6 +398,15 @@ class Stager:
             probe.unlink(missing_ok=True)
         return None
 
+    def _free(self, directory: Path) -> int:
+        """The bytes free where `directory` is, created if it is not there; a
+        dry run creates nothing and asks its nearest parent that is."""
+        if self.cfg.dry_run:
+            directory = next(d for d in (directory, *directory.parents) if d.exists())
+        else:
+            directory.mkdir(parents=True, exist_ok=True)
+        return shutil.disk_usage(directory).free
+
     def preflight(self, figures: Sequence[Figure]) -> list[str]:
         """Everything knowable before the first run: does each warm set fit
         the budget, can the staging area actually hold the budget, do the
@@ -430,8 +444,7 @@ class Stager:
             if not (self.cfg.cache_dir / inputs.input_file(n)).exists()
         )
         try:
-            self.cfg.cache_dir.mkdir(parents=True, exist_ok=True)
-            cache_free = shutil.disk_usage(self.cfg.cache_dir).free
+            cache_free = self._free(self.cfg.cache_dir)
         except OSError as exc:
             problems.append(f"{self.cfg.cache_dir} is not usable as an input cache: {exc}")
             return problems
@@ -464,13 +477,12 @@ class Stager:
         Its own check rather than a branch of the one above, because a copy
         area is neither of the other two: it is not a budget to evict against
         like tmpfs, and it is not where the generators write. What it can fail
-        on is a path that is not there and a device that is full, and both are
+        on is a path that cannot be created and a device that is full, and both are
         knowable in the first second."""
         if not wanted:
             return []
         try:
-            root.mkdir(parents=True, exist_ok=True)
-            free = shutil.disk_usage(root).free
+            free = self._free(root)
         except OSError as exc:
             return [f"{root} is not usable as a {what} staging area: {exc}"]
         want = sum(

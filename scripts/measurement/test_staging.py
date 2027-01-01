@@ -300,6 +300,35 @@ class Staging(unittest.TestCase):
                 self.assertIsNone(stager.reserve(stager.budget()))
             alloc.assert_not_called()
 
+    def test_a_dry_run_s_preflight_creates_no_staging_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stager = staging.Stager(self._cfg(Path(tmp), dry_run=True), lambda _m: None)
+            figures = [register.FIGURES_BY_ID["scan-throughput-nvme"]]
+            stager.plan(figures)
+            stager.preflight(figures)
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
+    def test_an_input_reclaimed_without_its_stamp_is_generated_again(self):
+        # Cut short, the generation leaves no stamp to vouch for what it wrote.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = self._cfg(root)
+            stager = staging.Stager(cfg, lambda _m: None)
+            (root / "ssd").mkdir()
+            out, stamp = root / "ssd" / "control.sql", root / "ssd" / "control.stamp"
+            stamp.write_text(inputs.input_stamp(inputs.INPUTS["control"], cfg) + "\n")
+
+            def cut_short(*_args, **_kw):
+                out.write_bytes(b"part")
+                raise KeyboardInterrupt
+
+            with unittest.mock.patch.object(staging.host, "run", side_effect=cut_short):
+                with self.assertRaises(KeyboardInterrupt):
+                    stager.ensure_generated("control")
+            whole = lambda *_args, **_kw: out.write_bytes(b"whole")  # noqa: E731
+            with unittest.mock.patch.object(staging.host, "run", side_effect=whole):
+                self.assertEqual(stager.ensure_generated("control").read_bytes(), b"whole")
+
     def test_a_failed_copy_leaves_nothing_staged(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

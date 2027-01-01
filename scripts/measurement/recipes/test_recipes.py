@@ -40,6 +40,20 @@ class ReadingsContained(unittest.TestCase):
             with self.subTest(recipe=name):
                 self.assertEqual(test_support.recipe_uncontained(recipe), [])
 
+    def test_a_recipe_creates_the_directories_it_stages_to_first(self):
+        cfg = config.Config()
+        first = f"mkdir -p {cfg.cache_dir} {cfg.alloc_build_root}"
+        for name, recipe in (
+            ("profile", profile.profile_recipe(cfg)),
+            ("heaptrack", heaptrack.heaptrack_recipe(cfg)),
+            ("callgrind", callgrind.callgrind_recipe(cfg)),
+            ("slots", slots.slot_recipe(cfg, "0" * 40)),
+        ):
+            with self.subTest(recipe=name):
+                self.assertEqual(recipe.splitlines()[0], first)
+        recipe = placement.placement_recipe(cfg, "0" * 40, placement.ControlArms((("one", frozenset({0})),)))
+        self.assertEqual(recipe.splitlines()[0], f"{first} {cfg.nvme_dir}")
+
     def test_a_recipe_elevating_by_the_installed_helper_is_let_through(self):
         # As a machine whose sudo asks for a password sets it, whatever this one does.
         cfg = config.Config(sudo="sudo -n", elevate=machine_setup.ELEVATE_INSTALLED)

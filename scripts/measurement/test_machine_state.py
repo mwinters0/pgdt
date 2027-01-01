@@ -98,12 +98,19 @@ class ColdNvme(unittest.TestCase):
             root = Path(tmp)
             cfg = config.Config(cache_dir=root / "ssd", nvme_dir=root / "nvme")
             stamp = inputs.input_stamp(inputs.INPUTS["control"], cfg)
-            for name, body in (("ssd", b"new bytes"), ("nvme", b"already here")):
+            for name, body in (("ssd", b"new bytes"), ("nvme", b"here now!")):
                 (root / name).mkdir()
                 (root / name / "control.sql").write_bytes(body)
                 (root / name / "control.stamp").write_text(stamp + "\n")
             stager = staging.Stager(cfg, lambda _m: None)
-            self.assertEqual(stager.nvme_path("control").read_bytes(), b"already here")
+            self.assertEqual(stager.nvme_path("control").read_bytes(), b"here now!")
+            # Reclaimed in part, either file of the pair, or cut short under a
+            # stamp left behind: each is copied again.
+            copy, stamped = root / "nvme" / "control.sql", root / "nvme" / "control.stamp"
+            for lose in (copy.unlink, stamped.unlink, lambda: copy.write_bytes(b"new")):
+                lose()
+                self.assertEqual(stager.nvme_path("control").read_bytes(), b"new bytes")
+                self.assertEqual(stamped.read_text().strip(), stamp)
 
     def test_every_regime_is_gated_for_contention(self):
         # A regime with no limits gates nothing, so a new one nobody added a

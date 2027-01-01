@@ -79,9 +79,49 @@ class Locations(unittest.TestCase):
     def test_unset_and_the_wrong_kind_are_each_named(self):
         with TemporaryDirectory() as tmp:
             self.assertIn("is unset", config.location_problem(config.CACHE, None))
-            self.assertIn("not a directory", config.location_problem(config.CACHE, Path(tmp) / "gone"))
+            (Path(tmp) / "file").touch()
+            self.assertIn("not a directory", config.location_problem(config.CACHE, Path(tmp) / "file"))
+            self.assertIsNone(config.location_problem(config.CACHE, Path(tmp) / "gone"))
             self.assertIn("not a file", config.location_problem(config.KOJI_DUMP, Path(tmp)))
             self.assertIsNone(config.location_problem(config.CACHE, Path(tmp)))
+
+    def test_a_missing_directory_is_created_with_its_parents_but_by_no_dry_run(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dirs = {
+                name: root / name / "deep"
+                for name in ("cache_dir", "nvme_dir", "hdd_dir", "alloc_build_root")
+            }
+            self.assertEqual(config.Config(dry_run=True, **dirs).make_directories(nvme=True, hdd=True), [])
+            self.assertEqual(list(root.iterdir()), [])
+            cfg = config.Config(**dirs)
+            self.assertEqual(cfg.location_problems(nvme=True, hdd=True), [])
+            self.assertEqual(cfg.make_directories(nvme=True), [])
+            self.assertTrue(all(dirs[n].is_dir() for n in ("cache_dir", "nvme_dir", "alloc_build_root")))
+            self.assertFalse(dirs["hdd_dir"].exists())
+            (root / "file").touch()
+            cfg = config.Config(**{**dirs, "nvme_dir": root / "file" / "deep"})
+            (problem,) = cfg.make_directories(nvme=True)
+            self.assertIn(config.NVME.var, problem)
+
+    def test_a_directory_private_to_the_session_s_unit_is_refused(self):
+        private = "/var/tmp/systemd-private-0a-sshd.service-x/tmp"
+        mounts = (
+            "1 0 0:35 / / rw shared:25 - btrfs /dev/a rw\n"
+            "2 1 0:39 / /tmp rw shared:43 - tmpfs tmpfs rw\n"
+            f"3 1 0:35 {private} /var/tmp rw,relatime shared:44 - btrfs /dev/a rw\n"
+            "4 2 0:39 /systemd-private-0a-sshd.service-y/tmp /tmp rw shared:45 - tmpfs tmpfs rw\n"
+            "5 3 0:40 / /var/tmp/disk rw shared:46 - ext4 /dev/b rw\n"
+        )
+        for path, is_private in (
+            ("/var/tmp/pgdt/measure", True), ("/tmp/x", True), ("/var/tmp/disk/x", False),
+            ("/var/tmpfile", False), ("/srv/x", False),
+        ):
+            with self.subTest(path=path):
+                self.assertIs(config.privately_mounted(Path(path), mounts), is_private)
+        with unittest.mock.patch.object(config, "mountinfo", return_value=mounts):
+            problem = config.location_problem(config.NVME, Path("/var/tmp/pgdt/measure"))
+        self.assertIn("outside the unit", problem)
 
     def test_a_sitting_needs_the_cache_and_the_build_root_and_a_device_area_only_when_read(self):
         with unittest.mock.patch.dict(os.environ, self.UNSET):

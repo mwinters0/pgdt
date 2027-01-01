@@ -176,3 +176,6 @@ graph, the apparatus rules — all of that is
 [`docs/design/measurements.md`](../../../docs/design/measurements.md) and
 `scripts/measure.py --list`. Read those for the mechanics; read this before
 believing what the mechanics produced.
+
+systemd deletes files under `/var/tmp` untouched for 30 days, so expect staged
+inputs there to vanish, and `mkdir -p` a staging directory before writing to it.

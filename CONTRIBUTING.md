@@ -270,9 +270,10 @@ can name, and records no default for any of them. Set them in
 | `PGDT_KOJI_DUMP` | the koji sample: a plain-format `pg_dump` of Fedora's Koji database | `--koji-recipe` |
 | `PGDT_KOJI_XZ` | the koji sample's `.xz` download, one block a stream | a sitting taking the figure that reads `koji_xz` |
 
-Each directory must exist. A sitting, a count pair or a recipe needing one that
-is unset, or that names no such directory or file, is refused before anything
-runs or prints; `--list`, `--stale`, `--check` and `--render` need none. The
-koji sample here is whatever dump you hold: the project's own readings were
-taken on one dump held unchanged, and a newer one differs in size, version
-and content.
+A directory that does not exist is created, parents included. A sitting, a
+count pair or a recipe is refused before anything runs or prints where one it
+needs is unset, is a koji file that is not there, or is on a `/tmp` or `/var/tmp`
+private to the session, which no container sees; `--list`, `--stale`, `--check`
+and `--render` need none. The koji sample here is whatever dump you hold: the
+project's own readings were taken on one dump held unchanged, and a newer one
+differs in size, version and content.

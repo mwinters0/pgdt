@@ -86,7 +86,7 @@ class ProfileRecipe(unittest.TestCase):
         for line in recipe.splitlines():
             if str(cfg.cache_dir) in line:
                 with self.subTest(line=line):
-                    self.assertTrue(line.startswith("cp ") or line in generated, line)
+                    self.assertTrue(line.startswith(("cp ", "mkdir ")) or line in generated, line)
 
     def test_a_run_s_input_is_generated_as_the_harness_generates_it(self):
         cfg = config.Config()
@@ -97,6 +97,8 @@ class ProfileRecipe(unittest.TestCase):
                 cold = cfg.cache_dir / inputs.input_file(name)
                 self.assertIn(shlex.join(spec.argv(cfg, cold)), line)
                 self.assertIn(f"cd {config.SCRIPTS} ", line)
+                # A stamp whose input was reclaimed vouches for nothing.
+                self.assertTrue(line.startswith(f"[ -f {cold} ] && "), line)
                 want = inputs.input_stamp(spec, cfg)
                 self.assertEqual(line.count(want), 2)
                 self.assertIn(f"> {cfg.cache_dir / f'{name}.stamp'}", line)
