@@ -120,8 +120,8 @@ pub(super) struct Reader {
     /// a refusal is.
     ignored: Option<IgnoredRefusals>,
     /// The rows this observer has been handed, and, in a block, those of
-    /// every piece it has absorbed, **counted past a decline**, though not past a
-    /// refusal: a piece made before a decline can still refuse, and its
+    /// every piece it has absorbed, **counted past a decline**, a `COPY` piece's
+    /// though not once it or the block has refused: a piece made before a decline can still refuse, and its
     /// line is numbered past every row before it ([`FieldRefusal::line`]).
     rows: u64,
     /// The columns whose first gone past the row begun made, which an
@@ -272,9 +272,8 @@ impl Reader {
     }
 
     /// The next `bytes` of field `column`, `ends` where they are its last.
-    /// `gather` is handed in, spilled on the fast path: the reader holding it
-    /// instead is a saving resting on codegen (`docs/design/decisions.md`,
-    /// "D108").
+    /// `gather` is handed in and not held by the reader, which would be a saving
+    /// resting on codegen (`docs/design/decisions.md`, "D108").
     pub(super) fn fold(
         &mut self,
         column: usize,

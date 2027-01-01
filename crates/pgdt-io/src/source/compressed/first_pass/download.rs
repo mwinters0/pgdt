@@ -18,8 +18,10 @@
 //! is never refused. Speculations are handed out no further than the room
 //! goes ([`Download::last_reach`]), so short of the hand-over a task is
 //! refused only where the frontier has passed its piece, where its reach's
-//! speculation runs past the piece after it, or after the room has narrowed: by a `complete_reads` (`KD138`), or a read made under a lower
-//! parallelism than the task was handed out under.
+//! speculation runs past the piece after it, or after the room has narrowed:
+//! by a `complete_reads` (`KD138`), by a read made under a lower parallelism than the
+//! task was handed out under, as the pass comes to decode ahead of its readers, one of
+//! them no task then, or as another pass begins over the same owner.
 
 use std::collections::BTreeMap;
 use std::num::NonZeroU64;

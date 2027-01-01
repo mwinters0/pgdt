@@ -8,9 +8,11 @@
 //! where rows are neither gathered nor checked, as in a metadata-level parse or
 //! a query's mapping, a thread of its own would only hand text over.
 //!
-//! **Whoever decodes holds the pass's lock for one parcel, or for one read
-//! decoding for itself**, so the decode's state goes from thread to thread between
-//! two of those and never within one ("D126"). A read decoding for itself may
+//! **Over a pulled stream whoever decodes holds the pass's lock for one parcel, or
+//! for one read decoding for itself**, so the decode's state goes from thread to
+//! thread between two of those and never within one ("D126"); over a fetched one
+//! the lock is held a step, from bytes to the next wait for some, and the pass's
+//! turn for the whole. A read decoding for itself may
 //! leave the frontier inside a parcel, and the next filed begins where it stands.
 
 use std::sync::Arc;

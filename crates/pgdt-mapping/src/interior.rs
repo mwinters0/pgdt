@@ -116,8 +116,8 @@ pub(crate) struct ArrangementReport {
     /// or its source keeps from it ([`Shortfall`], which says what is not said).
     pub shortfall: Option<Shortfall>,
     /// **The most readers a pass under a ceiling may read at**: the readers the
-    /// budget affords at its count, one fewer where a first pass's thread is one
-    /// of them, which no lap is read wider than
+    /// budget affords at its count, one fewer where the region is cut and a first
+    /// pass's thread is one of them, which no lap is read wider than
     /// (`docs/design/decisions.md`, "D201"). `None` where the pass's count is
     /// fixed, where neither a cut nor a shortfall arranged anything, and where the
     /// table has fewer readers for its own sake ([`Delivery::Own`]), a later one's
@@ -165,11 +165,15 @@ impl BoundBy {
 ///   ([`HeldBack::RowsPassed`]), which set no ceiling either;
 /// - **a block's end or its size**: [`scan_region`]'s floor, a region the source
 ///   advises one partition of where the file advises more, and a block or run ending in
-///   the chunk its caller holds. What else is short is said all the same, the count
-///   what was seated and not what then read it.
+///   the chunk its caller holds;
+/// - **what is first read once the run's own first pass has ended** ([`arrange`]), the
+///   budget having been carved for that pass.
 ///
-/// **Silence means the announced count was started, one of those refused the
-/// block, or two were asked for of a stream its first pass places, whose one
+/// What else is short is said all the same, the count what was seated and not what
+/// then read it.
+///
+/// **Silence means the announced count was started, one of those kept the table
+/// from it, or two were asked for of a stream its first pass places, whose one
 /// reader beside the pass is the serial loop**, never that every worker read at once
 /// or that the arrangement was a good one (`docs/design/decisions.md`, "D52", "D341").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

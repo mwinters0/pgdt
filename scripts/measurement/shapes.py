@@ -559,8 +559,8 @@ PARALLEL_SCAN_PREBUILT = "dfcli-query-typed-prebuilt"
 #: that grew with `--jobs` would make each row a different apparatus, and the
 #: table's ratios would be over two variables at once.
 #:
-#: **2 GiB, because it must admit the widest row's partitions on the coarsest
-#: input.** A parcel-decoding `CompressedFileSource` charges each reader its parcel, the
+#: **2 GiB, because it must admit the widest row's partitions over 24 MiB
+#: blocks.** A parcel-decoding `CompressedFileSource` charges each reader its parcel, the
 #: chunk buffer and the decoder's own retention
 #: (`pgdt_xz_seek::Reader::decode_footprint`, 9,471,776 B on this shape's 8 MiB
 #: dictionary), and the readers together the parcel pool's retention list,
@@ -706,7 +706,7 @@ GZPASS_MEMORY = f"{(GZPASS_BUDGET + PARALLEL_HEADROOM) // config.GIB}g"
 #: not because serial is preferred: every published shape outside the declared
 #: exemptions — the `JOBS_AXIS` families, the decode instrument's `decode-`
 #: shapes, the reserve's two stated families at `RESERVE_JOBS` and its flagless
-#: legs, the gzip figures' and `first-parse-readers`' families,
+#: legs, `archive-entries`' resident leg at `ARCHIVE_JOBS`, the gzip figures' and `first-parse-readers`' families,
 #: `zstd-resident`'s parcel and gathering families,
 #: `LONG_LINE_JOBS`'s and the unstated rows
 #: (`_UNSTATED_JOBS`) — states `--jobs 1`, so a re-take at this value reproduces that
@@ -1443,9 +1443,9 @@ RESERVE_FLAGLESS_INPUTS: tuple[tuple[str, str, int], ...] = (
 #: bytes it states.
 #:
 #: **The limit is the axis, because under discovery it is the only input.** A
-#: flagless run reads `limit − MEMORY_RESERVE`, less the allocator's
-#: `RETAINED_BOUND` on the shipped build (D165), fits the source's recommended
-#: count inside it and spends exactly what that many readers cost, so one
+#: flagless run reads `limit − MEMORY_RESERVE`, and the margin's ceiling less the
+#: allocator's `RETAINED_BOUND` on the shipped build (D165), fits the source's
+#: recommended count inside the lesser and spends exactly what that many readers cost, so one
 #: number decides both terms of the arrangement — which is why these legs carry
 #: a **per-spec** container limit where every other figure takes its own.
 #:

@@ -1227,7 +1227,7 @@ and a bare number is bytes. A number you type replaces what was discovered and i
 carved up in exactly the same way, so the two are one setting reached two ways:
 
 - **384 MiB comes off the top** for everything a buffer budget does not cover:
-  threads, the allocator's own retention, the program itself. What is left is
+  threads, the allocator's own arenas, the program itself. What is left is
   the most the read buffers may spend; what the worker count settled below
   spends of it is the **read-buffer budget**, and that is the number every
   message below and every `memory_bytes=` on stderr names.
@@ -1619,10 +1619,10 @@ $ pgdt parse --source koji.dump.xz
 2026-07-23T14:02:11.104297118Z  INFO no memory limit found: nothing is enforcing one on this process jobs_flag=(not stated) memory_flag=(not stated)
 2026-07-23T14:02:11.104382771Z  INFO seek table build started path=koji.dump.xz
 2026-07-23T14:05:26.881940552Z  INFO seek table build complete path=koji.dump.xz streams=31150 blocks=31150
-2026-07-23T14:05:26.881975330Z  INFO resolved the arrangement jobs=24 (recommended by the source) memory_bytes=1435282176 (no limit found: what this source asks for) statistics_bytes=25087383568 (half of what the machine reports available)
-2026-07-23T14:05:26.882015206Z  INFO preamble scan started bytes=784019857152 chunk_size=1048576 jobs=24 memory_bytes=1435282176
+2026-07-23T14:05:26.881975330Z  INFO resolved the arrangement jobs=24 (recommended by the source) memory_bytes=1436330752 (no limit found: what this source asks for) statistics_bytes=25086334992 (half of what the machine reports available)
+2026-07-23T14:05:26.882015206Z  INFO preamble scan started bytes=784019857152 chunk_size=1048576 jobs=24 memory_bytes=1436330752
 2026-07-23T14:05:26.891402337Z  INFO preamble scan complete bytes=1048576 reached_eof=false
-2026-07-23T14:05:26.891455118Z  INFO scan started bytes=784019857152 resumed_from=98304 chunk_size=1048576 jobs=24 memory_bytes=1435282176
+2026-07-23T14:05:26.891455118Z  INFO scan started bytes=784019857152 resumed_from=98304 chunk_size=1048576 jobs=24 memory_bytes=1436330752
 2026-07-23T14:18:15.850945113Z  INFO scan complete bytes=784019857152 reached_eof=true
 ```
 

@@ -304,8 +304,9 @@ impl Width {
     /// pass's count: at `ceiling` where the pass is fixed. Where that count is a
     /// ceiling, as `under` says: from what the pass carries for `shape`, the
     /// readers of `source` above each lap's width parked while it is read, or at
-    /// `ceiling`, those no piece is out for parked, with the owner of
-    /// what its dump's readers hold ([`ParkedReader`]).
+    /// `ceiling`, those no piece is out for parked ([`Under::Parcels`]) or none
+    /// ([`Under::Count`]); a park is the owner's of what its dump's readers hold
+    /// ([`ParkedReader`]).
     pub(crate) fn probe<'a>(
         &'a self,
         source: &'a OwnedSource,

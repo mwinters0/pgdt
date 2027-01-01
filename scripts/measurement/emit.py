@@ -45,7 +45,7 @@ def git_head() -> tuple[str, bool]:
     from it *in a way that could move a number*.
 
     An uncommitted doc or a new harness file cannot change a reading, and
-    calling the run unpublishable for one would make the check noise. What
+    stamping the run as dirty for one would make the stamp noise. What
     counts is an uncommitted change under some figure's declared paths --
     exactly the predicate `--stale` uses."""
     head = host.run(["git", "rev-parse", "--short", "HEAD"], cwd=config.REPO, capture=True).strip()

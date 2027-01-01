@@ -209,7 +209,8 @@ impl<C: PassCodec> FirstPass<C> {
     /// Deficiency register: `deficiency: KD138` — run with no tasks, so on a
     /// fetched gzip pass its lift sets the download's room to two pieces, whatever
     /// a read's lift last set, at every `complete_reads`, which a pass's or a
-    /// replay's finish calls, and a preamble-only read's, until the next read: a task handed out under the wider room is refused
+    /// replay's finish calls, and a preamble-only read's, until the next read or
+    /// parcel filed ahead: a task handed out under the wider room is refused
     /// the pieces past two and hands back nothing, the frontier decoding those
     /// bytes itself. **(c) unowned**; promoted by a reading of a fetched pass
     /// at a stated `--jobs` falling short of a local one's.

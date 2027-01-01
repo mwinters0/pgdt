@@ -39,13 +39,14 @@
 //! **The frontier waits only for a decode, never for a speculation**: standing
 //! where a decode handed out begins, it waits for that decode — which, begun
 //! from the same bytes, is the work decoding them on would be — and
-//! anywhere else it decodes on, a speculation landing behind it being dropped.
+//! anywhere else it decodes on, a speculation landing behind it being dropped,
+//! but where a cut one stopped at or past it, which is gone on from there.
 //! So the frontier never waits on what a speculation costs, though the tasks
 //! share the machine with it (`docs/design/decisions.md`, "D125"), and a
 //! speculation is handed out on a reach far enough ahead of the frontier to
 //! land before it gets there: as many reaches past the one after the frontier's
 //! as it crossed while the last speculation on a reach's own start ran, and the
-//! caller's lead past that where the file is so long
+//! caller's lead past that where the reach the caller stops at is as far
 //! ([`Parallel::set_lead`]) — and none from when one finds nothing until
 //! the frontier next crosses a block start or a member start, so over a member
 //! whose writer ends no block the frontier decodes it alone, as the serial
@@ -486,7 +487,8 @@ impl Parallel {
     /// Whether a task handed out is still of use: a decode resting on a window
     /// the pass has since dropped, or a speculation on a reach the frontier
     /// has passed — a continuation, past its start — need not be run to its
-    /// end, and its result is dropped. It is still handed back
+    /// end, and its result is dropped, but for where a cut one stopped at or past
+    /// the frontier, which a continuation begins at. It is still handed back
     /// ([`Parallel::done`]): a speculation dropped instead is counted by
     /// [`Parallel::guesses_pending`] for the rest of the pass, and one handed
     /// back unrun pauses speculation as one finding nothing does.

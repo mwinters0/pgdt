@@ -99,7 +99,7 @@ def cold_jobs(inp: str, family: str, regime: str) -> tuple[int, ...]:
 #:           and no more, so no entry.
 #:  plain:   a reader costs the `1 MiB` chunk it holds
 #:           (`LocalFileSource::default_worker_memory`,
-#:           `docs/design/decisions.md`, "D163"), solved against the stated
+#:           `docs/design/decisions.md`, "D8"), solved against the stated
 #:           `PARALLEL_BUDGET`'s cap and margin as the `.xz` count is, the
 #:           span rising into what that leaves ("D84"): every worker asked for
 #:           is seated, so no entry.
@@ -989,7 +989,7 @@ def run_parallel_scan_throughput(session: Session) -> str:
         "Every other column reads tmpfs.\n\n"
         f"**`PARALLEL_BUDGET` is {formatting._fmt_bytes(shapes.PARALLEL_BUDGET)} so that it clamps no "
         "cell but one that says so;** a plain reader is charged the chunk it holds "
-        '(`docs/design/decisions.md`, "D163"), which seats every count the axis reads. '
+        '(`docs/design/decisions.md`, "D8"), which seats every count the axis reads. '
         "A compressed reader is charged its parcel, the chunk buffer and the "
         "decoder's own retention, and the readers together the parcel pool's retention list "
         '(`docs/design/decisions.md`, "I/O, memory and parallelism"), so a smaller '

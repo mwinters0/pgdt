@@ -78,9 +78,9 @@ impl PassWindows {
     /// checkpoint. One before `base`, which the resumed index already held, is
     /// kept as it is, nothing written, and an empty window costs nothing.
     ///
-    /// **The append is made with no lock of this pass's held**, a keeper
-    /// holding its own over a save that reads these windows; one pass places
-    /// them, in order.
+    /// **The append is made with these windows' lock not held**, a keeper
+    /// holding its own over a save that reads them, and under the pass's, whose
+    /// decode places them, in order.
     ///
     /// # Errors
     ///

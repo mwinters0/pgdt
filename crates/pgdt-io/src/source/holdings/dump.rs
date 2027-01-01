@@ -124,9 +124,8 @@ impl OpenedDump {
         self.known.streams.index(None)
     }
 
-    /// The codec of the file a first pass is still building the index of, one
-    /// partition until a read reaches its end; `None` once one has, and where
-    /// nothing has to be built.
+    /// The codec of the file a first pass is still building the index of; `None`
+    /// once a read has reached its end, and where nothing has to be built.
     pub fn in_first_pass(&self) -> Option<&'static str> {
         self.compression_index().filter(|index| !index.is_complete()).map(|index| index.codec())
     }

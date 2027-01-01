@@ -74,7 +74,8 @@ impl Float for f64 {
 
 /// Split the decimal digits and exponent out of Rust's own shortest
 /// round-trip scientific formatting (`{:e}`), as many digits as PostgreSQL's
-/// own float formatter writes under `extra_float_digits = 3`. `exp` is the
+/// own float formatter writes under `extra_float_digits = 3`, but for the values
+/// `KD277` is of. `exp` is the
 /// power of ten such that `value == 0.<digits> * 10^(exp+1)` (equivalently, the
 /// position of the decimal point is `exp + 1` digits from the left).
 ///
@@ -84,6 +85,14 @@ impl Float for f64 {
 /// is .....50..0."), so a `real` dumped as `390766.62` renders `390766.63`. Both
 /// read back to one float. The fix is the server's rounding here, and in
 /// `scripts/generate_perf_data.py`'s `float_text`, which copies this one.
+///
+/// Deficiency register: `deficiency: KD277` — where the shortest spelling lies
+/// exactly halfway between two floats, `{:e}` takes it for the even one and the
+/// server refuses it (`ryu_common.h`, `STRICTLY_SHORTEST` 0), so a `double
+/// precision` dumped as `9.999999999999999e+22` renders `1e+23`. Both read back to
+/// one float. The fix is the server's digits here, beside `KD255`'s rounding.
+/// **(c) unowned**; promoted by a
+/// change to this function, as `KD255`'s is.
 fn shortest_digits(mantissa_exp: &str) -> (String, i32) {
     let (mantissa, exp_str) = mantissa_exp.split_once('e').expect("LowerExp always emits 'e'");
     let exp: i32 = exp_str.parse().expect("LowerExp exponent is always a plain integer");

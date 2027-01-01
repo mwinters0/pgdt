@@ -292,8 +292,8 @@ pub trait ByteRangeSource: Send + Sync {
     /// **It is asked for `work`, what the run does with the rows it reads**, as
     /// [`ByteRangeSource::default_worker_memory`] is: a stream still being indexed
     /// is shared among readers where they are gathered or checked and nowhere
-    /// else, so there alone it recommends a ceiling. Every other source answers
-    /// all three alike.
+    /// else, so there alone it recommends a ceiling, and so does an archive with an
+    /// entry not indexed yet. Every other source answers all three alike.
     ///
     /// **The default is one worker, which is the serial path**, the same
     /// convention [`ByteRangeSource::partitions`] follows. The library uses
@@ -334,10 +334,11 @@ pub trait ByteRangeSource: Send + Sync {
     /// is not linear in the count (`docs/design/decisions.md`, "D4").
     ///
     /// **It is asked for `work`, what the run does with the rows it reads**,
-    /// which alone decides whether a source still building its index, or an
-    /// archive of compressed entries each building one, decodes ahead of the
-    /// run's readers, and so what it holds for them; every other source answers
-    /// all three alike (`docs/design/decisions.md`, "D344").
+    /// which decides whether a source still building its index, or an archive of
+    /// compressed entries each building one, decodes ahead of the run's readers, and
+    /// so what it holds for them (`docs/design/decisions.md`, "D344"), and whether an
+    /// indexed compressed one holds the line a mapping pass's piece carries past the
+    /// width ("D340"); every other source answers all three alike.
     ///
     /// **A parked reader's share of it is lent on**, a park's `Terms` crediting
     /// it ("D162"): every source of this crate holds it at its owner, or for
@@ -435,7 +436,8 @@ pub trait BlockingRead: Send + Sync {
     /// between two views none ([`PartitionRead::Holding`](crate::PartitionRead::Holding)).
     ///
     /// A source keeping nothing decoded answers with itself, and one reading
-    /// through another's with that one's holding. **It has no default**: a source
+    /// through another's with that one's holding, but for an archive's compressed
+    /// entry (`KD276`). **It has no default**: a source
     /// reading through another and saying nothing here would hold nothing, in
     /// silence (`docs/design/decisions.md`, "D343").
     fn holding(self: Arc<Self>, hold: &Arc<ParcelHold>) -> Arc<dyn BlockingRead>;

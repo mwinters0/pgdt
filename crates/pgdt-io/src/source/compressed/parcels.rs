@@ -294,7 +294,9 @@ impl Retention {
     }
 
     /// What holds the parcel `key` names in memory, wherever a claim would find it
-    /// ([`ParcelCache::claim`]), and no read of it counted.
+    /// ([`ParcelCache::claim`]), and no read of it counted. One dropped, viewed by
+    /// nobody since and being decoded again is missed until that decode takes its
+    /// slot, whose drain unlists it.
     fn held(&self, key: &ParcelKey) -> Option<Arc<dyn Any + Send + Sync>> {
         if let Some(held) = self.parcels.iter().find(|held| held.key.is(key)) {
             return Some(Arc::clone(&held.what) as _);
@@ -320,9 +322,9 @@ impl Retention {
     }
 
     /// **How many parcels lie behind a fold whose pieces begin in every one**
-    /// ([`Retention::finely`]), which no read comes back for: dropped as the next
-    /// takes a slot, however many the count affords, so what is retained follows
-    /// what the readers are in.
+    /// ([`Retention::finely`]), which no read comes back for: that many are dropped
+    /// as the next takes a slot, however many the count affords, by use among them
+    /// and other streams', so what is retained follows what the readers are in.
     fn behind(&self) -> usize {
         let Some(at) = self.folded.as_ref().filter(|_| self.finely) else { return 0 };
         let behind =
@@ -510,7 +512,8 @@ impl ParcelCache {
 
     /// What keeps in memory every one of `parcels` of the stream `index` is of, each
     /// retained, still viewed or in flight, until it is dropped: `None` where a
-    /// [`claim`](Self::claim) of one would be its caller's to decode. **No read has
+    /// [`claim`](Self::claim) of one would be its caller's to decode, or for a moment
+    /// wait for one just begun ([`Retention::held`]). **No read has
     /// come for them by it**: what a drain drops first is as it was.
     pub(super) fn at_hand(&self, index: &Arc<dyn Codec>, parcels: Range<usize>) -> Option<AtHand> {
         let retention = self.retention();
@@ -744,8 +747,9 @@ impl ParcelCache {
         self.drain(self.pool.slots().saturating_sub(1));
     }
 
-    /// Drop parcels until `keep` are retained, and those behind a fold
-    /// ([`Retention::behind`]) whatever is left. Where no run is left reading, none
+    /// Drop parcels until `keep` are retained, and as many as lie behind a fold
+    /// ([`Retention::behind`]) whatever is left, which go being
+    /// [`Retention::first_dropped`]'s to say. Where no run is left reading, none
     /// is wanted, and those a first pass filed go by use as any other does.
     fn drain(&self, keep: usize) {
         let mut retention = self.retention();

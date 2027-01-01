@@ -23,9 +23,9 @@
 //! leaf past its tiers.
 //!
 //! **A container is read by the output grammars' walk**, each leaf tested as
-//! the walk hands it over, so a test stages none of its elements and holds
-//! no copy of a field read as `COPY` wrote it (`docs/design/decisions.md`,
-//! "D153").
+//! the walk hands it over, so a test makes no list of its elements and no
+//! unescaped copy of a field read as `COPY` wrote it, holding one part of it
+//! at a time (`docs/design/decisions.md`, "D153"; `KD273`).
 
 use std::sync::Arc;
 
@@ -307,7 +307,7 @@ impl UnrepresentableRead {
 
     /// [`Self::cannot_hold`] of a nested value read off `text` by the output
     /// grammars' walk, as a query's batch reads it: a field in place or as
-    /// `COPY` wrote it, staged nowhere.
+    /// `COPY` wrote it, staged a part at a time.
     pub fn cannot_hold_walked(&self, mut text: FieldText<'_>) -> bool {
         let counter = &self.tier.counter;
         self.reaches(counter.tier_walked(&counter.columns[self.tier.column], &mut text))

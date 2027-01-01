@@ -447,8 +447,15 @@ impl BlockingRead for RowsRead {
 
     /// Itself, holding nothing between two reads: a `COPY` piece's reader reads
     /// a parcel at a time and holds each by the view it reads
-    /// (`docs/design/decisions.md`, "D325"), and an `INSERT` run's, reading by
-    /// chunks, holds none from one to the next.
+    /// (`docs/design/decisions.md`, "D325").
+    ///
+    /// Deficiency register: `deficiency: KD276` — an `INSERT` run's piece reads by
+    /// chunks, and over an entry indexed already holds nothing from one to the next,
+    /// while its fold tells its place ([`ReaderThread::holds_for`](crate::ReaderThread::holds_for)):
+    /// the parcel it is in is one gone by, dropped first and decoded again ("D342",
+    /// "D343"). Such a run is one a stopped parse left unmapped past its entry's first
+    /// pass; while the pass runs its parcels are kept. By the code and no run.
+    /// **(c) unowned**; promoted by a run read again in pieces (`KD268`).
     fn holding(self: Arc<Self>, _: &Arc<ParcelHold>) -> Arc<dyn BlockingRead> {
         self
     }

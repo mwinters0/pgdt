@@ -209,8 +209,8 @@ fn lowered_request(memory: Option<WorkerMemory>) -> ArrangementRequest {
     ArrangementRequest::recommended(24, memory)
 }
 
-/// **A source is asked for a count only where none was stated**, and always
-/// for what a worker holds.
+/// **A source's count is used only where none was stated**, and what it says a
+/// worker holds always.
 #[test]
 fn a_request_asks_the_source_only_for_what_was_not_stated() {
     assert_eq!(

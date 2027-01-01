@@ -75,7 +75,7 @@ def excused_paths(
 
     - **An uncommitted path is never excused.** There is no commit to point
       at, so nobody has reviewed the diff — a dirty tree under a measured path
-      is exactly what `git_head` already calls unpublishable.
+      is exactly what `git_head` already stamps a sweep with.
     - **Every commit touching the path must be excused, not just one.** A path
       changed by an excused commit and an unexamined one is stale on the
       strength of the second.

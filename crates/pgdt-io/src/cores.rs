@@ -1,7 +1,7 @@
 //! How many cores a local compressed stream is recommended, by what it allows
 //! (`docs/design/decisions.md`, "D2"): the CPUs this process was given, and
-//! the physical cores among those it may run on, which a gzip first pass is
-//! capped at.
+//! the physical cores among those it may run on, which a gzip first pass whose
+//! rows are passed by is capped at.
 
 use std::collections::BTreeSet;
 use std::num::NonZeroUsize;

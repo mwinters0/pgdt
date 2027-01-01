@@ -384,8 +384,8 @@ fn fetch<S: CompressedSource>(
         // A fresh `Vec` per block: the fetcher allocates one window per block
         // and drops it once its decoder is done with it, because `workers + 2`
         // of them circulate. The one-worker path hands the same call its
-        // previous buffer back, which is re-allocated after any block shorter
-        // than the range's largest.
+        // previous buffer back, which is re-allocated at any block longer than
+        // the one before it.
         //
         // A short fetch is the file ending early, and it is left to the decode
         // to say so: the window short-returns exactly where the file does, and

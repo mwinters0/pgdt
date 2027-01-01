@@ -237,8 +237,8 @@ impl BlockGatherer {
 
 /// Under the instrument, a block's groups and the fields its reader holds are
 /// dropped inside a statistics scope, so what they free is attributed as what
-/// they allocated was (`pgdt_core::instrument`); its charge, declared last, is
-/// released after.
+/// they allocated was (`pgdt_core::instrument`); its charge is released once the
+/// groups are, before the reader's fields.
 #[cfg(feature = "introspect")]
 impl Drop for BlockGatherer {
     fn drop(&mut self) {

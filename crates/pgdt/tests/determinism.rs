@@ -512,8 +512,9 @@ fn gzip_dump_of(dir: &Path, tables: usize, table_bytes: usize) -> PathBuf {
 }
 
 /// A source that asks its run to stop once a read reaches `after`: an
-/// interruption at a place the test chooses, everything else the source's
-/// own but its blocking read, the trait's default.
+/// interruption at a place the test chooses, its reads, extent and cuts the
+/// source's own, and what it does not name, its blocking read among them, the
+/// trait's default.
 struct StopAfter {
     inner: Arc<dyn ByteRangeSource>,
     after: u64,
@@ -643,8 +644,8 @@ async fn a_gzip_dump_writes_one_cache_however_its_first_pass_ran() {
 /// **An lz4 dump writes one cache however its first pass ran**, byte for
 /// byte, as a gzip member does: serially under the one worker it
 /// recommends and under a stated `--jobs`, its decode serial — every leg's
-/// started line says so — and its scan one partition either way, at a chunk
-/// that ends nowhere in particular, and resumed by `pgdt parse` from a pass
+/// started line says so — and its scan one partition where nothing is gathered
+/// and shared where something is, at a chunk that ends nowhere in particular, and resumed by `pgdt parse` from a pass
 /// interrupted after its first checkpoint past the start — before the
 /// interrupted map's watermark and after it. Checkpoints are placed by the
 /// file alone, so the index, its windows and the map are the uninterrupted
@@ -691,8 +692,8 @@ async fn an_lz4_dump_writes_one_cache_however_its_first_pass_ran() {
 /// **A zstd dump writes one cache however its first pass ran**, byte for
 /// byte, as an lz4 frame does: serially under the one worker it
 /// recommends and under a stated `--jobs`, its decode serial — every leg's
-/// started line says so — and its scan one partition either way, at a chunk
-/// that ends nowhere in particular, and resumed by `pgdt parse` from a pass
+/// started line says so — and its scan one partition where nothing is gathered
+/// and shared where something is, at a chunk that ends nowhere in particular, and resumed by `pgdt parse` from a pass
 /// interrupted after its first checkpoint past the start — before the
 /// interrupted map's watermark and after it. Checkpoints are placed by the
 /// file alone, so the index, its windows and the map are the uninterrupted

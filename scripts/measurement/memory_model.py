@@ -130,11 +130,11 @@ def stated_allowance(budget: int) -> int:
     registered against a buffer budget states that budget plus the reserve and
     goes on measuring what it was registered to measure.
 
-    **It reproduces the old arrangement exactly only up to a 256 MiB budget.**
-    The carve also holds the resolved *count* under `margin_allowance`, which a
-    typed number never used to answer to, and that ceiling falls below the cap
-    once the budget passes `4 x MEMORY_RESERVE - 5 x MEMORY_UNPOOLED_BOUND`.
-    Above that a leg resolves fewer readers than it did — `reserve`'s stated
+    **It does not reproduce the old arrangement.** The carve also holds the
+    resolved *count* under `margin_allowance`, less what the shipped allocator
+    retains ("D165"), which a typed number never used to answer to, and that
+    ceiling is below the cap at every budget. So a leg may resolve fewer readers
+    than it did — `reserve`'s stated
     axis is that arrangement, and `KD34` names what it reads; the number stated
     here is still the one the figure's text names.
 
@@ -161,7 +161,7 @@ def stated_allowance(budget: int) -> int:
 #: 24 MiB blocks and 141.0 MiB at 128, and this is the worst rounded up to a
 #: 64 MiB step (`rederived_unpooled_bound`), about 18 MiB above it. The
 #: published `reserve` sitting's worst remainder rounds by the same arithmetic
-#: to 192 MiB (`docs/design/decisions.md`, "I/O, memory and parallelism").
+#: to 128 MiB at 24 MiB blocks and past this bound at 128 (`KD34`).
 LIBRARY_MEMORY_UNPOOLED_BOUND = 256 << 20
 
 #: `pgdt_io::internal::MEMORY_MARGIN_PERCENT`, mirrored: the share of its

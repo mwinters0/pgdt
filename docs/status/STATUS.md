@@ -8,7 +8,7 @@ whose index table is the schedule; where what is built falls short is
 resolves in; dated pickup notes and plan-changing discoveries are in
 `history/`.
 
-<!-- repointed: 6bf325ca --> The marker names the commit `scripts/repoint.py`
+<!-- repointed: 2023c4ed --> The marker names the commit `scripts/repoint.py`
 measures the record's growth from; red means a repoint is due
 ([`../process.md`](../process.md), "Repointing").
 

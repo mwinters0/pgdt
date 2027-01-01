@@ -23,10 +23,17 @@ use crate::source::{BlockingRead, OwnedSource, ParcelHold};
 ///
 /// **A reader dropped mid-job returns its draw when that job ends**, its
 /// holder being on the kept thread: in the serial loop one chunk's scan later
-/// at most, a cancel being read there before each chunk's draw in a job, so
-/// an interrupted pass banks what it did; a piece of the interior split or of
-/// a run scans on to its limit while each draw is met, a cancel read only
-/// as the leader cuts more.
+/// at most where its run was cancelled, a cancel being read there before each
+/// chunk's draw in a job, so an interrupted pass banks what it did; a piece of
+/// the interior split or of a run scans on to its limit while each draw is met,
+/// a cancel read only as the leader cuts more.
+///
+/// Deficiency register: `deficiency: KD278` — a serial loop dropped with no cancel
+/// fired reads and scans on, its draw held, until the job comes to an event the
+/// loop awaits on, a draw that would wait or the file's end: to the end of the
+/// `COPY` block it was in, where no such draw comes first. A replay's reads no
+/// cancel at all. By the code and no run. **(c) unowned**; promoted by an embedder
+/// that drops a run's future and goes on, or a front end with a timeout.
 pub struct ReaderThread<'a> {
     /// The source it reads, with the owner of what the readers of its dump
     /// hold, whom its reader's parks go to ([`ReaderThread::source`]).
@@ -59,9 +66,12 @@ impl<'a> ReaderThread<'a> {
         Self { source, read, hold: Some(hold), kept: Kept::new(whose) }
     }
 
-    /// **Whether `source`'s read holds a parcel for a reader asking it to**
-    /// ([`ReaderThread::holding`]), on its thread or on the runtime: what a fold of
-    /// such readers may tell its place by (`docs/design/decisions.md`, "D343").
+    /// **Whether `source` has a read a reader may ask to hold its parcel**
+    /// ([`ReaderThread::holding`]), one made on its thread or one made on the runtime:
+    /// what a fold of such readers may tell its place by (`docs/design/decisions.md`,
+    /// "D343"). A read made on the thread is not asked whether it holds one: a plain
+    /// file's has none to hold, and an archive's compressed entry's holds none
+    /// (`KD276`).
     pub fn holds_for(source: &OwnedSource) -> bool {
         // Made and never polled: it reads nothing.
         let on_runtime = |hold: &ParcelHold| source.read_holding(0, 0, true, hold).is_some();

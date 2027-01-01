@@ -81,7 +81,7 @@ scans' own excess, none of them any of it. Price: `KD38`. Reopens: DataFusion's 
 `MEMORY_RESERVE` is a subtraction, not a fraction, which under-reserves the small allowances where being wrong kills the
 process. `MEMORY_MARGIN_PERCENT` is a judgement about the worst rep, enforced on the count. `MEMORY_UNPOOLED_BOUND` is
 read off a grid, never a per-reader term, and a new codec's resident is read against it, never argued to carry over
-(`charge_model_problem`). `DEFAULT_MEMORY_BUDGET` stays small enough to decline block decode on an ordinary `.xz`;
+(`charge_fault`). `DEFAULT_MEMORY_BUDGET` stays small enough to decline block decode on an ordinary `.xz`;
 raising it to clear that gate makes one number answer two questions. Re-setting the reserve and the bound is P23's
 (`KD34`). Evidence: `reserve`, `chunk-size`, `gzip-resident`, `zstd-resident`.
 
@@ -240,12 +240,12 @@ a smaller run after a wide stream's short of slots. Code: `Holdings::decoding`, 
 ### D343 A piece read by chunks holds the parcel it is in from one to the next, by a read its reader asks for
 An uncompressed custom entry in a file compressed whole is read in chunks copied out of a parcel no view keeps, so its
 advice is `PartitionRead::Holding`, and an `INSERT` run's piece reads by chunks over any source. Its `ReaderThread` has
-the file's read keep that parcel, let go before another is claimed and where its chunk is dropped to wait or park (D5,
-D162), no framed byte asked for past the chunk's or a block head's. No other's does, nor the leader's on a run's piece.
-Why: unheld it is one gone by, dropped and decoded again (D342). Rejected: the last framed read's view kept, each read
-claiming still; `BlockingRead::holding` a default, a wrapper holding none in silence; an entry telling no place; a run
-read a parcel at a time, every row drawn for (D191). A fetched file holds it in its read on the runtime
-(`read_holding`); a source without, none, its fold telling no place. Code: `ParcelHold`, `ReaderThread::let_go`,
+the file's read keep that parcel (but `KD276`), let go before another is claimed and where its chunk is dropped to wait
+or park (D5, D162), no framed byte asked for past the chunk's or a block head's. No other's does, nor the leader's on a
+run's piece. Why: unheld it is one gone by, dropped and decoded again (D342). Rejected: the last framed read's view
+kept, each read claiming still; `BlockingRead::holding` a default, a wrapper holding none in silence; an entry telling
+no place; a run read a parcel at a time, every row drawn for (D191). A fetched file's read on the runtime holds it
+(`read_holding`); a source without tells no place. Code: `ParcelHold`, `ReaderThread::let_go`,
 `Pieces::tells`. Evidence: `tests/parcels_alive.rs`, `a_reader_waiting_or_parked_holds_no_parcel`.
 
 ### D342 A fold tells its source how far it has come, and a compressed one keeps the parcels still wanted

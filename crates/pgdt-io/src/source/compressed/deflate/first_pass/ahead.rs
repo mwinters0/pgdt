@@ -101,7 +101,7 @@ impl Reaches {
     /// No decode's plaintext buffer is freed while the pass runs, the pass
     /// keeping each for the next decode, so the buffers never outnumber the
     /// decodes charged here (`docs/design/decisions.md`, "D124") but across a
-    /// chain's reset (`KD153`). What the frontier holds of theirs is
+    /// chain's reset or a fall in the tasks' count (`KD153`). What the frontier holds of theirs is
     /// [`Self::taking_bytes`].
     ///
     /// Deficiency register: `deficiency: KD148` — no term charges what the

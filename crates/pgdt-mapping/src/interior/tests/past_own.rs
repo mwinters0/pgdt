@@ -12,7 +12,8 @@ use super::*;
 /// What each read asks for, of a parcel of 128 KiB.
 const CHUNK: usize = 1 << 10;
 
-/// The room beside the earlier line, which any line here fits and no decode does.
+/// The room beside the earlier line, which any line held here fits and no
+/// decode does.
 const ROOM: u64 = 64 << 10;
 
 /// A stream of a block's rows or a run's statements, its parcels whole decodes,

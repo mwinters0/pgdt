@@ -408,14 +408,14 @@ tar's member being read through another (D327). Code: `holdings/division.rs`, `r
 `a_gzip_file_s_tasks_and_readers_divide_the_count`, `runs/51.9-gzip-fold/`, `runs/51.9.2-gzip-entry/`.
 
 ### D347 A gzip task's text is copied into its parcel, a parcel being one slot whoever fills it
-The frontier copies what tasks decoded into the slot of the parcel it files, on the thread filing it. Why: a slot's
+The frontier copies what tasks decoded into the slot of the parcel it files. Why: a slot's
 length is what a parcel holds in memory, so a bill states it. Rejected: the parcel left as stretches of the tasks'
 buffers, a few percent faster over one wide block at many workers, where a buffer lent again keeps the pages its longest
 text touched (D124), so short texts hold long buffers and no bill can say how much; short texts copied and long ones
 lent, a second form of parcel for that gain; the reader copying, slot and buffers held at once; lending where the
 allowance is ample, the bound still missing (D295); a parcel ending where a task's text does, no extent of the index's,
 so dropped at the hand-over; a task decoding into the slot, its end known only once decoded. Reopens: the copy holding
-back a run by clearly more, with a bound a bill can state. Code: `decode_parcel`. Evidence: `runs/51.9.1-stretches/`.
+back a run by clearly more, with a bound a bill can state. Code: `Filling`. Evidence: `runs/51.9.1-stretches/`.
 
 ### D296 Each codec's positioned read is a leaf crate of its own, its adapter the one production module of `pgdt-io` naming it
 `pgdt-zstd-seek` and `pgdt-lz4-seek` sit beside `pgdt-gzip-seek` and `pgdt-xz-seek` beneath `pgdt-io`, by D127's rule,

@@ -112,8 +112,8 @@ pub(crate) struct BufferPool {
     /// ([`BufferPool::slots`]) and the memory the number a caller states.
     ///
     /// **It bounds the free list at or below its own slot size, and not above
-    /// it.** [`BufferPool::slots`] clamps to at least one, so a pallet larger
-    /// than the budget still gets a slot at that pallet's size; what keeps that
+    /// it.** [`BufferPool::slots`] clamps to at least one, so a parcel larger
+    /// than the budget still gets a slot at that parcel's size; what keeps that
     /// floor from making the budget a fiction is that a decoded xz block is
     /// refused *before* a slot is asked for (`StreamCharge::affordable`).
     ///
@@ -480,7 +480,7 @@ impl BufferPool {
     ///
     /// **It bounds the two lists and not a buffer a caller is still holding.**
     /// A [`PooledBuffer`] taken by [`BufferPool::obtain`] is on neither list
-    /// until it is released, and a [`ParcelCache`](crate::source::compressed::parcels::ParcelCache) pallet evicted while a
+    /// until it is released, and a [`ParcelCache`](crate::source::compressed::parcels::ParcelCache) parcel evicted while a
     /// [`Bytes`](bytes::Bytes) still views it is on neither list at all — so what this
     /// answers is the pool's own retention, the quantity
     /// [`DecodeBudget::apportion`](crate::source::compressed::parcels::DecodeBudget::apportion) divides (`docs/design/decisions.md`, "D4").
@@ -505,8 +505,9 @@ impl BufferPool {
     /// each bounded by what it reads rather than by the hint:
     /// `pgdt_dump::attach_text`'s run of spans, a comment read again, a run's
     /// statement head. This rule drops such a buffer
-    /// instead of pooling it wherever it is longer than a slot; an archive's
-    /// framed reads are shorter, and kept. The compressed sources read in two
+    /// instead of pooling it wherever it is longer than a slot, as an archive's
+    /// framed reads are where the read chunk is under theirs; at the default they
+    /// are shorter, and kept. The compressed sources read in two
     /// units, and the `DecodeBudget` they draw from takes a second pool rather
     /// than a second hint.
     fn keeps(&self, len: usize) -> bool {

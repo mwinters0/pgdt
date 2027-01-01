@@ -22,9 +22,10 @@ pub struct PlanNote {
     /// ([`PlanLever`]).
     ///
     /// **A subset of what the sentence names, never more**: the message leaves
-    /// out a read chunk that would change nothing, but names the budget wherever
-    /// a larger one would, as [`PlanNoteKind::ParallelismBudgetLimited`]'s does
-    /// where no allowance raises it, on a source recommending no per-reader cost,
+    /// out a read chunk that would change nothing, but for
+    /// [`PlanNoteKind::ParallelismBudgetLimited`]'s with no span, which names it
+    /// with its condition, and names the budget wherever a larger one would, as
+    /// that note's does where no allowance raises it, on a source recommending no per-reader cost,
     /// while this lists only the ones that apply.
     pub levers: Vec<PlanLever>,
 }

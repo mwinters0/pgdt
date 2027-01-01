@@ -589,8 +589,9 @@ fn announce_early_stops(stream: &pgdt_query::TableStream<'_>) {
 /// is `typed` or `strings`, but for a value its type cannot hold, an
 /// `escape` `bytea` (`docs/design/decisions.md`, "D66"), a `timestamp with time
 /// zone` dumped at another offset than `+00`, a float dumped under fewer
-/// `extra_float_digits` than `pg_dump`'s own, a spelling no `*_out` writes, and
-/// a float halfway between its two shortest spellings (`KD255`).
+/// `extra_float_digits` than `pg_dump`'s own, a spelling no `*_out` writes, a
+/// float halfway between its two shortest spellings (`KD255`), and one whose
+/// shortest spelling is halfway between two floats (`KD277`).
 ///
 /// **One buffer for the whole batch.** The line is assembled in a `String`
 /// that is cleared per row and keeps its capacity across the batch, so a

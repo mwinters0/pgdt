@@ -871,7 +871,8 @@ the first reading ([`measurements.md`](measurements.md), "The apparatus").
   one beside it, run by a person; the harness's only work as root, named
   actions of a top-level script on the standard library alone, since a
   root-owned copy of it is installed outside the checkout; the rest the
-  bottom of the harness's package.
+  bottom of the harness's package, but the preflight, above its builds, whose
+  image it checks.
 
 ## A reading
 

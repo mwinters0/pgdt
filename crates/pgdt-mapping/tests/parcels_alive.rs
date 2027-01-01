@@ -79,8 +79,8 @@ fn xz(text: &str, path: &Path) {
     assert!(written.success(), "xz failed");
 }
 
-/// The laps of two pieces or more a pass's probe timed, each a `debug` event
-/// under `pgdt::probe`: that its split was taken.
+/// The laps a pass's probe timed, of however many pieces, each a `debug` event
+/// under `pgdt::probe`: that its fold ran.
 #[derive(Clone, Default)]
 struct Split(Arc<AtomicUsize>);
 

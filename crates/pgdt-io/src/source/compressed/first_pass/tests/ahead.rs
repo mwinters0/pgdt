@@ -414,7 +414,7 @@ impl Failing {
     }
 }
 
-/// The pass over a payload long enough to fail far from its ends, and that payload.
+/// A payload long enough to fail far from its ends.
 fn long_payload() -> Vec<u8> {
     let mut state = 0x9e37_79b9_7f4a_7c15_u64;
     let word = |_| {

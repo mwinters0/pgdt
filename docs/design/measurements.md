@@ -543,7 +543,7 @@ divisors come from and the `strace`d save count the block-count table quotes.
 `--check` reconciles the shapes, and a test holds the number in that sentence
 against the harness's, so raising one without the other fails.
 
-**A figure whose *axis* is the worker count is the first of three exemptions,
+**A figure whose *axis* is the worker count is the first of four exemptions,
 and it is declared rather than inferred.** Such a figure's rows are the counts,
 so it cannot state one for all of them; its command shapes are named in
 `measurement.shapes.JOBS_AXIS` and take theirs from `measurement.shapes.PARALLEL_JOBS`, and the decode
@@ -562,7 +562,8 @@ the `reserve` figure's stated-budget axis and its path step**
 (`measurement.shapes.RESERVE_FAMILY`, `measurement.shapes.RESERVE_STEP_FAMILY`), which state
 `measurement.shapes.RESERVE_JOBS` — the top of `PARALLEL_JOBS` — on every shape, and are
 exempted from `SWEEP_JOBS` by prefix in `pinned_count_problems` exactly as an
-axis is. They still state a count, so `worker_count_problems` holds them.
+axis is, and as `archive-entries`' resident leg is (`measurement.shapes.ENTRIES_RSS`),
+at `measurement.shapes.ARCHIVE_JOBS`. They still state a count, so `worker_count_problems` holds them.
 
 **The third exemption is from stating a count at all: the flagless legs of the
 `reserve` figure**
@@ -714,7 +715,7 @@ names the figures a diff has invalidated, and the sections outside the register
 it has invalidated too.
 
 **A figure's consumers are computed from who names it, not declared beside
-it.** Anything under `docs/`, either crate or `scripts/` that spells the id —
+it.** Anything under `docs/`, `crates/` or `scripts/` that spells the id —
 `` `peak-rss` ``, the family glob `` `scan-throughput-*` ``, or the
 `figure: peak-rss` marker — is what a fold-in must re-read. A declared list is
 corrected only by whoever happens to notice. Dated history entries are out: an
@@ -828,7 +829,7 @@ which picks figure by figure off the same declarations (`stale.gated`). The firs
 is refused: every production file is some figure's or is in `UNTIMED` with its
 reason (`declaration.py`, `test_register.Tree`). No check sees the second. The
 same predicate decides whether a sweep was taken against a dirty tree
-(`git_head` in `scripts/measure.py`), so the two answers are consistent by
+(`git_head` in `scripts/measurement/emit.py`), so the two answers are consistent by
 construction rather than by anyone keeping them in step. Evidence:
 [`../status/history/2026-08-28.md`](../status/history/2026-08-28.md),
 "`--stale`'s job is binary".
@@ -868,8 +869,8 @@ Four properties keep it from becoming a way to wave staleness away:
 - **Every commit touching a path must be excused**, not just one, so a path
   changed by an excused commit and an unexamined one stays stale.
 - **An uncommitted path is never excused**, because there is no commit to point
-  at and nobody has read the diff — the same predicate `git_head` uses to call
-  a sweep unpublishable.
+  at and nobody has read the diff — the same predicate `git_head` uses to stamp
+  a sweep as taken with uncommitted changes.
 - **An entry lives inside one figure's range, and spentness is per figure.**
   Once a figure is argued from a commit past the one an entry names, no
   `--stale` range of that figure reaches it — so an entry is spent only when
@@ -900,8 +901,8 @@ shape executes** moves no reading, and whether a shape passes a flag is a grep
 over `_script` rather than a judgement. It says the changed code did not
 *run* — not that it runs identically — so an entry using it names the command
 shapes and, where a shape reaches part of the change, says which part and how
-often. The grep is over what runs, not over flag names: no command shape passes
-`--filter`, yet every `--where` leaf is read by its term grammar in `query/filter/term.rs`.
+often. The grep is over what runs, not over flag names: no command shape but
+`long-line-resident`'s ordering filters passes `--filter`, yet every `--where` leaf is read by its term grammar in `query/filter/term.rs`.
 
 **Comment-only is the third, and the harness decides it rather than being
 told.** A diff whose every hunk falls inside a `//`, `///`, `//!`, `#`, a

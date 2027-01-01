@@ -28,7 +28,7 @@ use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_model::PostgresInvalidValues;
 use tokio_util::sync::CancellationToken;
 
-/// The dump every test here serves: real `pg_dump` output, so a scan over it
+/// The dump most tests here serve: real `pg_dump` output, so a scan over it
 /// finds the same tables a local read finds.
 fn dump_bytes() -> Vec<u8> {
     std::fs::read(fixture(16, "edge_cases", "default")).unwrap()
@@ -995,7 +995,7 @@ fn xz_stream(bytes: &[u8]) -> Vec<u8> {
     out.stdout
 }
 
-/// The dump every test above serves, compressed as **two concatenated
+/// The dump most tests above serve, compressed as **two concatenated
 /// streams** of several blocks each. The
 /// footer walk is a backward chain costing at least one round trip per
 /// stream, so a file with more than one stream is what makes the walk's cost

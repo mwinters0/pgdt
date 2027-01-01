@@ -1432,8 +1432,9 @@ skipped for having no topology. A CPU quota is not a core count, and is
 nerdctl 2.4.1 / containerd v2.4.1.
 
 **Relied on by:** [`decisions.md`](decisions.md), "I/O, memory and
-parallelism" — a local gzip first pass's worker default, capped at the
-physical cores within the affinity (`crates/pgdt-io/src/cores.rs`).
+parallelism" — a local gzip first pass's worker default where its rows are
+passed by, capped at the physical cores within the affinity
+(`crates/pgdt-io/src/cores.rs`).
 
 **Re-verify.** Run each cpuset and count the cores among the CPUs it allows:
 

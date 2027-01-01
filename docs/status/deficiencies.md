@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD275 -->
+rather than being deleted. <!-- deficiency-watermark: KD278 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -378,8 +378,8 @@ than reading as a phase nobody has sliced.
   `crates/pgdt-dump/src/map/tiling.rs`.
 
 - **KD138** — a fetched gzip first pass's download room falls to two pieces
-  at each `complete_reads` until the next read, so a task ahead handed out
-  under the wider room is refused its pieces and its work is lost.
+  at each `complete_reads` until the next read or parcel filed ahead, so a task
+  handed out under the wider room is refused its pieces and its work is lost.
   **(c) unowned**; promoted by a fetched pass at a stated `--jobs` read short
   of a local one's. Detail:
   `crates/pgdt-io/src/source/compressed/first_pass.rs`.
@@ -425,7 +425,9 @@ than reading as a phase nobody has sliced.
 - **KD153** — a gzip parallel first pass's chain, reset, stops counting the
   decodes still running, which keep their plaintext buffers until they land
   while new decodes are lent new ones, so the buffers can outnumber the
-  decodes a task's charge names. **(c) unowned**; promoted by `gzip-resident`
+  decodes a task's charge names; and so they do where a pass is read on under a
+  lower count than before, in a program reading one open dump at both, keeping
+  the wider one's. **(c) unowned**; promoted by `gzip-resident`
   under-billing, or a recording naming the buffers. Detail:
   `crates/pgdt-gzip-seek/src/parallel/chain.rs`.
 
@@ -859,3 +861,22 @@ than reading as a phase nobody has sliced.
   one that did what was asked, and the table meant at the level of every other,
   met later as a query that skips nothing. **(c) unowned**; promoted by a user
   who meets it. Detail: `crates/pgdt-mapping/src/statistics/request.rs`.
+
+- **KD276** — an `INSERT` run's piece over an archive's compressed entry indexed
+  already holds no parcel between its chunks, though its fold tells its place, so
+  the parcels it is in are decoded again, most where a pallet holds several. Only
+  a run a stopped parse left unmapped past its entry's first pass is read so. By
+  the code and no run. **(c) unowned**; promoted by a run already mapped being read
+  again in pieces (`KD268`). Detail: `crates/pgdt-io/src/source/entry/compressed.rs`.
+
+- **KD277** — a float whose shortest spelling is exactly halfway between two floats
+  is rendered by it where the server writes a longer one, so a `double precision`
+  dumped as `9.999999999999999e+22` prints `1e+23` in typed text output; the value
+  read is the same. **(c) unowned**; promoted by `M454`, which is in the same
+  function. Detail: `crates/pgdt-codec/src/value/float.rs`.
+
+- **KD278** — a parse or a query's mapping whose future a program drops without
+  cancelling it reads on in the background, to the end of the `COPY` block it was
+  in at the longest, holding what it drew. By the code and no run. **(c)
+  unowned**; promoted by an embedder that drops one and goes on. Detail:
+  `crates/pgdt-io/src/kept/reader.rs`.

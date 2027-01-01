@@ -193,7 +193,9 @@ impl Chain {
     /// leaves `running` here and keeps its buffer until it lands, while the
     /// decodes handed out after the reset are lent new ones, so the buffers
     /// can outnumber the decodes `decodes` counts and a caller charges, up to
-    /// a running decode's more a task. **(c) unowned**; promoted by
+    /// a running decode's more a task. So they do with no reset once a caller
+    /// lowers its tasks, no spare buffer being dropped: as many stay as decodes
+    /// were out at once. **(c) unowned**; promoted by
     /// `gzip-resident` under-billing, or a recording naming the buffers.
     pub(super) fn reset(&mut self) {
         self.generation += 1;

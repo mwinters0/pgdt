@@ -126,7 +126,7 @@ const READER: u64 = 58 << 20;
 
 /// **A discovered limit is what a flagless run resolves inside, on both
 /// cgroup versions** — the v1 arm being the one no machine here can
-/// produce (`RT4`, `RT6`), reached through `mountinfo`. The pair is
+/// produce (`RT4`, `RT6`), its limit stated as found. The pair is
 /// consistent in both: the count is what the allowance affords under the
 /// margin and the budget is what that many readers spend, never the cap
 /// (`docs/design/roadmap.md`, "A default runs as fast as the allocation

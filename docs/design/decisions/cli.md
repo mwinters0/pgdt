@@ -42,11 +42,11 @@ pass's lines.
 ### D66 Typed output is what `pg_dump` writes under UTC, `hex` and `extra_float_digits = 3`, byte for byte, but for a value its type cannot hold
 Every value renders back to its `*_out` text under those settings, which is what `pg_dump` wrote under them (I4) and
 what strings mode prints — a hand-written spelling `*_out` never writes rendering as `*_out` would — but one its type
-cannot hold, NULL in the null mode (D98), and a float halfway between two spellings (`KD255`). Under others it is the
-same value respelled: a `timestamptz` its instant at `+00`, Arrow's keeping no offset; an `escape` `bytea` `hex` (I56),
-which `byteain` reads alike; a float its shortest spelling. One contradicting its type is `FieldDecode` naming the
-strings schema mode, never a null. Rejected: Arrow's display; a `bytea`'s form or a `timestamptz`'s offset kept per
-database or flagged, read by no comparison.
+cannot hold, NULL in the null mode (D98), and a float a halfway case spells otherwise (`KD255`, `KD277`). Under others
+it is the same value respelled: a `timestamptz` its instant at `+00`, Arrow's keeping no offset; an `escape` `bytea`
+`hex` (I56), which `byteain` reads alike; a float its shortest spelling. One contradicting its type is `FieldDecode`
+naming the strings schema mode, never a null. Rejected: Arrow's display; a `bytea`'s form or a `timestamptz`'s offset
+kept per database or flagged, read by no comparison.
 
 ### D67 `--json` is the internal struct; a flag's help is its doc comment
 The cache file, keyed by block, no version of its own, compact and streamed: a script sums its own rollup, a table

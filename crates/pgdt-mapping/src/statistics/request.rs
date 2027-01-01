@@ -119,8 +119,7 @@ impl RowGroupSize {
 /// Why [`RowGroupSize::new`] refused a size.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RowGroupSizeError {
-    /// A size of no bytes, which would put every row past the end of the
-    /// data in a group of its own.
+    /// A size of no bytes, under which no offset has a group.
     Zero,
     /// A size that is not a power of two.
     NotPowerOfTwo(NonZeroU64),
