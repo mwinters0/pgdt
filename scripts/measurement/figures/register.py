@@ -188,6 +188,29 @@ PURGE_DELAY_SETTING: tuple[declaration.Part, ...] = (
     *(declaration.Part("Cargo.lock", name) for name in ("mimalloc", "libmimalloc-sys")),
 )
 
+#: What moves `long-line-resident`'s legs, which `purge-delay-resident` runs
+#: again under each delay: what a pass, a query and a filter run, the
+#: generator behind their inputs, and the instrument reporting the factor each
+#: figure sizes its legs' allowance by (`long_line.long_line_factors`).
+LONG_LINE_LEGS: tuple[str, ...] = (
+    *declaration.RSS_INSTRUMENT,
+    *declaration.SCAN,
+    *declaration.INSERT_RUN,
+    *declaration.MAP,
+    *declaration.READ,
+    *declaration.INTERIOR,
+    *declaration.CACHE,
+    *declaration.STATISTICS,
+    *declaration.UNREPRESENTABLE,
+    *declaration.DECODE,
+    *declaration.NESTED,
+    *declaration.DATAFUSION,
+    # `pgdt sql` is `pgdt`'s: its dispatch and allocator are the binary's.
+    *declaration.QUERY_CLI,
+    "crates/pgdt-core/src/instrument/factor.rs",
+    "scripts/generate_long_lines.py",
+)
+
 #: The shipped checkpoint spacing, which `gzseek-spacing`'s legs vary.
 SPACING = "crates/pgdt-io/src/source/compressed/spacing.rs"
 
@@ -1309,23 +1332,7 @@ FIGURES: list[declaration.Figure] = [
         stand_in=stand_ins.long_line,
         section="What a held line holds resident",
         stage="warm-parallel",
-        depends=declaration._declare(
-            *declaration.RSS_INSTRUMENT,
-            *declaration.SCAN,
-            *declaration.INSERT_RUN,
-            *declaration.MAP,
-            *declaration.READ,
-            *declaration.INTERIOR,
-            *declaration.CACHE,
-            *declaration.STATISTICS,
-            *declaration.UNREPRESENTABLE,
-            *declaration.DECODE,
-            *declaration.NESTED,
-            *declaration.DATAFUSION,
-            # `pgdt sql` is `pgdt`'s: its dispatch and allocator are the binary's.
-            *declaration.QUERY_CLI,
-            "scripts/generate_long_lines.py",
-        ),
+        depends=declaration._declare(*LONG_LINE_LEGS),
         warm_inputs=inputs.LONG_LINE_INPUTS,
         # A kind's sweeps (`long_line_groups`), so the tmpfs holds one
         # kind's lengths at a time, and the bound's cluster beside the
@@ -1403,20 +1410,7 @@ FIGURES: list[declaration.Figure] = [
         stage="warm-parallel",
         table_label="Peak resident over `long-line-resident`'s legs",
         depends=declaration._declare(
-            *declaration.RSS_INSTRUMENT,
-            *declaration.SCAN,
-            *declaration.INSERT_RUN,
-            *declaration.MAP,
-            *declaration.READ,
-            *declaration.INTERIOR,
-            *declaration.CACHE,
-            *declaration.STATISTICS,
-            *declaration.UNREPRESENTABLE,
-            *declaration.DECODE,
-            *declaration.NESTED,
-            *declaration.DATAFUSION,
-            *declaration.QUERY_CLI,
-            "scripts/generate_long_lines.py",
+            *LONG_LINE_LEGS,
             *declaration.part_paths(PURGE_DELAY_SETTING),
         ),
         warm_inputs=inputs.LONG_LINE_INPUTS,

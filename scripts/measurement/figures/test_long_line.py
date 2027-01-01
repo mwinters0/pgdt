@@ -64,6 +64,7 @@ class LongLineResident(unittest.TestCase):
             *declaration.DECODE,
             *declaration.DATAFUSION,
             *declaration.QUERY_CLI,
+            "crates/pgdt-core/src/instrument/factor.rs",
         ):
             with self.subTest(path=path):
                 self.assertIn(path, fig.depends)

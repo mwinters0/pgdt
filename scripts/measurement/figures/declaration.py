@@ -672,18 +672,18 @@ UNTIMED: Mapping[str, str] = {
         "what a refused run says, and no figure takes one; an error's size, which every "
         "`Result` carries, is held by its own test",
     ),
-    # But for `behind.rs`, `zstd-resident`'s, whose published counts it keeps.
-    # `factor.rs` keeps the factor `long-line-resident` publishes and sizes its
-    # legs' allowance by, and is here all the same.
+    # But for the two whose report a figure reads, each declared by it:
+    # `behind.rs`, `zstd-resident`'s counts, and `factor.rs`, the factor
+    # `long-line-resident` and `purge-delay-resident` size their legs by.
     **dict.fromkeys(
         (
             "crates/pgdt-core/src/instrument.rs",
             *(
                 f"crates/pgdt-core/src/instrument/{name}.rs"
-                for name in ("decode", "evaluation", "factor", "lines", "placement", "slots", "statistics")
+                for name in ("decode", "evaluation", "lines", "placement", "slots", "statistics")
             ),
         ),
-        "what an introspection build says of itself, compiled out of every timed one",
+        "what an introspection build says of itself and no figure reads, compiled out of every timed one",
     ),
     **dict.fromkeys(
         (
