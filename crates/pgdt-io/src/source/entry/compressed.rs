@@ -219,7 +219,7 @@ impl CompressedEntry {
     /// The read both faces of the trait make, its pass's tasks run on
     /// `runtime`.
     fn read(&self, runtime: Option<Handle>) -> RowsRead {
-        RowsRead { entry: Arc::clone(&self.entry), runtime }
+        RowsRead { entry: Arc::clone(&self.entry), runtime, hold: None }
     }
 }
 
@@ -311,8 +311,14 @@ impl Reading {
     }
 
     /// Up to `len` bytes at `offset`, on the calling thread, a pass's tasks
-    /// run on `runtime`.
-    fn read_at_most(&self, offset: u64, len: usize, runtime: Option<&Handle>) -> Result<Bytes> {
+    /// run on `runtime` and the parcel an indexed read is in kept in `hold`.
+    fn read_at_most(
+        &self,
+        offset: u64,
+        len: usize,
+        runtime: Option<&Handle>,
+        hold: Option<&Arc<ParcelHold>>,
+    ) -> Result<Bytes> {
         // Where a pass finds the runtime its tasks run on, and a stream one its
         // archive's reads are awaited on.
         let _entered = runtime.map(Handle::enter);
@@ -322,7 +328,12 @@ impl Reading {
                 return Ok(held);
             }
             let indexed = self.indexed().expect("an entry no pass is begun over is indexed");
-            return blocking(indexed).read_at_most(offset, len);
+            let read = blocking(indexed);
+            let read = match hold {
+                Some(hold) => read.holding(hold),
+                None => read,
+            };
+            return read.read_at_most(offset, len);
         };
         let read = blocking(&*pass).read_at_most(offset, len);
         match &read {
@@ -420,6 +431,8 @@ impl Readers for Reading {
 struct RowsRead {
     entry: Arc<Reading>,
     runtime: Option<Handle>,
+    /// Where its one reader has the parcel it is in held between its reads.
+    hold: Option<Arc<ParcelHold>>,
 }
 
 impl BlockingRead for RowsRead {
@@ -441,23 +454,18 @@ impl BlockingRead for RowsRead {
         if len == 0 {
             return Ok(Bytes::new());
         }
-        let read = self.entry.read_at_most(offset, len, self.runtime.as_ref());
+        let read = self.entry.read_at_most(offset, len, self.runtime.as_ref(), self.hold.as_ref());
         read.map_err(|error| self.entry.refused(error))
     }
 
-    /// Itself, holding nothing between two reads: a `COPY` piece's reader reads
-    /// a parcel at a time and holds each by the view it reads
-    /// (`docs/design/decisions.md`, "D325").
-    ///
-    /// Deficiency register: `deficiency: KD276` — an `INSERT` run's piece reads by
-    /// chunks, and over an entry indexed already holds nothing from one to the next,
-    /// while its fold tells its place ([`ReaderThread::holds_for`](crate::ReaderThread::holds_for)):
-    /// the parcel it is in is one gone by, dropped first and decoded again ("D342",
-    /// "D343"). Such a run is one a stopped parse left unmapped past its entry's first
-    /// pass; while the pass runs its parcels are kept. By the code and no run.
-    /// **(c) unowned**; promoted by a run read again in pieces (`KD268`).
-    fn holding(self: Arc<Self>, _: &Arc<ParcelHold>) -> Arc<dyn BlockingRead> {
-        self
+    /// The indexed source's, from the read the pass has handed over by: a parcel
+    /// the pass filed is kept while unread and answers a piece's read whole.
+    fn holding(self: Arc<Self>, hold: &Arc<ParcelHold>) -> Arc<dyn BlockingRead> {
+        Arc::new(Self {
+            entry: Arc::clone(&self.entry),
+            runtime: self.runtime.clone(),
+            hold: Some(Arc::clone(hold)),
+        })
     }
 }
 
@@ -501,7 +509,8 @@ impl ByteRangeSource for CompressedEntry {
         })
     }
 
-    /// None, its read keeping no parcel between two ([`BlockingRead::holding`]).
+    /// None: its read made on the caller's thread alone holds one
+    /// ([`BlockingRead::holding`]).
     fn read_holding<'a>(
         &'a self,
         _offset: u64,

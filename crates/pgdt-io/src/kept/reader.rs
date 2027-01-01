@@ -69,9 +69,8 @@ impl<'a> ReaderThread<'a> {
     /// **Whether `source` has a read a reader may ask to hold its parcel**
     /// ([`ReaderThread::holding`]), one made on its thread or one made on the runtime:
     /// what a fold of such readers may tell its place by (`docs/design/decisions.md`,
-    /// "D343"). A read made on the thread is not asked whether it holds one: a plain
-    /// file's has none to hold, and an archive's compressed entry's holds none
-    /// (`KD276`).
+    /// "D343"). A read made on the thread is not asked whether it holds one, a source
+    /// decoding nothing having none to hold.
     pub fn holds_for(source: &OwnedSource) -> bool {
         // Made and never polled: it reads nothing.
         let on_runtime = |hold: &ParcelHold| source.read_holding(0, 0, true, hold).is_some();

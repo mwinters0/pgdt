@@ -24,7 +24,8 @@ use std::time::Duration;
 use bytes::Bytes;
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::{CacheMode, Opened, colocated_path};
-use pgdt_fixtures::{WideRows, WideStored, wide_archive};
+use pgdt_dump::internal::entry_source;
+use pgdt_fixtures::{EntryMethod, WIDE_TABLE, WideRows, WideStored, wide_archive};
 use pgdt_io::internal::{most_parcels_alive, parcels_decoded, zstd_indexed_in_memory};
 use pgdt_io::{
     Allowance, Arrangement, ArrangementRequest, ByteRangeSource, CompressedFileSource,
@@ -33,7 +34,7 @@ use pgdt_io::{
 };
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
-use pgdt_model::{DumpIndex, EntryData, PostgresInvalidValues};
+use pgdt_model::{ArchiveEntry, DumpIndex, EntryData, PostgresInvalidValues};
 use tokio_util::sync::CancellationToken;
 use tracing_subscriber::layer::{Context, SubscriberExt};
 
@@ -398,6 +399,64 @@ async fn a_run_s_piece_decodes_the_parcel_it_is_in_once() {
     }
 }
 
+/// **So is a run in an archive's compressed entry indexed already**, which its
+/// pieces read by that index: one a stopped parse left unmapped past its entry's
+/// first pass, here the pass of a reader of its bytes alone
+/// (`docs/design/decisions.md`, "D343"). Over pallets of several parcels.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_indexed_zstd_entry_s_run_is_decoded_once() {
+    // Fewer are decoded again than over pallets of one: a longer run shows them.
+    an_indexed_entry_s_run_is_decoded_once(EntryMethod::Zstd, 1_600_000).await;
+}
+
+/// The same over pallets of one parcel each, where a piece through the one it
+/// reads has the fold behind it drop it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_indexed_gzip_entry_s_run_is_decoded_once() {
+    an_indexed_entry_s_run_is_decoded_once(EntryMethod::Gzip, 800_000).await;
+}
+
+/// A custom archive's entry of `rows` rows, compressed by `method`, indexed and then
+/// its run read in pieces at several counts: what the pieces decode is its parcels.
+async fn an_indexed_entry_s_run_is_decoded_once(method: EntryMethod, rows: u64) {
+    let _census = CENSUS.lock().await;
+    let (dir, chunk) = (tempfile::tempdir().unwrap(), 16 << 10);
+    let stored = WideStored::Custom(method);
+    let path = wide_archive(dir.path(), stored, (WideRows::Inserts, rows), |text| text).await;
+    for jobs in [2, 4, 6] {
+        let at = format!("{method:?}, {jobs} readers");
+        let opened = CacheMode::DISABLED.open(&Origin::local(&path)).await.unwrap();
+        let source = opened.source.clone();
+        source.dump().space_entries(NonZeroU64::new(2 << 20).unwrap());
+        let archive = opened.contents.as_ref().unwrap().index.archive.clone().unwrap();
+        let wide = |entry: &&ArchiveEntry| entry.name.table.as_deref() == Some(WIDE_TABLE);
+        let entry = archive.entries.iter().find(wide).unwrap();
+        let EntryData::At(start) = entry.data else { panic!("{at}: its place is stated") };
+        let bytes = entry_source(&source, &archive, &entry.name, start).unwrap().source();
+        let mut through = 0;
+        loop {
+            let read = bytes.read_at_most(through, 1 << 20).await.unwrap();
+            if read.is_empty() {
+                break;
+            }
+            through += read.len() as u64;
+        }
+        let indexes = source.dump().compression_indexes();
+        let [(_, index)] = &indexes[..] else { panic!("{at}: {} indexed", indexes.len()) };
+        let parcels = index.parcel_count();
+        assert!(parcels > 20, "{at}: {parcels} parcels");
+        let before = parcels_decoded().into_iter().max().unwrap();
+        let request = StatisticsRequest::METADATA;
+        let map = read_in_pieces(opened, (jobs, chunk), &request, &at).await;
+        let read = map.blocks().map(|block| block.record.row_count).max();
+        assert_eq!(read, Some(rows), "{at}");
+        let decoded = parcels_decoded().into_iter().max().unwrap() - before;
+        // The parcel its first statement is found in, which the pieces begin in.
+        let most = parcels + 1;
+        assert!(decoded <= most, "{at}: {decoded} decodes of {parcels} parcels, {most} at most");
+    }
+}
+
 /// An uncompressed custom archive whose widest entry is `rows` rows of a table of
 /// `edge_cases`, a chunk of the archive every 4 KiB.
 async fn framed(dir: &Path, rows: u64) -> Vec<u8> {
@@ -406,7 +465,7 @@ async fn framed(dir: &Path, rows: u64) -> Vec<u8> {
     std::fs::copy(fixture, &path).unwrap();
     let opened = CacheMode::DISABLED.open(&Origin::local(&path)).await.unwrap();
     let archive = opened.contents.unwrap().index.archive.unwrap();
-    let place = |entry: &pgdt_model::ArchiveEntry| match entry.data {
+    let place = |entry: &ArchiveEntry| match entry.data {
         EntryData::At(at) => Some(at),
         EntryData::None | EntryData::Unplaced | EntryData::Cut => None,
     };

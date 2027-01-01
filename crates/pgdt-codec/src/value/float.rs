@@ -91,8 +91,6 @@ impl Float for f64 {
 /// server refuses it (`ryu_common.h`, `STRICTLY_SHORTEST` 0), so a `double
 /// precision` dumped as `9.999999999999999e+22` renders `1e+23`. Both read back to
 /// one float. The fix is the server's digits here, beside `KD255`'s rounding.
-/// **(c) unowned**; promoted by a
-/// change to this function, as `KD255`'s is.
 fn shortest_digits(mantissa_exp: &str) -> (String, i32) {
     let (mantissa, exp_str) = mantissa_exp.split_once('e').expect("LowerExp always emits 'e'");
     let exp: i32 = exp_str.parse().expect("LowerExp exponent is always a plain integer");

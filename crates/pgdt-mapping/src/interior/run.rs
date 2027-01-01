@@ -272,9 +272,9 @@ impl<'a> Pieces<'a> for Statements<'a> {
     type Ask = Ask<'a>;
     type Read = Read;
 
-    /// Where its pieces read on their threads or, of a fetched compressed dump, hold
-    /// the parcel they are in by the read made on the runtime ("D343"). An archive's
-    /// compressed entry is told too, though its reads hold none (`KD276`).
+    /// Where its pieces' reads hold the parcel they are in, on their threads or, of
+    /// a fetched compressed dump, on the runtime: a source of neither has nothing
+    /// held for them ("D343").
     fn tells(source: &OwnedSource) -> bool {
         ReaderThread::holds_for(source)
     }

@@ -436,8 +436,7 @@ pub trait BlockingRead: Send + Sync {
     /// between two views none ([`PartitionRead::Holding`](crate::PartitionRead::Holding)).
     ///
     /// A source keeping nothing decoded answers with itself, and one reading
-    /// through another's with that one's holding, but for an archive's compressed
-    /// entry (`KD276`). **It has no default**: a source
+    /// through another's with that one's holding. **It has no default**: a source
     /// reading through another and saying nothing here would hold nothing, in
     /// silence (`docs/design/decisions.md`, "D343").
     fn holding(self: Arc<Self>, hold: &Arc<ParcelHold>) -> Arc<dyn BlockingRead>;

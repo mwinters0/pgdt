@@ -294,15 +294,16 @@ impl Retention {
     }
 
     /// What holds the parcel `key` names in memory, wherever a claim would find it
-    /// ([`ParcelCache::claim`]), and no read of it counted. One dropped, viewed by
-    /// nobody since and being decoded again is missed until that decode takes its
-    /// slot, whose drain unlists it.
+    /// ([`ParcelCache::claim`]), and no read of it counted. One dropped that nobody
+    /// views any more may be another's to decode again, its entry here until a
+    /// drain.
     fn held(&self, key: &ParcelKey) -> Option<Arc<dyn Any + Send + Sync>> {
         if let Some(held) = self.parcels.iter().find(|held| held.key.is(key)) {
             return Some(Arc::clone(&held.what) as _);
         }
-        if let Some((_, parcel)) = self.viewed.iter().find(|(dropped, _)| dropped.is(key)) {
-            return parcel.upgrade().map(|parcel| parcel as _);
+        let dropped = self.viewed.iter().find(|(dropped, _)| dropped.is(key));
+        if let Some(parcel) = dropped.and_then(|(_, parcel)| parcel.upgrade()) {
+            return Some(parcel as _);
         }
         let flight = self.decoding.iter().find(|held| held.key.is(key));
         flight.map(|held| Arc::clone(&held.what) as _)
@@ -512,8 +513,7 @@ impl ParcelCache {
 
     /// What keeps in memory every one of `parcels` of the stream `index` is of, each
     /// retained, still viewed or in flight, until it is dropped: `None` where a
-    /// [`claim`](Self::claim) of one would be its caller's to decode, or for a moment
-    /// wait for one just begun ([`Retention::held`]). **No read has
+    /// [`claim`](Self::claim) of one would be its caller's to decode. **No read has
     /// come for them by it**: what a drain drops first is as it was.
     pub(super) fn at_hand(&self, index: &Arc<dyn Codec>, parcels: Range<usize>) -> Option<AtHand> {
         let retention = self.retention();

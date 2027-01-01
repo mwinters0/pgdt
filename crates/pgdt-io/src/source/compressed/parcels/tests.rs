@@ -97,6 +97,11 @@ fn a_parcel_at_hand_is_one_no_claim_would_decode() {
     assert!(!retained(&cache, &stream).contains(&0), "dropped from the list");
     assert!(matches!(cache.claim(&stream, 0), Claim::Hit(_)), "no claim decodes it");
     drop(held);
+    assert!(asked(0..1).is_none());
+    // No slot taken since, so no drain has unlisted it.
+    let Claim::Decode(decoding) = cache.claim(&stream, 0) else { panic!("a miss decodes") };
+    assert!(asked(0..1).is_some(), "another's to decode again");
+    drop(decoding);
     others(6);
     assert!(asked(0..1).is_none());
 }

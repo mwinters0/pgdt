@@ -862,18 +862,11 @@ than reading as a phase nobody has sliced.
   met later as a query that skips nothing. **(c) unowned**; promoted by a user
   who meets it. Detail: `crates/pgdt-mapping/src/statistics/request.rs`.
 
-- **KD276** — an `INSERT` run's piece over an archive's compressed entry indexed
-  already holds no parcel between its chunks, though its fold tells its place, so
-  the parcels it is in are decoded again, most where a pallet holds several. Only
-  a run a stopped parse left unmapped past its entry's first pass is read so. By
-  the code and no run. **(c) unowned**; promoted by a run already mapped being read
-  again in pieces (`KD268`). Detail: `crates/pgdt-io/src/source/entry/compressed.rs`.
-
 - **KD277** — a float whose shortest spelling is exactly halfway between two floats
   is rendered by it where the server writes a longer one, so a `double precision`
   dumped as `9.999999999999999e+22` prints `1e+23` in typed text output; the value
-  read is the same. **(c) unowned**; promoted by `M454`, which is in the same
-  function. Detail: `crates/pgdt-codec/src/value/float.rs`.
+  read is the same. **(b) owned by `M454`**. Detail:
+  `crates/pgdt-codec/src/value/float.rs`.
 
 - **KD278** — a parse or a query's mapping whose future a program drops without
   cancelling it reads on in the background, to the end of the `COPY` block it was

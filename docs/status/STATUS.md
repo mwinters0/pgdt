@@ -143,6 +143,9 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
 - [x] **51.8.3** An archive's `INSERT` run offered to the fold as it is first read, whichever archive holds it, each cache
   the serial reader's over a custom, a directory and a tar one, and a directory's file of `INSERT`s cut short condemning
   its own table alone ([notes](roadmap-P51.8.3-archive-insert-run-notes.md)).
+- [x] **51.8.4** An archive's `INSERT` run over a compressed entry indexed already, as a stopped parse leaves one, decoded
+  once: each of its pieces holds the parcel it is in from one chunk to the next, as over a compressed dump
+  ([notes](roadmap-P51.8.4-entry-hold-notes.md)).
 - [x] **51.9** The fold over a local gzip dump still being indexed, its blocks, its runs and those of a tar's member inside
   one: its workers dividing themselves between scanning and inflating ahead, a thread taken as it is wanted
   ([notes](roadmap-P51.9-gzip-fold-notes.md)).
