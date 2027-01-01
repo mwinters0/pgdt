@@ -85,11 +85,15 @@ excluded by name, and then lints combinations nobody builds.
 **A set offered to an embedder that routes code no other build reaches runs
 its suite too** (`FeatureBuild.tested`, the `tested` check, `run_tested`), not
 only linted -- today `pgdt-xz-seek`'s unsafe-free build, `datafusion-pgdump`'s
-`http` being on in the workspace's suite. **So do the test targets
-only one set compiles** (`FeatureBuild.tests`), and those alone: the
-instrument's, `#![cfg(feature = "introspect")]` whole, which the suite builds
-empty, so one that failed would fail unseen. `test_check` holds every such file
-to a set naming it. They build into a target directory of their own
+`http` being on in the workspace's suite. **So do the tests only one set
+compiles**, and those alone, the instrument's, which would otherwise fail
+unseen: the test targets gated whole (`FeatureBuild.tests`),
+`#![cfg(feature = "introspect")]`, which the suite builds empty and `test_check`
+holds to a set naming each, and the unit tests under the same gate
+(`FeatureBuild.gated`), which no list names: `select_gated` lists the
+workspace's unit tests with the set and without it, and runs the difference.
+With them run the few the suite runs too that assert something else under the
+set (`FeatureBuild.halves`). They build into a target directory of their own
 (`tested_target`), the suite running beside them. The allocator, reach and engine legs stay lint-only: they
 exist to be timed, and their code is the default build's. The check is not named `nextest`, which
 `release.py suite` selects by name: a released binary never builds such a
@@ -578,10 +582,10 @@ BESIDE = ("tested", "graph", "unittest")
 #: The limit of each image check in `BESIDE`, which it must fit the host with
 #: to run beside the suite (`Beside`): for `tested` what its sets' builds hold
 #: cold that the kernel cannot take back, the instrument's the most, compiling
-#: DataFusion's crates a CPU each, with room, a rustc of it killed under 6g at
-#: 22 CPUs (`runs/cid/m469-undecided/`); for `graph` its rust-analyzer's
+#: DataFusion's crates a CPU each, with room, at 22 CPUs
+#: (`runs/cid/m478-gated-tests/`); for `graph` its rust-analyzer's
 #: `memory.peak` with room (`runs/check-trace-20261209/`).
-BESIDE_MEMORY = {"tested": "8g", "graph": "7g"}
+BESIDE_MEMORY = {"tested": "9g", "graph": "7g"}
 
 
 #: The nextest profile the suite runs under, which writes its JUnit report,
@@ -1147,6 +1151,10 @@ ALONE_BUILDS: tuple[tuple[str, ...], ...] = (
 )
 
 
+#: The cargo targets holding unit tests.
+UNIT_TARGETS = ("--lib", "--bins")
+
+
 @dataclass(frozen=True)
 class FeatureBuild:
     """A build the project makes or names to an embedder that no library's own
@@ -1154,9 +1162,12 @@ class FeatureBuild:
     where `workspace` -- as the instrument is built, every member's
     `introspect` turned on through `pgdt`'s. Every one is linted; one
     `tested` -- a configuration offered to an embedder, routing code no other
-    build reaches -- runs its suite too,
-    and one naming `tests`, the test targets no other build compiles, runs
-    those."""
+    build reaches -- runs its suite too, and one naming `tests`, the test
+    targets no other build compiles, runs those. One with `gated` runs the unit
+    tests only it compiles beside them, picked off its own listing
+    (`select_gated`), and `halves`: unit tests the suite runs too, whose other
+    half is asserted under the set, named since nothing in the build marks
+    them."""
 
     package: str
     features: tuple[str, ...]
@@ -1164,16 +1175,23 @@ class FeatureBuild:
     workspace: bool = False
     tested: bool = False
     tests: tuple[str, ...] = ()
+    gated: bool = False
+    #: Each as nextest names it, its binary id and its name.
+    halves: tuple[tuple[str, str], ...] = ()
 
     @property
     def runs(self) -> bool:
         """Whether the `tested` check runs anything under this set."""
-        return self.tested or bool(self.tests)
+        return self.tested or self.gated or bool(self.tests)
 
     @property
     def test_args(self) -> tuple[str, ...]:
-        """What selects the tests run under it: its suite, or `tests` alone."""
-        only = () if self.tested else tuple(a for t in self.tests for a in ("--test", t))
+        """What selects the targets it tests: its suite's, or `tests` and,
+        where `gated`, every unit-test binary, of which `select_gated` picks."""
+        if self.tested:
+            return self.args
+        units = UNIT_TARGETS if self.gated else ()
+        only = (*units, *(a for t in self.tests for a in ("--test", t)))
         return (*self.args, *only)
 
     @property
@@ -1202,6 +1220,15 @@ FEATURE_BUILDS: tuple[FeatureBuild, ...] = (
         ("introspect",),
         workspace=True,
         tests=("evaluation_instrument", "placement", "statistics_account"),
+        gated=True,
+        halves=(
+            ("pgdt::bin/pgdt", "alloc::tests::the_instrument_marker_is_present_exactly_when_the_feature_is"),
+            ("pgdt::bin/pgdt", "alloc::tests::the_version_string_names_this_build_s_allocator"),
+            (
+                "pgdt::bin/pgdt",
+                "parallel::tests::the_instrument_build_resolves_what_the_default_build_resolves",
+            ),
+        ),
     ),
     FeatureBuild("pgdt", ("jemalloc",), default_features=False),
     FeatureBuild("pgdt", ("system",), default_features=False),
@@ -1279,12 +1306,61 @@ def alone_check(names: Collection[str]) -> Check:
 
 #: How `run_tested` runs one set's suite, the set's arguments appended.
 TESTED_RUN = ("cargo", "nextest", "run", "--no-fail-fast")
+#: How `select_gated` lists a build's tests, what selects them appended.
+TESTED_LIST = ("cargo", "nextest", "list", "--message-format", "json")
+
+
+def listed_tests(text: str) -> dict[tuple[str, str], str]:
+    """Each test of a `TESTED_LIST` listing, by its binary id and its name,
+    with its target's kind."""
+    return {
+        (bid, name): suite["kind"]
+        for bid, suite in json.loads(text)["rust-suites"].items()
+        for name in suite["testcases"]
+    }
+
+
+def gated_filter(
+    s: FeatureBuild, default: dict[tuple[str, str], str], under: dict[tuple[str, str], str]
+) -> str:
+    """The nextest filterset of what a `gated` set runs: each test of `under`,
+    its listing, that `default`, the workspace's unit tests under no set, does
+    not hold, and its `halves`. One it does not compile, or a set gating no unit
+    test, raises `ValueError`, either being a test no longer run."""
+    if missing := [f"{bid} {name}" for bid, name in s.halves if (bid, name) not in under]:
+        raise ValueError(f"{s.name} compiles no {', '.join(missing)}")
+    only = under.keys() - default.keys()
+    if all(under[t] == "test" for t in only):
+        raise ValueError(f"{s.name} compiles no unit test the suite does not")
+    by_binary: dict[str, list[str]] = {}
+    for bid, name in sorted({*only, *s.halves}):
+        by_binary.setdefault(bid, []).append(f"test(={name})")
+    return " | ".join(f"(binary_id(={bid}) & ({' | '.join(ts)}))" for bid, ts in by_binary.items())
+
+
+def select_gated(repo: Path, s: FeatureBuild, env: dict[str, str]) -> str:
+    """`gated_filter` off the two builds' listings, built where `env` says: a
+    test is picked for being compiled under the set alone, so one added under
+    the feature is run with nobody naming it (`docs/design/decisions.md`,
+    "D349")."""
+    listings = []
+    for selection in (("--workspace", *UNIT_TARGETS), s.test_args):
+        argv = (*TESTED_LIST, *selection)
+        print(f"listing: {shlex.join(argv)}", flush=True)
+        done = subprocess.run(
+            argv, cwd=repo, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True
+        )
+        if done.returncode != 0:
+            raise ValueError(f"{shlex.join(argv)} exited {done.returncode}")
+        listings.append(listed_tests(done.stdout))
+    return gated_filter(s, *listings)
 
 
 def tested_builds(
     packages: Sequence[Package], names: Collection[str] = ()
 ) -> list[tuple[str, tuple[str, ...]]]:
-    """Each suite `run_tested` runs, with the set it runs under: of `names`,
+    """Each run `run_tested` makes, with the set it is under, a `gated` one's
+    filterset left to `select_gated`: of `names`,
     or of every tested set (`FeatureBuild.runs`). A name that is no tested
     set of this workspace is refused."""
     sets = {s.name: s for s in feature_sets(packages) if s.runs}
@@ -1306,11 +1382,22 @@ def run_tested(
     """Run the suite under each tested set, one cargo run each, every one
     though one fails. The output is the cargo runs', each opened by a line
     naming its set, then a count: `summarize_tested` reads it."""
-    builds = tested_builds(load(repo), names)
+    packages = load(repo)
+    builds = tested_builds(packages, names)
+    sets = {s.name: s for s in feature_sets(packages)}
     env = dict(os.environ, CARGO_TARGET_DIR=str(tested_target(repo)))
     failed: list[str] = []
     for name, argv in builds:
         print(f"tested: {name}: {shlex.join(argv)}", flush=True)
+        if sets[name].gated:
+            try:
+                argv = (*argv, "-E", select_gated(repo, sets[name], env))
+            except ValueError as e:
+                # Read as a cargo error is, by `summarize_nextest`.
+                print(f"error: {e}", flush=True)
+                failed.append(f"{name} selected nothing")
+                continue
+            print(f"selected: {argv[-1]}", flush=True)
         code = subprocess.run(
             argv, cwd=repo, env=env, stdin=subprocess.DEVNULL, stderr=subprocess.STDOUT
         ).returncode

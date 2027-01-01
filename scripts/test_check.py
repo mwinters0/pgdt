@@ -1332,6 +1332,72 @@ class Affected(unittest.TestCase):
             self.assertEqual(lines[-1], "tested: 2 feature sets; 1 failed: app/x exited 1")
             self.assertEqual(check.summarize_tested(out.getvalue(), code).status, "FAILED")
 
+    def test_a_gated_set_runs_the_unit_tests_it_alone_compiles_and_its_halves(self):
+        gated = check.FeatureBuild(
+            "base", ("z",), workspace=True, tests=("t",), gated=True, halves=(("app::bin/app", "m::half"),)
+        )
+        self.assertEqual(
+            gated.test_args,
+            ("--workspace", "--features", "base/z", "--lib", "--bins", "--test", "t"),
+        )
+        self.assertTrue(replace(gated, tests=()).runs)
+        # Both listings hold `plain`; the set's alone, `m::gated` and `t`'s.
+        both = {"base": ("lib", ["m::plain"]), "app::bin/app": ("bin", ["m::half", "m::whole"])}
+        under = {**both, "base": ("lib", ["m::plain", "m::gated"]), "base::t": ("test", ["a", "b"])}
+
+        def lists(default, under):
+            """A stand-in listing each, told apart by the feature."""
+            texts = [
+                json.dumps(
+                    {
+                        "rust-suites": {
+                            bid: {"kind": kind, "testcases": {n: {"ignored": False} for n in names}}
+                            for bid, (kind, names) in suites.items()
+                        }
+                    }
+                )
+                for suites in (default, under)
+            ]
+            return (sys.executable, "-c", f"import sys; print({texts!r}['base/z' in sys.argv])")
+
+        def run(listing, tests=gated):
+            out = io.StringIO()
+            with tempfile.TemporaryDirectory() as tmp:
+                ran = Path(tmp) / "ran"
+                runs = (sys.executable, "-c", f"import sys; open({str(ran)!r}, 'w').write(sys.argv[-1])")
+                with unittest.mock.patch.object(check, "FEATURE_BUILDS", (tests,)), \
+                        unittest.mock.patch.object(check, "TESTED_LIST", listing), \
+                        unittest.mock.patch.object(check, "TESTED_RUN", runs), \
+                        unittest.mock.patch.object(check.sys, "stdout", out):
+                    code = check.run_tested(self.repo, (), lambda _: self.packages)
+                return code, ran.read_text() if ran.exists() else None, out.getvalue()
+
+        code, ran, said = run(lists(both, under))
+        self.assertEqual(
+            (code, ran),
+            (
+                0,
+                "(binary_id(=app::bin/app) & (test(=m::half)))"
+                " | (binary_id(=base) & (test(=m::gated)))"
+                " | (binary_id(=base::t) & (test(=a) | test(=b)))",
+            ),
+        )
+        self.assertIn(f"selected: {ran}\n", said)
+        # A half renamed away, a gate that gates no unit test and a listing
+        # that does not build each run nothing and fail, saying why.
+        gone = {**under, "app::bin/app": ("bin", ["m::renamed"])}
+        none = {**both, "base::t": ("test", ["a"])}
+        for listing, why in (
+            (lists(both, gone), "base/z compiles no app::bin/app m::half"),
+            (lists(both, none), "base/z compiles no unit test the suite does not"),
+            ((sys.executable, "-c", "import sys; sys.exit(101)"), "exited 101"),
+        ):
+            code, ran, said = run(listing)
+            self.assertEqual((code, ran), (1, None))
+            o = check.summarize_tested(said, code)
+            self.assertEqual(o.status, "FAILED")
+            self.assertTrue(any(why in d for d in o.details), o.details)
+
     def test_a_tested_set_builds_where_the_suite_beside_it_does_not(self):
         with tempfile.TemporaryDirectory() as tmp:
             said = Path(tmp) / "said"
@@ -1917,7 +1983,7 @@ class RealWorkspace(unittest.TestCase):
     def test_the_configuration_offered_to_an_embedder_is_the_one_whose_suite_runs(self):
         # The unsafe-free build (`docs/design/decisions.md`, "D268"); the
         # allocator, reach and engine legs are timed, `http` alone is linted
-        # alone, and the instrument runs the targets only it compiles.
+        # alone, and the instrument runs the tests only it compiles.
         self.assertEqual(
             [s.name for s in check.FEATURE_BUILDS if s.tested], ["pgdt-xz-seek/xz4rust"]
         )
@@ -1925,6 +1991,7 @@ class RealWorkspace(unittest.TestCase):
             [n for n, _ in check.tested_builds(self.packages)],
             ["pgdt/introspect", "pgdt-xz-seek/xz4rust"],
         )
+        self.assertEqual([s.name for s in check.FEATURE_BUILDS if s.gated], ["pgdt/introspect"])
 
     def test_a_test_target_only_a_feature_compiles_is_run_by_a_set(self):
         # The suite builds such a file empty and passes over it. Its features

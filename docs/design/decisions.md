@@ -7,7 +7,7 @@ in its topic's file under `decisions/`, which opens with what the topic is and i
 index and the citation target: cite as `docs/design/decisions.md`, "D12". The rules, the caps and the meter included,
 are `docs/process.md`, "The decision register".
 
-<!-- decision-watermark: D348 -->
+<!-- decision-watermark: D349 -->
 
 ## I/O, memory and parallelism
 [`decisions/io.md`](decisions/io.md)
@@ -372,4 +372,5 @@ are `docs/process.md`, "The decision register".
 - **D171** The GHCR image is the two archives on slim Debian, run on each architecture and tagged before the Release publishes
 - **D294** The round's suite is built and run in two containers, and each check beside it starts once it fits what the host has available
 - **D338** The `tested` check builds into a target directory of its own, inside the suite's
+- **D349** The unit tests only a feature compiles are found by listing both builds and running the difference
 - **D329** A host short of memory loses a container of ours, never the session, and refuses a build it has no room for

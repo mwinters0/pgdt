@@ -85,6 +85,17 @@ beside it, and the overlap given up on every host); sharing the compiled objects
 directory brings the fault back unseen). Reopens: cargo naming a binary by its features. Code: `tested_target`.
 Evidence: `test_check`'s test of it.
 
+### D349 The unit tests only a feature compiles are found by listing both builds and running the difference
+`select_gated` lists the workspace's unit tests without the set and with it, and runs what the second alone holds, with
+the set's `halves`. Why: what the compiler left out is the gate itself, however it is written, so a test added under the
+feature is run with nobody naming it. Rejected: a list of names (every later session owes it an addition); reading the
+`cfg`s off the source (a second reader of Rust's gates, a test it misreads passed over unseen); every unit test under
+the feature (nearly all the suite's again, on its cores); the suite's own directory for the listing without the set
+(D338's fault: it replaces the `pgdt` under the running suite). `halves` are named, nothing in the build marking a test
+compiled in both that asserts something else in each; one gone, or no gated test found, fails the check. Costs: the
+workspace's unit-test binaries built again beside the suite. Reopens: nextest or cargo naming a test's gate. Code:
+`select_gated`, `gated_filter`. Evidence: `test_check`'s test of a gated set.
+
 ### D329 A host short of memory loses a container of ours, never the session, and refuses a build it has no room for
 Every container a script starts states an `oom_score_adj` above any a login session's processes carry (RT38), CI's too.
 The score is what protects: a check at the start sees nothing launched after it. A `build` is refused as well where its
