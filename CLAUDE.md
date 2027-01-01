@@ -119,8 +119,7 @@ A citation names a document and a section; `citations.py` resolves every one: ru
 ## Standing rules
 
 - **Pre-1.0**: no backwards-compatibility or API-stability guarantee. No shims, no migration caveats.
-- **The library never replaces cache data automatically** — see
-  `decisions.md`'s cache entry before touching a cache path.
+- **The library never replaces cache data automatically** — see `decisions.md`'s cache entry before touching a cache path.
 - **Every cargo build or test, and every reading, runs in a memory-limited container**: one on the host is unbounded
   and can take the machine with it. A build is `mise run check` or `cd scripts && uv run release.py run -- cargo …`,
   a reading `scripts/contained.py`, whose hook refuses either outside. None on an `introspect` build is timed.
@@ -137,6 +136,7 @@ A citation names a document and a section; `citations.py` resolves every one: ru
   here**: it is machine-local, and development may move machines. A lesson
   goes into the repo, in the doc or skill that governs it, proposed to the
   maintainer first if it adds a rule.
+- **Commit completed work without waiting for the maintainer's approval**: a commit can always be amended.
 - **Push only when asked, unless `CLAUDE.local.md` says when** (`CONTRIBUTING.md`, "Working from more than one machine").
 - **What the user must know goes in the turn's last message.** Text before a
   tool call, past a sentence or two, reaches them only as another model's
