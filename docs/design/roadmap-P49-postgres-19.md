@@ -12,10 +12,9 @@ how a value is read is `oid8`'s.
 
 ## How this phase runs
 
-**On branch `he`, beside P51 on `main`**, from `8dcf8467`, rebased again when the work here is done. The merge back, the
-phase's wrap and any sitting are `cid`'s, no figure being sat here before P57. Two phases are `Current` at once, P51's
-mechanisms being `pgdt-io`'s and the mapping pass's and P49's the fixtures, the record and the codec. *Rejected:* a
-rebase at each slice, which is the coordination this is meant to spare.
+**On branch `he`, beside `main`**, from `52501812`, rebased again when the work here is done. The merge back, the phase's
+wrap and any sitting are `cid`'s, no figure being sat here before P57. What P49 moves is the fixtures, the record and the
+codec. *Rejected:* a rebase at each slice, which is the coordination this is meant to spare.
 
 - **A new register entry waits in [`roadmap-P49-postgres-19-merge.md`](roadmap-P49-postgres-19-merge.md)** under a
   heading `TBD<n>`, one sequence for every register, naming the register it is for. A code comment or a doc cites it
@@ -26,9 +25,8 @@ rebase at each slice, which is the coordination this is meant to spare.
 - **History is written in commits holding nothing else**, so the merge may take, trim or skip them. Nothing outside
   `docs/status/history/` cites an entry written here, or skipping one would leave a citation unresolved.
 - **The work here ends** when every slice is ticked and that rebase passes `mise run check` whole. The cache format
-  version is then the next above `main`'s, if P51 raised it too. `he` is pushed and `cid`'s agent told, with the merge
-  doc and the commits holding only history. `cid` allocates the numbers, repoints, wraps, ticks the README and says
-  whether a sitting is owed.
+  version is then the next above `main`'s. `he` is pushed and `cid`'s agent told, with the merge doc and the commits
+  holding only history. `cid` allocates the numbers, repoints, wraps, ticks the README and says whether a sitting is owed.
 
 ## Facts
 

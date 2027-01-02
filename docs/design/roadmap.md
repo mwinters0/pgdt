@@ -21,7 +21,7 @@ reused, including a struck phase's.
 | P57 — readings compared across sittings, so a few figures can be sat routinely | Specified; grilled again when taken up | [roadmap-P57-routine-sittings.md](roadmap-P57-routine-sittings.md), "Open" — after P53 |
 | P58 — the shape read against what it costs | Sketched; not grilled | this file, below; [inbox](roadmap-P58-cost-of-shape-inbox.md) — after P57 |
 | P59 — a Fedora COPR | Sketched; not grilled | this file, below; [inbox](roadmap-P59-fedora-copr-inbox.md) — after the next versioned release; the maintainer sets its order |
-| P49 — PostgreSQL 19 | Current | [roadmap-P49-postgres-19.md](roadmap-P49-postgres-19.md); its checklist is [`STATUS.md`](../status/STATUS.md)'s — beside P51, by the maintainer's word |
+| P49 — PostgreSQL 19 | Current | [roadmap-P49-postgres-19.md](roadmap-P49-postgres-19.md); its checklist is [`STATUS.md`](../status/STATUS.md)'s — on branch `he`, by the maintainer's word |
 | P32 — the schema model: every object and property a dump declares | Sketched; not grilled | this file, below; [inbox](roadmap-P32-schema-model-inbox.md) — the maintainer sets its order |
 | P34 — macOS | Sketched; not grilled | this file, below; [inbox](roadmap-P34-macos-inbox.md) — the maintainer sets its order |
 | P37 — Parquet export as a Parquet-native writer leaves it | Sketched; not grilled | this file, below; [inbox](roadmap-P37-parquet-export-inbox.md) — the maintainer sets its order |

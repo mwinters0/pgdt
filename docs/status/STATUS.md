@@ -87,13 +87,12 @@ commits the same way, as the account their pairs must sum to.
 
 ## P49 progress
 
-Spec: [`../design/roadmap-P49-postgres-19.md`](../design/roadmap-P49-postgres-19.md). Worked on branch `he`, beside P51.
+Spec: [`../design/roadmap-P49-postgres-19.md`](../design/roadmap-P49-postgres-19.md). Worked on branch `he`.
 
 - [x] **49.1** 19 in the matrix: its fixtures and oracles, a flag set's greatest major, the tests' lists and pins,
   `MajorFloor::NEWEST`, the whole suite green ([notes](roadmap-P49.1-matrix-notes.md)).
 - [ ] **49.2** 19's new forms in fixtures: `regdatabase`, extended statistics' data, the new clauses, `--binary-upgrade`
-  over large objects. **`TBD1` is taken first**, a blocking out-of-band item
-  ([`roadmap-P49-postgres-19-merge.md`](../design/roadmap-P49-postgres-19-merge.md)).
+  over large objects.
 - [ ] **49.3** The invariants on what `pg_dump` writes, among I1 to I97, read at 19.0, and the compatibility matrix.
 - [ ] **49.4** The invariants on what the server reads and compares, the rest of I1 to I97, and the majors'
   differences, read at 19.0, and the manual.
@@ -102,7 +101,7 @@ Spec: [`../design/roadmap-P49-postgres-19.md`](../design/roadmap-P49-postgres-19
 
 ## Not started
 
-- **No phase is current.** P52 is next, to be grilled; P57, specified, follows P53, its checklist written
+- **P49 alone is current, on `he`.** P52 is next, to be grilled; P57, specified, follows P53, its checklist written
   here when it is taken up.
 - **arm64's archive built, attested and drafted by CI** — the maintainer's answer, a runner shown to hold the build
   ("D109"); to be grilled before it is a row or a slice, on what [2026-12-26](history/2026-12-26.md), "Who builds
